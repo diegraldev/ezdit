@@ -179,8 +179,8 @@ export function ZoomSection({
         </Button>
       </div>
       <p className="rounded-sm border border-line bg-sunken px-2.5 py-2 text-[10.5px] leading-4 text-faint">
-        Segments carry focus and spotlight; keyframes are a fine-tuning layer. Turn recorded clicks
-        into segments with <span className="text-muted">Cursor → Auto-zoom from recording</span>.
+        Segments carry focus and spotlight; keyframes fine-tune them. Generate segments from
+        <span className="text-muted"> Cursor → Auto-zoom</span>.
       </p>
     </InspectorSection>
   );

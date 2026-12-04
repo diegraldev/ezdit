@@ -1,12 +1,13 @@
 import { Maximize2, Minimize2, Pause, Play, Scan } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PreviewCanvas } from '@/editor/preview/PreviewCanvas';
+import { requestPreviewFit } from '@/editor/preview/previewViewport';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
 import { allClips } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { useTransportPlaying } from '@/state/useTransport';
-import { IconButton } from '@/ui';
+import { Button, IconButton } from '@/ui';
 import { toast } from '@/ui/toast';
 import { WelcomeState } from './WelcomeState';
 
@@ -70,7 +71,7 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <TransportReadout />
           <IconButton
-            label="Transport"
+            label={playing ? 'Pause' : 'Play'}
             tooltip={playing ? 'Pause (Space)' : 'Play (Space)'}
             size="sm"
             onClick={() => transport.toggle()}
@@ -87,15 +88,16 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
           >
             {fullscreen ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
-          <span
-            role="img"
-            aria-label="Fit to stage"
-            title="Fit to stage"
-            className="ml-1 flex items-center gap-1 px-1 text-[10.5px] text-faint"
+          <Button
+            size="xs"
+            variant="ghost"
+            className="ml-1 gap-1 px-1.5 text-[10.5px] text-faint"
+            title="Fit preview to the composition (0). Ctrl/Cmd + wheel zooms, middle-drag pans."
+            leading={<Scan className="size-3" aria-hidden />}
+            onClick={() => requestPreviewFit()}
           >
-            <Scan className="size-3" aria-hidden />
             Fit
-          </span>
+          </Button>
         </div>
       </div>
 

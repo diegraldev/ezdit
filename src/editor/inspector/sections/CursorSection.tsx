@@ -131,8 +131,8 @@ export function CursorSection({ clip, defaultOpen = true }: { clip: Clip; defaul
         </div>
       ) : null}
       <p className="rounded-sm border border-line bg-sunken px-2.5 py-2 text-[10.5px] leading-4 text-faint">
-        Motion blur tracks the layer while it moves. Pointer telemetry from the same take also seeds
-        zoom blocks above.
+        Motion blur follows the layer while it moves. Auto-zoom seeds zoom blocks from recorded
+        clicks.
       </p>
     </InspectorSection>
   );

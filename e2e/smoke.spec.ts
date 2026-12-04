@@ -15,17 +15,17 @@ test('editor shell renders with preview and timeline', async ({ page }) => {
   await expect(page).toHaveTitle(/ezdit/);
   await expect(page.getByLabel('Video preview')).toBeVisible();
   await expect(page.getByTestId('timeline')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play' }).first()).toBeVisible();
 });
 
 test('space toggles playback and the playhead moves', async ({ page }) => {
   await page.goto('/editor/');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play' }).first()).toBeVisible();
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
   await page.waitForTimeout(600);
   await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play' }).first()).toBeVisible();
 });
 
 test('app boots with no console errors and a framed preview', async ({ page }) => {
@@ -94,7 +94,35 @@ test('editor shell survives a deep reload without losing its base', async ({ pag
   await expect.poll(() => page.evaluate(() => crossOriginIsolated)).toBe(true);
 });
 
-test('declutters sections behind disclosures and collapses shell panels', async ({ page }) => {
+test('fits the preview after a manual zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/editor/');
+  const composition = page.getByTestId('preview-composition');
+  await expect(composition).toBeVisible();
+  const before = await composition.boundingBox();
+  if (!before) throw new Error('missing preview composition');
+
+  await page.getByLabel(/Preview stage/).evaluate((element) => {
+    element.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -300,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect
+    .poll(async () => (await composition.boundingBox())?.width ?? 0)
+    .toBeGreaterThan(before.width + 1);
+
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
+  await expect
+    .poll(async () => Math.round((await composition.boundingBox())?.width ?? 0))
+    .toBe(Math.round(before.width));
+});
+
+test('reorganises inspector groups and collapses shell panels', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/editor/');
   await expect(page.getByTestId('timeline')).toBeVisible();
@@ -104,14 +132,17 @@ test('declutters sections behind disclosures and collapses shell panels', async 
 
   await page.locator('[data-testid^="clip-"]').filter({ hasText: 'Screen recording' }).click();
   const transform = page.getByRole('button', { name: 'Transform', exact: true });
-  const cursor = page.getByRole('button', { name: 'Cursor', exact: true });
   await expect(transform).toHaveAttribute('aria-expanded', 'true');
-  await expect(cursor).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: /^Advanced/ })).toHaveAttribute(
-    'aria-expanded',
-    'false',
-  );
+  await expect(page.getByRole('tab', { name: 'Camera', exact: true })).toBeVisible();
 
+  await page.getByRole('tab', { name: 'Camera', exact: true }).click();
+  const cursor = page.getByRole('button', { name: 'Cursor', exact: true });
+  await expect(cursor).toHaveAttribute('aria-expanded', 'true');
+  await cursor.click();
+  await expect(cursor).toHaveAttribute('aria-expanded', 'false');
+
+  await page.getByRole('tab', { name: 'Transform', exact: true }).click();
+  await expect(transform).toHaveAttribute('aria-expanded', 'true');
   await transform.click();
   await expect(transform).toHaveAttribute('aria-expanded', 'false');
 

@@ -18,6 +18,7 @@ import {
   clampBoundsToCanvas,
   clampTransformToCanvas,
   clampZoomFocus,
+  contentRect,
   effectiveRect,
   hitTestClips,
   marqueeSelection,
@@ -87,6 +88,8 @@ interface GestureBase {
   /** Camera sampled at pointer-down, so a playing preview cannot shift mid-gesture. */
   camera: Camera;
   canvas: Size;
+  /** Padded composition safe area, for magnetic padding snaps. */
+  safeArea: { x: number; y: number; width: number; height: number };
   start: Point;
 }
 
@@ -182,6 +185,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
   const boxRefs = useRef(new Map<string, HTMLDivElement>());
   const guideXRef = useRef<HTMLDivElement>(null);
   const guideYRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<HTMLDivElement>(null);
   const zoomAreaRef = useRef<HTMLDivElement>(null);
   const unionRef = useRef<HTMLDivElement>(null);
@@ -312,6 +316,29 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     }
   };
 
+  /**
+   * Subtle alignment grid shown only while a clip is moved or resized. It is drawn inside the
+   * camera-mapped composition, so it follows zoom and keeps its cells glued to project space.
+   */
+  const showGrid = (visible: boolean, vp: Viewport, view: Camera, canvas: Size) => {
+    const element = gridRef.current;
+    if (!element) return;
+    element.style.opacity = visible ? '1' : '0';
+    if (!visible) return;
+    const rect = cameraRect(
+      { x: 0, y: 0, width: Math.max(1, canvas.width), height: Math.max(1, canvas.height) },
+      view,
+      canvas,
+    );
+    const cellWidth = Math.max(1, (canvas.width / 12) * Math.max(view.scale, 1e-4) * vp.scale);
+    const cellHeight = Math.max(1, (canvas.height / 8) * Math.max(view.scale, 1e-4) * vp.scale);
+    element.style.left = `${vp.offsetX + rect.x * vp.scale}px`;
+    element.style.top = `${vp.offsetY + rect.y * vp.scale}px`;
+    element.style.width = `${rect.width * vp.scale}px`;
+    element.style.height = `${rect.height * vp.scale}px`;
+    element.style.backgroundSize = `${cellWidth}px ${cellHeight}px`;
+  };
+
   const drawUnion = useCallback(
     (transforms: readonly Transform[], vp: Viewport, view: Camera, canvas: Size) => {
       const element = unionRef.current;
@@ -434,7 +461,8 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
           const result = snapBounds(bounds, {
             canvas: gesture.canvas,
             targets: gesture.targets,
-            threshold: 7 / (vp.scale * Math.max(gesture.camera.scale, 1e-4)),
+            safeArea: gesture.safeArea,
+            threshold: 8 / (vp.scale * Math.max(gesture.camera.scale, 1e-4)),
           });
           guides = result.guides;
           if (result.dx !== 0 || result.dy !== 0) place(rawX + result.dx, rawY + result.dy);
@@ -470,7 +498,8 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         snap: {
           canvas: gesture.canvas,
           targets: gesture.targets,
-          threshold: 7 / (vp.scale * Math.max(gesture.camera.scale, 1e-4)),
+          safeArea: gesture.safeArea,
+          threshold: 8 / (vp.scale * Math.max(gesture.camera.scale, 1e-4)),
         },
       });
       const next = clampTransformToCanvas(result.transform, gesture.canvas);
@@ -573,6 +602,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       viewport: vp,
       camera: view,
       canvas,
+      safeArea: contentRect(canvas, state.project.background.padding ?? 0),
       start,
     };
 
@@ -622,6 +652,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     }
     if (isResizeHandle(handle) && primaryClip) {
       beginTransaction();
+      showGrid(true, vp, view, canvas);
       gestureRef.current = {
         ...base,
         kind: 'resize',
@@ -675,6 +706,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         targets,
         bubbleId: bubbleClip?.kind === 'webcam' ? bubbleClip.id : undefined,
       };
+      showGrid(true, vp, view, canvas);
       return;
     }
 
@@ -764,6 +796,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     }
 
     showGuides([], gesture.viewport, gesture.camera, gesture.canvas);
+    showGrid(false, gesture.viewport, gesture.camera, gesture.canvas);
     drawMarquee(null, gesture.viewport, gesture.camera, gesture.canvas);
 
     // Reconcile the DOM with the committed document (also covers a cancelled gesture).
@@ -867,6 +900,8 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
 
   const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
     if (!zoomId) return;
+    event.preventDefault();
+    event.stopPropagation();
     const store = useProjectStore.getState();
     const current = readZooms(store.project).find((candidate) => candidate.id === zoomId);
     if (!current) return;
@@ -910,6 +945,17 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       role="application"
       aria-label="Preview selection and transform"
     >
+      <div
+        ref={gridRef}
+        data-grid
+        aria-hidden
+        className="pointer-events-none absolute z-0 border border-accent/10 opacity-0 transition-opacity duration-[140ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(169,188,201,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(169,188,201,0.07) 1px, transparent 1px)',
+          backgroundRepeat: 'repeat',
+        }}
+      />
       {selectedClips.map((clip) => {
         const rect = cameraRect(effectiveRect(clip.transform), camera, project.canvas);
         const single = selectedClips.length === 1;
@@ -994,13 +1040,13 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       <div
         ref={guideXRef}
         data-guide="x"
-        className="pointer-events-none absolute top-0 bottom-0 hidden w-px bg-accent/80"
+        className="pointer-events-none absolute top-0 bottom-0 z-10 hidden w-px bg-accent/80 motion-safe:animate-fade-in motion-reduce:animate-none"
         style={{ display: 'none' }}
       />
       <div
         ref={guideYRef}
         data-guide="y"
-        className="pointer-events-none absolute right-0 left-0 hidden h-px bg-accent/80"
+        className="pointer-events-none absolute right-0 left-0 z-10 hidden h-px bg-accent/80 motion-safe:animate-fade-in motion-reduce:animate-none"
         style={{ display: 'none' }}
       />
 

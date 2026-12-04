@@ -18,9 +18,12 @@ const DEVICE_FRAMES: Array<{ id: FrameOption; label: string; icon: typeof Ban }>
 export function AppearanceSection({
   clip,
   defaultOpen = true,
+  showShadow = true,
 }: {
   clip: Clip;
   defaultOpen?: boolean;
+  /** Webcam clips already own a shadow control in the Webcam section. */
+  showShadow?: boolean;
 }) {
   const updateClip = useProjectStore((state) => state.updateClip);
   const shadow = clip.shadow?.opacity ?? 0.35;
@@ -29,14 +32,14 @@ export function AppearanceSection({
   const reset = () => {
     updateClip(clip.id, {
       transform: { ...clip.transform, radius: DEFAULT_LAYER_RADIUS },
-      shadow: undefined,
+      ...(showShadow ? { shadow: undefined } : {}),
       frame: undefined,
     });
   };
 
   const dirty =
     clip.transform.radius !== DEFAULT_LAYER_RADIUS ||
-    clip.shadow !== undefined ||
+    (showShadow && clip.shadow !== undefined) ||
     clip.frame !== undefined;
 
   return (
@@ -59,17 +62,19 @@ export function AppearanceSection({
           updateClip(clip.id, { transform: { ...clip.transform, radius } })
         }
       />
-      <Slider
-        label="Layer shadow"
-        value={Math.round(shadow * 100)}
-        min={0}
-        max={100}
-        step={1}
-        suffix="%"
-        onValueChange={(value) =>
-          updateClip(clip.id, { shadow: { ...clip.shadow, opacity: value / 100 } })
-        }
-      />
+      {showShadow ? (
+        <Slider
+          label="Layer shadow"
+          value={Math.round(shadow * 100)}
+          min={0}
+          max={100}
+          step={1}
+          suffix="%"
+          onValueChange={(value) =>
+            updateClip(clip.id, { shadow: { ...clip.shadow, opacity: value / 100 } })
+          }
+        />
+      ) : null}
 
       <div className="space-y-1.5">
         <InspectorLabel>Frame</InspectorLabel>

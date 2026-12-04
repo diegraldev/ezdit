@@ -123,6 +123,11 @@ export function ResizablePanel({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLHRElement>) => {
+    if (event.key === 'Home') {
+      event.preventDefault();
+      applySize(defaultSize, true);
+      return;
+    }
     const decrease =
       (horizontal && event.key === 'ArrowLeft') || (!horizontal && event.key === 'ArrowUp');
     const increase =
@@ -156,6 +161,7 @@ export function ResizablePanel({
       style={horizontal ? { width: targetSize } : { height: targetSize }}
       data-panel={side}
       data-collapsed={collapsed || undefined}
+      data-resizing={dragging || undefined}
     >
       <div
         className="absolute inset-0 overflow-hidden"
@@ -189,7 +195,8 @@ export function ResizablePanel({
           aria-valuenow={Math.round(size)}
           aria-valuemin={min}
           aria-valuemax={max}
-          aria-valuetext={`${Math.round(size)} pixels`}
+          aria-valuetext={`${Math.round(size)} pixels. Arrow keys resize, Home or double-click resets.`}
+          aria-keyshortcuts="Home"
           tabIndex={0}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -201,12 +208,15 @@ export function ResizablePanel({
             "group/separator absolute z-40 m-0 touch-none border-0 bg-transparent outline-none before:absolute before:bg-line-strong before:content-[''] before:transition-colors before:duration-[140ms] before:ease-[var(--ease-out)] hover:before:bg-accent/60 focus-visible:before:bg-accent",
             horizontal
               ? 'inset-y-0 w-1.5 cursor-col-resize before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2'
-              : 'inset-x-0 h-1.5 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2',
+              : 'inset-x-0 h-2 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2',
+            side === 'bottom' &&
+              "after:absolute after:top-1/2 after:left-1/2 after:h-1 after:w-8 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-line-strong after:content-[''] after:transition-colors after:duration-[140ms] after:ease-[var(--ease-out)] hover:after:bg-accent/70 focus-visible:after:bg-accent",
+            side === 'bottom' && dragging && 'after:bg-accent',
             side === 'left' && '-right-[3px]',
             side === 'right' && '-left-[3px]',
             side === 'bottom' && '-top-[3px]',
           )}
-          title={`Drag to resize ${label}. Double-click to reset.`}
+          title={`Drag to resize ${label}. Double-click or press Home to reset.`}
         />
       )}
     </div>
