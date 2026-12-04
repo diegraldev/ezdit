@@ -889,7 +889,7 @@ PR: <URL>
 | Card  | State | Branch / PR     | Notes                                                                               |
 | ----- | ----- | --------------- | ----------------------------------------------------------------------------------- |
 | T0.1  | done  | #53 (`aa04328`) | 15 crates + xtask, Rust 1.100.1, Rune `c48ab39`, CI green 3 OS                      |
-| T0.2  | todo  |                 |                                                                                     |
+| T0.2  | done  | #57 (`c34419f`) | Schema v2 round-trip, Transport, Store, all crate seams, demo, CI 3 OS              |
 | T0.3  | done  | #54 (`f275033`) | 41 deterministic golden fixtures (`[{input, output}]`), 1e-6 abs tol                |
 | S1    | done  | #59 (`2a23bf2`) | PASS: 1080p60 60fps, scrub p50 29.5ms, HUD ok, headless ok, `RUNE_API.md` (149L)    |
 | S2-L  | done  | #60 (`8e2c426`) | PASS niri/Wayland: +9.7ms drift, SIGKILL ok, nokhwa ok, no scap, keep cursor vision |
