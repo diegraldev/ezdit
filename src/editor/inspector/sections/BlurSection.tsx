@@ -1,5 +1,5 @@
 import { useProjectStore } from '@/state/projectStore';
-import { projectDuration } from '@/state/schema';
+import { type Project, projectDuration } from '@/state/schema';
 import { BlurPanel } from '../BlurPanel';
 
 /**
@@ -7,13 +7,14 @@ import { BlurPanel } from '../BlurPanel';
  * only place that binds it to the document and the undo transaction.
  */
 export function BlurSection({
+  project,
   selectedId,
   onSelect,
 }: {
+  project: Project;
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
-} = {}) {
-  const project = useProjectStore((state) => state.project);
+}) {
   const setProjectBlurs = useProjectStore((state) => state.setProjectBlurs);
   const beginTransaction = useProjectStore((state) => state.beginTransaction);
   const commitTransaction = useProjectStore((state) => state.commitTransaction);

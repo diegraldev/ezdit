@@ -203,7 +203,7 @@ export function Inspector({
             ) : null}
             <ProjectSection project={project} />
             <BackgroundSection project={project} />
-            <BlurSection selectedId={selectedBlurId} onSelect={onSelectBlur} />
+            <BlurSection project={project} selectedId={selectedBlurId} onSelect={onSelectBlur} />
             <CaptionsSection
               project={project}
               selectedCaptionId={captionId}
