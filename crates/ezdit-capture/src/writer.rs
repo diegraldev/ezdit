@@ -1,0 +1,918 @@
+//! Recording file writers: fragmented MP4 for video and float WAV for audio.
+//!
+//! Video is muxed as ISO BMFF with one fragment per second (and on every keyframe). The file is
+//! written to `<name>.part` and renamed only when finalised, so an interrupted take never leaves a
+//! half-written MP4 in the library. Samples are AVCC length-prefixed H.264 payloads produced by the
+//! platform encoder; `extradata` is the `avcC` payload (SPS/PPS), exactly as a hardware encoder
+//! exposes it.
+
+use crate::CaptureError;
+use std::fs::{self, File};
+use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+/// Pending bytes that mean the storage writer is falling behind. Default 8 MiB.
+pub const DEFAULT_HIGH_WATER_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Pure accounting for the write queue.
+///
+/// Encoders have no backpressure API, so the session keeps every chunk on one serial queue and
+/// reports the moment storage falls behind; the warning is shown once per congestion episode.
+#[derive(Clone, Debug)]
+pub struct ChunkBacklog {
+    pending: u64,
+    chunks: u64,
+    high: bool,
+    high_water_bytes: u64,
+}
+
+impl ChunkBacklog {
+    /// Creates a backlog monitor with the default 8 MiB high-water mark.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_high_water(DEFAULT_HIGH_WATER_BYTES)
+    }
+
+    /// Creates a backlog monitor with a custom high-water mark.
+    #[must_use]
+    pub fn with_high_water(high_water_bytes: u64) -> Self {
+        Self {
+            pending: 0,
+            chunks: 0,
+            high: false,
+            high_water_bytes: high_water_bytes.max(1),
+        }
+    }
+
+    /// Records a queued chunk; returns `true` exactly once per congestion episode.
+    pub fn enqueue(&mut self, bytes: u64) -> bool {
+        self.pending = self.pending.saturating_add(bytes);
+        self.chunks = self.chunks.saturating_add(1);
+        if self.high || self.pending < self.high_water_bytes {
+            return false;
+        }
+        self.high = true;
+        true
+    }
+
+    /// Records a written chunk; returns `true` when a congested queue has drained.
+    pub fn settle(&mut self, bytes: u64) -> bool {
+        self.pending = self.pending.saturating_sub(bytes);
+        self.chunks = self.chunks.saturating_sub(1);
+        if !self.high || self.pending > 0 {
+            return false;
+        }
+        self.high = false;
+        true
+    }
+
+    /// Bytes queued but not yet on disk.
+    #[must_use]
+    pub fn pending_bytes(&self) -> u64 {
+        self.pending
+    }
+
+    /// Chunks queued but not yet on disk.
+    #[must_use]
+    pub fn pending_chunks(&self) -> u64 {
+        self.chunks
+    }
+
+    /// `true` while the queue is congested.
+    #[must_use]
+    pub fn congested(&self) -> bool {
+        self.high
+    }
+
+    /// Clears all accounting.
+    pub fn reset(&mut self) {
+        self.pending = 0;
+        self.chunks = 0;
+        self.high = false;
+    }
+}
+
+impl Default for ChunkBacklog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One encoded video sample in presentation order.
+#[allow(missing_docs)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct EncodedSample {
+    /// Active-timeline seconds since the take started.
+    pub timestamp: f64,
+    /// Sample duration in seconds; zero falls back to one frame at the stream rate.
+    pub duration: f64,
+    /// `true` when this sample starts a decodable group.
+    pub keyframe: bool,
+    /// AVCC length-prefixed H.264 payload.
+    pub data: Vec<u8>,
+}
+
+/// What the platform encoder says about one video track.
+#[allow(missing_docs)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct VideoSpec {
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: f64,
+    /// `avcC` payload: configurationVersion, profile, compat, level, lengthSize, SPS and PPS.
+    pub extradata: Vec<u8>,
+}
+
+impl VideoSpec {
+    /// Creates a spec after validating the shape and codec configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Start`] when the size is zero, the frame rate is not positive or the
+    /// `avcC` payload is unusable.
+    pub fn new(
+        width: u32,
+        height: u32,
+        frame_rate: f64,
+        extradata: Vec<u8>,
+    ) -> Result<Self, CaptureError> {
+        if width == 0 || height == 0 {
+            return Err(CaptureError::Start {
+                message: "the video encoder reported an empty frame size.".to_owned(),
+            });
+        }
+        if !frame_rate.is_finite() || frame_rate <= 0.0 {
+            return Err(CaptureError::Start {
+                message: "the video encoder reported an invalid frame rate.".to_owned(),
+            });
+        }
+        if extradata.len() < 7 || extradata.first() != Some(&1) {
+            return Err(CaptureError::Start {
+                message: "the video encoder did not provide an H.264 codec configuration."
+                    .to_owned(),
+            });
+        }
+        Ok(Self {
+            width,
+            height,
+            frame_rate,
+            extradata,
+        })
+    }
+
+    fn frame_duration(&self) -> f64 {
+        1.0 / self.frame_rate
+    }
+}
+
+/// A file that finished writing.
+#[allow(missing_docs)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct WrittenAsset {
+    pub file_name: String,
+    pub bytes: u64,
+    pub duration: f64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+const MOVIE_TIMESCALE: u32 = 1000;
+const VIDEO_TIMESCALE: u32 = 90_000;
+
+/// A fragmented MP4 writer for one H.264 track.
+pub struct Mp4AssetWriter {
+    part_path: PathBuf,
+    final_path: PathBuf,
+    file_name: String,
+    writer: BufWriter<File>,
+    spec: VideoSpec,
+    pending: Vec<EncodedSample>,
+    pending_seconds: f64,
+    sequence: u32,
+    next_decode_time: u64,
+    bytes_written: u64,
+    finished: bool,
+}
+
+impl Mp4AssetWriter {
+    /// Creates `<media_dir>/<file_name>` and writes the `ftyp` + `moov` initialisation segment.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Write`] when the folder or file cannot be created or the initial
+    /// boxes cannot be written.
+    pub fn create(
+        media_dir: &Path,
+        file_name: &str,
+        spec: VideoSpec,
+    ) -> Result<Self, CaptureError> {
+        let file_name = validated_file_name(file_name)?;
+        fs::create_dir_all(media_dir).map_err(|error| CaptureError::Write {
+            message: format!(
+                "the recording folder {} could not be created: {error}",
+                media_dir.display()
+            ),
+        })?;
+        let final_path = media_dir.join(&file_name);
+        let part_path = media_dir.join(format!("{file_name}.part"));
+        let file = File::create(&part_path).map_err(|error| CaptureError::Write {
+            message: format!(
+                "the recording file {} could not be created: {error}",
+                part_path.display()
+            ),
+        })?;
+        let mut writer = BufWriter::new(file);
+        let mut written = 0_u64;
+        let mut initial = Vec::new();
+        initial.extend_from_slice(&ftyp());
+        initial.extend_from_slice(&moov(&spec));
+        writer
+            .write_all(&initial)
+            .map_err(|error| write_error(&part_path, &error))?;
+        written += initial.len() as u64;
+        Ok(Self {
+            part_path,
+            final_path,
+            file_name,
+            writer,
+            spec,
+            pending: Vec::new(),
+            pending_seconds: 0.0,
+            sequence: 1,
+            next_decode_time: 0,
+            bytes_written: written,
+            finished: false,
+        })
+    }
+
+    /// Queues one encoded sample, flushing a fragment at one second or before a keyframe.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Write`] when the fragment cannot be written.
+    pub fn write(&mut self, sample: EncodedSample) -> Result<(), CaptureError> {
+        if self.finished {
+            return Err(CaptureError::Write {
+                message: "the video file was already finalised.".to_owned(),
+            });
+        }
+        if sample.keyframe && self.pending_seconds >= 0.5 {
+            self.flush_fragment()?;
+        }
+        let duration = if sample.duration.is_finite() && sample.duration > 0.0 {
+            sample.duration
+        } else {
+            self.spec.frame_duration()
+        };
+        self.pending_seconds += duration;
+        self.pending.push(EncodedSample { duration, ..sample });
+        if self.pending_seconds >= 1.0 {
+            self.flush_fragment()?;
+        }
+        Ok(())
+    }
+
+    /// Flushes the last fragment, syncs the file and renames it into place.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Write`] when the last fragment or the rename fails.
+    pub fn finish(mut self) -> Result<WrittenAsset, CaptureError> {
+        self.flush_fragment()?;
+        self.writer
+            .flush()
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        let file = self
+            .writer
+            .into_inner()
+            .map_err(|error| CaptureError::Write {
+                message: format!("the recording file could not be closed: {}", error.error()),
+            })?;
+        file.sync_all()
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        drop(file);
+        fs::rename(&self.part_path, &self.final_path).map_err(|error| CaptureError::Write {
+            message: format!(
+                "the recording file {} could not be finalised: {error}",
+                self.final_path.display()
+            ),
+        })?;
+        self.finished = true;
+        let duration = self.next_decode_time as f64 / f64::from(VIDEO_TIMESCALE);
+        Ok(WrittenAsset {
+            file_name: self.file_name,
+            bytes: self.bytes_written,
+            duration,
+            width: Some(self.spec.width),
+            height: Some(self.spec.height),
+        })
+    }
+
+    /// Removes the partial file; the caller returns to idle.
+    pub fn abort(&mut self) {
+        self.pending.clear();
+        let _ = fs::remove_file(&self.part_path);
+        let _ = fs::remove_file(&self.final_path);
+    }
+
+    /// Bytes written so far, including the initialisation segment.
+    #[must_use]
+    pub fn bytes_written(&self) -> u64 {
+        self.bytes_written
+    }
+
+    fn flush_fragment(&mut self) -> Result<(), CaptureError> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let samples = std::mem::take(&mut self.pending);
+        self.pending_seconds = 0.0;
+        let timescale = f64::from(VIDEO_TIMESCALE);
+        let base = self.next_decode_time;
+        let mut durations = Vec::with_capacity(samples.len());
+        for sample in &samples {
+            let duration = (sample.duration * timescale).round().max(1.0) as u64;
+            durations.push(duration);
+            self.next_decode_time = self.next_decode_time.saturating_add(duration);
+        }
+        let fragment = fragment(self.sequence, base, &samples, &durations);
+        self.sequence = self.sequence.saturating_add(1);
+        self.writer
+            .write_all(&fragment)
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        self.bytes_written += fragment.len() as u64;
+        Ok(())
+    }
+}
+
+fn write_error(path: &Path, error: &std::io::Error) -> CaptureError {
+    CaptureError::Write {
+        message: format!("could not write {}: {error}", path.display()),
+    }
+}
+
+fn validated_file_name(file_name: &str) -> Result<String, CaptureError> {
+    let candidate = Path::new(file_name);
+    if file_name.is_empty()
+        || candidate.components().count() != 1
+        || file_name.contains('/')
+        || file_name.contains('\\')
+    {
+        return Err(CaptureError::Write {
+            message: "the recorder produced an invalid file name.".to_owned(),
+        });
+    }
+    Ok(file_name.to_owned())
+}
+
+struct BoxWriter(Vec<u8>);
+
+impl BoxWriter {
+    fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    fn u16(&mut self, value: u16) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn i16(&mut self, value: i16) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn u32(&mut self, value: u32) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn i32(&mut self, value: i32) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn u64(&mut self, value: u64) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn bytes(&mut self, value: &[u8]) {
+        self.0.extend_from_slice(value);
+    }
+
+    fn zeros(&mut self, count: usize) {
+        self.0.resize(self.0.len() + count, 0);
+    }
+
+    fn finish(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+fn boxed(kind: &[u8; 4], payload: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 8);
+    out.extend_from_slice(&((payload.len() + 8) as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(&payload);
+    out
+}
+
+fn full_box(kind: &[u8; 4], version: u8, flags: u32, payload: Vec<u8>) -> Vec<u8> {
+    let mut body = Vec::with_capacity(payload.len() + 4);
+    body.push(version);
+    body.extend_from_slice(&flags.to_be_bytes()[1..]);
+    body.extend_from_slice(&payload);
+    boxed(kind, body)
+}
+
+fn matrix(writer: &mut BoxWriter) {
+    for value in [0x0001_0000_u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
+        writer.u32(value);
+    }
+}
+
+fn ftyp() -> Vec<u8> {
+    let mut body = BoxWriter::new();
+    body.bytes(b"isom");
+    body.u32(0x0000_0200);
+    for brand in [b"isom", b"iso5", b"iso6", b"avc1", b"mp41"] {
+        body.bytes(brand);
+    }
+    boxed(b"ftyp", body.finish())
+}
+
+fn moov(spec: &VideoSpec) -> Vec<u8> {
+    let mut mvhd = BoxWriter::new();
+    mvhd.u32(0); // creation time
+    mvhd.u32(0); // modification time
+    mvhd.u32(MOVIE_TIMESCALE);
+    mvhd.u32(0); // duration: fragmented
+    mvhd.u32(0x0001_0000); // rate 1.0
+    mvhd.u16(0x0100); // volume 1.0
+    mvhd.zeros(2);
+    mvhd.zeros(8);
+    matrix(&mut mvhd);
+    mvhd.zeros(24);
+    mvhd.u32(2); // next track id
+    let mvhd = full_box(b"mvhd", 0, 0, mvhd.finish());
+
+    let mut tkhd = BoxWriter::new();
+    tkhd.u32(0);
+    tkhd.u32(0);
+    tkhd.u32(1); // track id
+    tkhd.u32(0); // reserved
+    tkhd.u32(0); // duration
+    tkhd.zeros(8);
+    tkhd.u16(0); // layer
+    tkhd.u16(0); // alternate group
+    tkhd.u16(0); // volume
+    tkhd.u16(0); // reserved
+    matrix(&mut tkhd);
+    tkhd.u32(spec.width << 16);
+    tkhd.u32(spec.height << 16);
+    let tkhd = full_box(b"tkhd", 0, 3, tkhd.finish());
+
+    let mut mdhd = BoxWriter::new();
+    mdhd.u32(0);
+    mdhd.u32(0);
+    mdhd.u32(VIDEO_TIMESCALE);
+    mdhd.u32(0);
+    mdhd.u16(0x55C4); // "und"
+    mdhd.u16(0);
+    let mdhd = full_box(b"mdhd", 0, 0, mdhd.finish());
+
+    let mut hdlr = BoxWriter::new();
+    hdlr.u32(0); // pre_defined
+    hdlr.bytes(b"vide");
+    hdlr.zeros(12);
+    hdlr.bytes(b"VideoHandler\0");
+    let hdlr = full_box(b"hdlr", 0, 0, hdlr.finish());
+
+    let mut vmhd = BoxWriter::new();
+    vmhd.u16(0); // graphics mode
+    vmhd.zeros(6); // opcolor
+    let vmhd = full_box(b"vmhd", 0, 1, vmhd.finish());
+
+    let url_box = full_box(b"url ", 0, 1, Vec::new());
+    let mut dref_body = BoxWriter::new();
+    dref_body.u32(1); // entry count
+    dref_body.bytes(&url_box);
+    let dref = full_box(b"dref", 0, 0, dref_body.finish());
+    let dinf = boxed(b"dinf", dref);
+
+    let stsd = avc1(spec);
+    let mut stts = BoxWriter::new();
+    stts.u32(0);
+    let stts = full_box(b"stts", 0, 0, stts.finish());
+    let mut stsc = BoxWriter::new();
+    stsc.u32(0);
+    let stsc = full_box(b"stsc", 0, 0, stsc.finish());
+    let mut stsz = BoxWriter::new();
+    stsz.u32(0);
+    stsz.u32(0);
+    let stsz = full_box(b"stsz", 0, 0, stsz.finish());
+    let mut stco = BoxWriter::new();
+    stco.u32(0);
+    let stco = full_box(b"stco", 0, 0, stco.finish());
+    let stbl = boxed(b"stbl", [stsd, stts, stsc, stsz, stco].concat());
+
+    let mut minf_body = vmhd;
+    minf_body.extend_from_slice(&dinf);
+    minf_body.extend_from_slice(&stbl);
+    let minf = boxed(b"minf", minf_body);
+
+    let mdia = boxed(b"mdia", [mdhd, hdlr, minf].concat());
+    let trak = boxed(b"trak", [tkhd, mdia].concat());
+
+    let mut trex = BoxWriter::new();
+    trex.u32(1);
+    trex.u32(1);
+    trex.u32(0);
+    trex.u32(0);
+    trex.u32(0);
+    let trex = full_box(b"trex", 0, 0, trex.finish());
+    let mvex = boxed(b"mvex", trex);
+
+    boxed(b"moov", [mvhd, trak, mvex].concat())
+}
+
+fn avc1(spec: &VideoSpec) -> Vec<u8> {
+    let mut entry = BoxWriter::new();
+    entry.zeros(6);
+    entry.u16(1); // data reference index
+    entry.u16(0); // pre_defined
+    entry.u16(0); // reserved
+    entry.zeros(12); // pre_defined
+    entry.u16(spec.width.min(u16::MAX as u32) as u16);
+    entry.u16(spec.height.min(u16::MAX as u32) as u16);
+    entry.u32(0x0048_0000); // 72 dpi horizontal
+    entry.u32(0x0048_0000); // 72 dpi vertical
+    entry.u32(0);
+    entry.u16(1); // frame count
+    let mut compressor = [0_u8; 32];
+    compressor[0] = 4;
+    compressor[1..5].copy_from_slice(b"ezdi");
+    entry.bytes(&compressor);
+    entry.u16(24); // depth
+    entry.i16(-1); // pre_defined
+    entry.bytes(&boxed(b"avcC", spec.extradata.clone()));
+    let mut body = BoxWriter::new();
+    body.u32(1);
+    body.bytes(&boxed(b"avc1", entry.finish()));
+    full_box(b"stsd", 0, 0, body.finish())
+}
+
+fn fragment(
+    sequence: u32,
+    base_decode_time: u64,
+    samples: &[EncodedSample],
+    durations: &[u64],
+) -> Vec<u8> {
+    let build = |data_offset: i32| -> Vec<u8> {
+        let mut mfhd = BoxWriter::new();
+        mfhd.u32(sequence);
+        let mfhd = full_box(b"mfhd", 0, 0, mfhd.finish());
+
+        let mut tfhd = BoxWriter::new();
+        tfhd.u32(1); // track id
+        let tfhd = full_box(b"tfhd", 0, 0x02_0000, tfhd.finish()); // default-base-is-moof
+
+        let mut tfdt = BoxWriter::new();
+        tfdt.u64(base_decode_time);
+        let tfdt = full_box(b"tfdt", 1, 0, tfdt.finish());
+
+        let mut trun = BoxWriter::new();
+        trun.u32(samples.len() as u32);
+        trun.i32(data_offset);
+        for (sample, duration) in samples.iter().zip(durations) {
+            trun.u32(*duration as u32);
+            trun.u32(sample.data.len() as u32);
+            trun.u32(if sample.keyframe {
+                0x0200_0000
+            } else {
+                0x0101_0000
+            });
+        }
+        let trun = full_box(b"trun", 0, 0x0000_0701, trun.finish());
+        let traf = boxed(b"traf", [tfhd, tfdt, trun].concat());
+        boxed(b"moof", [mfhd, traf].concat())
+    };
+
+    let moof = build(0);
+    let data_offset = i32::try_from(moof.len() + 8).unwrap_or(0);
+    let moof = build(data_offset);
+    let total: usize = samples.iter().map(|sample| sample.data.len()).sum();
+    let mut mdat_body = Vec::with_capacity(total);
+    for sample in samples {
+        mdat_body.extend_from_slice(&sample.data);
+    }
+    [moof, boxed(b"mdat", mdat_body)].concat()
+}
+
+/// Writes one interleaved f32 PCM track as a float WAV file.
+///
+/// Audio is kept lossless until the platform audio encoder lands; `mimeType` is `audio/wav`, which
+/// the media engine already decodes.
+pub struct WavAssetWriter {
+    part_path: PathBuf,
+    final_path: PathBuf,
+    file_name: String,
+    writer: BufWriter<File>,
+    sample_rate: u32,
+    channels: u16,
+    frames: u64,
+    data_bytes: u64,
+    finished: bool,
+}
+
+impl WavAssetWriter {
+    /// Creates `<media_dir>/<file_name>` and writes a placeholder header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Write`] when the folder or file cannot be created.
+    pub fn create(
+        media_dir: &Path,
+        file_name: &str,
+        sample_rate: u32,
+        channels: u16,
+    ) -> Result<Self, CaptureError> {
+        if sample_rate == 0 || channels == 0 {
+            return Err(CaptureError::Start {
+                message: "the microphone reported an invalid format.".to_owned(),
+            });
+        }
+        let file_name = validated_file_name(file_name)?;
+        fs::create_dir_all(media_dir).map_err(|error| CaptureError::Write {
+            message: format!(
+                "the recording folder {} could not be created: {error}",
+                media_dir.display()
+            ),
+        })?;
+        let final_path = media_dir.join(&file_name);
+        let part_path = media_dir.join(format!("{file_name}.part"));
+        let file = File::create(&part_path).map_err(|error| CaptureError::Write {
+            message: format!(
+                "the audio file {} could not be created: {error}",
+                part_path.display()
+            ),
+        })?;
+        let mut writer = BufWriter::new(file);
+        writer
+            .write_all(&wav_header(sample_rate, channels, 0))
+            .map_err(|error| write_error(&part_path, &error))?;
+        Ok(Self {
+            part_path,
+            final_path,
+            file_name,
+            writer,
+            sample_rate,
+            channels,
+            frames: 0,
+            data_bytes: 0,
+            finished: false,
+        })
+    }
+
+    /// Appends interleaved f32 samples.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Write`] when the samples cannot be written.
+    pub fn write(&mut self, samples: &[f32]) -> Result<(), CaptureError> {
+        if self.finished {
+            return Err(CaptureError::Write {
+                message: "the audio file was already finalised.".to_owned(),
+            });
+        }
+        let mut bytes = Vec::with_capacity(samples.len() * 4);
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        self.writer
+            .write_all(&bytes)
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        self.data_bytes += bytes.len() as u64;
+        self.frames += (samples.len() / usize::from(self.channels)) as u64;
+        Ok(())
+    }
+
+    /// Patches the header with the real sizes and renames the file into place.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CaptureError::Write`] when the header or the rename fails.
+    pub fn finish(mut self) -> Result<WrittenAsset, CaptureError> {
+        self.writer
+            .flush()
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        self.writer
+            .seek(SeekFrom::Start(0))
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        self.writer
+            .write_all(&wav_header(
+                self.sample_rate,
+                self.channels,
+                self.data_bytes,
+            ))
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        self.writer
+            .flush()
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        let file = self
+            .writer
+            .into_inner()
+            .map_err(|error| CaptureError::Write {
+                message: format!("the audio file could not be closed: {}", error.error()),
+            })?;
+        file.sync_all()
+            .map_err(|error| write_error(&self.part_path, &error))?;
+        drop(file);
+        fs::rename(&self.part_path, &self.final_path).map_err(|error| CaptureError::Write {
+            message: format!(
+                "the audio file {} could not be finalised: {error}",
+                self.final_path.display()
+            ),
+        })?;
+        self.finished = true;
+        Ok(WrittenAsset {
+            file_name: self.file_name,
+            bytes: 44 + self.data_bytes,
+            duration: self.frames as f64 / f64::from(self.sample_rate),
+            width: None,
+            height: None,
+        })
+    }
+
+    /// Removes the partial file.
+    pub fn abort(&mut self) {
+        let _ = fs::remove_file(&self.part_path);
+        let _ = fs::remove_file(&self.final_path);
+    }
+}
+
+fn wav_header(sample_rate: u32, channels: u16, data_bytes: u64) -> Vec<u8> {
+    let data_size = u32::try_from(data_bytes.min(u64::from(u32::MAX - 44))).unwrap_or(0);
+    let block_align = u32::from(channels) * 4;
+    let byte_rate = sample_rate * block_align;
+    let mut out = Vec::with_capacity(44);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_size).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16_u32.to_le_bytes());
+    out.extend_from_slice(&3_u16.to_le_bytes()); // IEEE float
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&(block_align as u16).to_le_bytes());
+    out.extend_from_slice(&32_u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_size.to_le_bytes());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("ezdit-capture-{label}-{stamp}"));
+        fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn spec() -> VideoSpec {
+        // Minimal avcC: version 1, baseline profile, no SPS/PPS. Enough to exercise the muxer.
+        VideoSpec::new(
+            320,
+            180,
+            30.0,
+            vec![1, 0x42, 0x00, 0x1E, 0xFF, 0xE1, 0x00, 0x00],
+        )
+        .expect("spec")
+    }
+
+    fn sample(index: u32) -> EncodedSample {
+        EncodedSample {
+            timestamp: f64::from(index) / 30.0,
+            duration: 1.0 / 30.0,
+            keyframe: index.is_multiple_of(30),
+            data: vec![
+                0,
+                0,
+                0,
+                4,
+                0x65,
+                0x88,
+                0x84,
+                u8::try_from(index % 255).unwrap_or(0),
+            ],
+        }
+    }
+
+    fn top_level_boxes(bytes: &[u8]) -> Vec<[u8; 4]> {
+        let mut boxes = Vec::new();
+        let mut offset = 0;
+        while offset + 8 <= bytes.len() {
+            let size = u32::from_be_bytes([
+                bytes[offset],
+                bytes[offset + 1],
+                bytes[offset + 2],
+                bytes[offset + 3],
+            ]) as usize;
+            let mut kind = [0_u8; 4];
+            kind.copy_from_slice(&bytes[offset + 4..offset + 8]);
+            boxes.push(kind);
+            if size < 8 {
+                break;
+            }
+            offset += size;
+        }
+        boxes
+    }
+
+    #[test]
+    fn backlog_reports_one_warning_per_episode() {
+        let mut backlog = ChunkBacklog::with_high_water(10);
+        assert!(!backlog.enqueue(4));
+        assert!(!backlog.enqueue(4));
+        assert!(backlog.enqueue(4));
+        assert!(backlog.congested());
+        assert!(!backlog.enqueue(4));
+        assert!(!backlog.settle(4));
+        assert!(backlog.settle(12));
+        assert!(!backlog.congested());
+        assert_eq!(backlog.pending_bytes(), 0);
+        assert_eq!(backlog.pending_chunks(), 2);
+        let _ = backlog.settle(0);
+        let _ = backlog.settle(0);
+        backlog.reset();
+    }
+
+    #[test]
+    fn mp4_has_initialisation_and_media_fragments() {
+        let dir = temp_dir("mp4");
+        let mut writer = Mp4AssetWriter::create(&dir, "take-screen.mp4", spec()).expect("writer");
+        for index in 0..40 {
+            writer.write(sample(index)).expect("sample");
+        }
+        let asset = writer.finish().expect("finish");
+        assert_eq!(asset.file_name, "take-screen.mp4");
+        assert!(asset.bytes > 0);
+        assert!(asset.duration > 1.0);
+        assert_eq!(asset.width, Some(320));
+        let bytes = fs::read(dir.join("take-screen.mp4")).expect("read file");
+        assert_eq!(bytes.len() as u64, asset.bytes);
+        let boxes = top_level_boxes(&bytes);
+        assert_eq!(&boxes[0], b"ftyp");
+        assert_eq!(&boxes[1], b"moov");
+        assert!(boxes.iter().any(|kind| kind == b"moof"));
+        assert!(boxes.iter().any(|kind| kind == b"mdat"));
+        assert!(!boxes.iter().any(|kind| kind == b"free"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn abort_removes_partial_files() {
+        let dir = temp_dir("abort");
+        let mut writer = Mp4AssetWriter::create(&dir, "take-screen.mp4", spec()).expect("writer");
+        writer.write(sample(0)).expect("sample");
+        writer.abort();
+        assert!(!dir.join("take-screen.mp4").exists());
+        assert!(!dir.join("take-screen.mp4.part").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn wav_round_trips_float_samples() {
+        let dir = temp_dir("wav");
+        let mut writer = WavAssetWriter::create(&dir, "take-mic.wav", 48_000, 1).expect("writer");
+        let frames = vec![0.0_f32, 0.5, -0.5, 1.0];
+        writer.write(&frames).expect("samples");
+        let asset = writer.finish().expect("finish");
+        assert_eq!(asset.bytes, 44 + 16);
+        assert!((asset.duration - 4.0 / 48_000.0).abs() < 1e-12);
+        let bytes = fs::read(dir.join("take-mic.wav")).expect("read");
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(&bytes[36..40], b"data");
+        assert_eq!(
+            u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]),
+            16
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn invalid_spec_and_file_names_are_rejected() {
+        assert!(VideoSpec::new(0, 10, 30.0, vec![1; 8]).is_err());
+        assert!(VideoSpec::new(10, 10, 0.0, vec![1; 8]).is_err());
+        assert!(VideoSpec::new(10, 10, 30.0, vec![0; 8]).is_err());
+        let dir = temp_dir("names");
+        assert!(Mp4AssetWriter::create(&dir, "../escape.mp4", spec()).is_err());
+        assert!(WavAssetWriter::create(&dir, "take-mic.wav", 0, 1).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+}

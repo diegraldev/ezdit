@@ -10,6 +10,43 @@ use ezdit_core::TelemetryTrack;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod devices;
+mod errors;
+mod session;
+mod state;
+mod telemetry_recorder;
+mod writer;
+
+pub use devices::{
+    AudioCapture, AudioDeviceRequest, CpalMicCapture, DeviceCatalog, DeviceInfo, DeviceKind,
+    DeviceOption, VideoDeviceRequest, camera_request, is_loopback_label, list_devices,
+    microphone_request, to_device_catalog,
+};
+pub use errors::{
+    CaptureFailure, RecorderErrorCode, cancelled_error, describe_capture_failure,
+    device_error_message, missing_screen_error, storage_error_message,
+};
+pub use session::{
+    EncoderFactory, RecordingSession, SessionConfig, VideoEncoder, default_hud_position,
+    hud_rect_is_usable,
+};
+pub use state::{
+    Clock, ManualClock, RecorderClock, SystemClock, TransitionError, assert_transition,
+    begin_clock, can_transition, countdown_remaining, elapsed_seconds, format_elapsed,
+    freeze_clock, pause_clock, resume_clock,
+};
+pub use telemetry_recorder::{
+    HUD_COLLAPSED_HEIGHT, HUD_COLLAPSED_WIDTH, HUD_DOT_HEIGHT, HUD_DOT_WIDTH, HUD_HEIGHT,
+    HUD_MAX_HEIGHT, HUD_MAX_WIDTH, HUD_MIN_WIDTH, HUD_WIDTH, HudRect, HudRectMapping, HudRectSpace,
+    HudRectTracker, HudRectTrackerOptions, InputTelemetryProvider, TelemetryRecorder,
+    cursor_shape_from_name, hud_position, is_compact_hud_size, is_plausible_hud_rect,
+    is_tiled_hud_size, normalize_hud_rects, pip_rects_from_samples,
+};
+pub use writer::{
+    ChunkBacklog, DEFAULT_HIGH_WATER_BYTES, EncodedSample, Mp4AssetWriter, VideoSpec,
+    WavAssetWriter, WrittenAsset,
+};
+
 /// What kind of surface the user picked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +97,7 @@ pub enum PanelMode {
 }
 
 /// One independently editable recording source.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AssetKind {
     /// Screen recording.
@@ -116,19 +153,25 @@ pub trait TelemetryProvider: Send {
     /// Starts collecting; the provider's `t = 0` must be this moment.
     fn start(&mut self, context: &TelemetryProviderContext) -> Result<(), CaptureError>;
 
+    /// Pauses or resumes collection; events during a pause are dropped.
+    fn set_active(&mut self, _active: bool) {}
+
     /// Stops collecting and returns the track, or `None` when nothing was captured.
     fn stop(&mut self) -> Result<Option<TelemetryTrack>, CaptureError>;
 }
 
 /// Recording options chosen in the recorder UI.
 #[allow(missing_docs)]
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingOptions {
     pub webcam: bool,
     pub mic: bool,
     pub system_audio: bool,
+    #[serde(default = "default_true")]
+    pub telemetry: bool,
     pub prefer_surface: Option<CaptureSurface>,
+    pub surface_id: Option<String>,
     pub frame_rate: Option<f64>,
     pub countdown_seconds: Option<f64>,
     pub cam_device_id: Option<String>,
@@ -139,6 +182,33 @@ pub struct RecordingOptions {
     pub floating_panel: Option<bool>,
     pub shortcuts: Option<bool>,
     pub file_name_prefix: Option<String>,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+impl Default for RecordingOptions {
+    fn default() -> Self {
+        Self {
+            webcam: false,
+            mic: true,
+            system_audio: true,
+            telemetry: true,
+            prefer_surface: None,
+            surface_id: None,
+            frame_rate: None,
+            countdown_seconds: None,
+            cam_device_id: None,
+            mic_device_id: None,
+            system_audio_device_id: None,
+            video_bits_per_second: None,
+            audio_bits_per_second: None,
+            floating_panel: None,
+            shortcuts: None,
+            file_name_prefix: None,
+        }
+    }
 }
 
 /// A snapshot for the HUD and the recorder UI.
@@ -200,26 +270,54 @@ pub struct CaptureRequest {
     pub frame_rate: f64,
 }
 
-/// One captured RGBA frame before encoding.
+/// One captured video frame before encoding.
 #[allow(missing_docs)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapturedFrame {
+    /// Monotonic capture timestamp.
     pub timestamp: f64,
+    /// Which recording source produced the frame.
+    pub kind: AssetKind,
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
 }
 
-/// Receives captured frames on a worker thread.
+/// One block of captured audio before encoding, interleaved f32.
+#[allow(missing_docs)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct CapturedAudio {
+    /// Monotonic capture timestamp.
+    pub timestamp: f64,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub samples: Vec<f32>,
+}
+
+/// Receives captured video frames on a worker thread.
 pub type FrameSink = Box<dyn FnMut(CapturedFrame) + Send>;
+
+/// Receives captured audio blocks on a worker thread.
+pub type AudioSink = Box<dyn FnMut(CapturedAudio) + Send>;
 
 /// The platform seam for screen / webcam / audio capture.
 pub trait CaptureBackend: Send {
     /// Lists surfaces the user may pick.
     fn surfaces(&self) -> Result<Vec<CaptureSurfaceInfo>, CaptureError>;
 
-    /// Starts capturing into the sink.
+    /// Starts capturing video into the sink.
     fn start(&mut self, request: &CaptureRequest, sink: FrameSink) -> Result<(), CaptureError>;
+
+    /// Starts system audio into `sink` when the backend supports it.
+    ///
+    /// Defaults to an actionable error so the session can warn and keep the video track.
+    fn start_audio(&mut self, _sink: AudioSink) -> Result<(), CaptureError> {
+        Err(CaptureError::Start {
+            message:
+                "this capture backend cannot record system audio; pick a loopback input instead."
+                    .to_owned(),
+        })
+    }
 
     /// Stops capture and flushes the current file.
     fn stop(&mut self) -> Result<(), CaptureError>;
@@ -252,59 +350,17 @@ pub enum CaptureError {
         /// Underlying reason.
         message: String,
     },
-}
 
-/// The shared recording state machine and file writer.
-pub struct RecordingSession {
-    snapshot: RecordingSnapshot,
-}
+    /// The user cancelled the take.
+    #[error("Recording was cancelled.")]
+    Cancelled,
 
-impl RecordingSession {
-    /// Creates an idle session.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            snapshot: RecordingSnapshot::default(),
-        }
-    }
-
-    /// Arms the session, runs the countdown and starts the backends.
-    pub fn start(&mut self, options: &RecordingOptions) -> Result<(), CaptureError> {
-        let _ = options;
-        unimplemented!("T2.5C implements the recording session")
-    }
-
-    /// Pauses active recording, freezing the elapsed clock.
-    pub fn pause(&mut self) {
-        unimplemented!("T2.5C implements the recording session")
-    }
-
-    /// Resumes a paused recording.
-    pub fn resume(&mut self) {
-        unimplemented!("T2.5C implements the recording session")
-    }
-
-    /// Finalises files and returns the take.
-    pub fn stop(&mut self) -> Result<Option<RecordingResult>, CaptureError> {
-        unimplemented!("T2.5C implements the recording session")
-    }
-
-    /// Discards files and returns to idle.
-    pub fn cancel(&mut self) -> Result<(), CaptureError> {
-        unimplemented!("T2.5C implements the recording session")
-    }
-
-    /// Returns the current snapshot.
-    #[must_use]
-    pub fn snapshot(&self) -> &RecordingSnapshot {
-        &self.snapshot
-    }
-}
-
-impl Default for RecordingSession {
-    fn default() -> Self {
-        Self::new()
-    }
+    /// The session was asked to do something its phase does not allow.
+    #[error("Recording is in the wrong state: {message}")]
+    State {
+        /// What went wrong, in one sentence.
+        message: String,
+    },
 }
 
 /// The controller surface the HUD and shortcuts drive.
@@ -329,8 +385,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn session_starts_idle() {
-        let session = RecordingSession::new();
-        assert_eq!(session.snapshot().phase, RecorderPhase::Idle);
+    fn recording_options_default_to_telemetry_on() {
+        let options = RecordingOptions::default();
+        assert!(options.telemetry);
+        assert!(options.mic);
+        assert!(options.system_audio);
+        assert!(!options.webcam);
+    }
+
+    #[test]
+    fn surfaces_serialise_as_camel_case() {
+        let json = serde_json::to_value(CaptureSurface::Monitor).expect("serialises");
+        assert_eq!(json, serde_json::json!("monitor"));
     }
 }

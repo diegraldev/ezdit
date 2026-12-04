@@ -645,6 +645,23 @@ The playhead updates at display rate without rebuilding a widget tree. Decode, e
 ML run on worker threads and communicate through channels. Preview and export consume the same
 `Scene`, preserving the WYSIWYG invariant.
 
+### Recording session
+
+`ezdit-capture` splits capture from orchestration. Platform backends implement `CaptureBackend`
+(video through `FrameSink`, system audio through `AudioSink`) and `EncoderFactory` supplies one
+`VideoEncoder` per source. `RecordingSession` owns the phase machine
+(`idle → countdown → recording ↔ paused → stopping → stopped`, plus `cancelled`), the pause-excluding
+`RecorderClock`, telemetry and finalisation. The shell calls `start(options)`, `tick()` from its
+250 ms ticker, `pause`/`resume`/`toggle_pause`, `stop` or `cancel`, and `subscribe` for snapshots.
+
+Encoders and file writes run on a worker thread; the platform sink only stamps the active take time
+and sends frames over a channel, so the UI thread never encodes or touches disk. Video is written as
+fragmented MP4 (one `moof`/`mdat` per second or keyframe) from AVCC samples plus the encoder's `avcC`
+configuration, atomically renamed from `<name>.part`. Microphone audio is captured through cpal and
+written as float WAV until the platform audio encoder lands. `RecordingResult` lists the assets
+(`media/<session>-<kind>.mp4|wav`), the telemetry track (with `hudRects`), and the JSON telemetry
+file for the importer.
+
 ### Project format
 
 `PROJECT_VERSION` is `2`. Version 2 adds `Project.assets: [ProjectAsset]` (id, name,
