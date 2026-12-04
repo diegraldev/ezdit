@@ -71,7 +71,7 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <TransportReadout />
           <IconButton
-            label="Transport"
+            label={playing ? 'Pause' : 'Play'}
             tooltip={playing ? 'Pause (Space)' : 'Play (Space)'}
             size="sm"
             onClick={() => transport.toggle()}
