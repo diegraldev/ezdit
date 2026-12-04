@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { timelineSelection, useTimelineSelection } from '@/editor/timeline';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
 import { type ClipKind, findClip, findTrackOfClip } from '@/state/schema';
@@ -60,34 +61,38 @@ export function Inspector({
 }: InspectorProps) {
   const project = useProjectStore((state) => state.project);
   const selectedClipId = useProjectStore((state) => state.selectedClipId);
+  const selection = useTimelineSelection();
   const [tab, setTab] = useState<'clip' | 'project'>('clip');
-  const [localZoomId, setLocalZoomId] = useState<string | null>(null);
-  const [localCaptionId, setLocalCaptionId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const clip = selectedClipId ? findClip(project, selectedClipId) : undefined;
   const track = clip ? findTrackOfClip(project, clip.id) : undefined;
   const kindIcon = clip ? KIND_ICON[clip.kind] : null;
   const KindIcon = kindIcon;
-  const zoomId = selectedZoomId === undefined ? localZoomId : selectedZoomId;
-  const captionId = selectedCaptionId === undefined ? localCaptionId : selectedCaptionId;
+  const timelineZoomId = selection?.type === 'zoom' ? selection.id : null;
+  const timelineCaptionId = selection?.type === 'caption' ? selection.id : null;
+  const zoomId = selectedZoomId === undefined ? timelineZoomId : selectedZoomId;
+  const captionId = selectedCaptionId === undefined ? timelineCaptionId : selectedCaptionId;
   const segment = project.zooms?.find((candidate) => candidate.id === zoomId);
 
   useEffect(() => {
     setTab(selectedClipId ? 'clip' : 'project');
-    setLocalZoomId(null);
     scrollRef.current?.scrollTo({ top: 0 });
   }, [selectedClipId]);
 
   const selectZoom = (id: string | null) => {
-    setLocalZoomId(id);
     onSelectZoom?.(id);
+    if (selectedZoomId === undefined) {
+      timelineSelection.set(id ? { type: 'zoom', id } : null);
+    }
     if (id) scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const selectCaption = (id: string | null) => {
-    setLocalCaptionId(id);
     onSelectCaption?.(id);
+    if (selectedCaptionId === undefined) {
+      timelineSelection.set(id ? { type: 'caption', id } : null);
+    }
   };
 
   const isAudio = clip?.kind === 'audio';
@@ -182,6 +187,14 @@ export function Inspector({
           </>
         ) : (
           <>
+            {segment ? (
+              <ZoomSegmentSection
+                project={project}
+                clipId={clip?.id ?? ''}
+                segment={segment}
+                onRequestFocusPoint={onRequestFocusPoint}
+              />
+            ) : null}
             <ProjectSection project={project} />
             <BackgroundSection project={project} />
             <CaptionsSection
