@@ -908,7 +908,7 @@ PR: <URL>
 | T2.2a | done  | #75 (`2dc1890`) | wgpu Compositor, bg/blur/SDF/fade/present WGSL, NV12, 6 ref PNGs, 308 tests         |
 | T2.2b | todo  |                 |                                                                                     |
 | T2.3  | done  | #70 (`e5569b2`) | cpal playback, realtime no-alloc mixer, atomic clock, offline 48kHz mixdown         |
-| T2.4  | todo  |                 |                                                                                     |
+| T2.4  | done  | #69 (`078a094`) | rdev/evdev InputSession, permission probes, 495 tests, Linux/macOS/Win              |
 | T2.5C | done  | #78 (`9eac208`) | RecordingSession, state machine, fMP4 writer, cpal mic, telemetry, 32 tests         |
 | T2.5L | todo  |                 |                                                                                     |
 | T2.5M | todo  |                 |                                                                                     |
@@ -917,8 +917,8 @@ PR: <URL>
 | T2.6b | done  | #73 (`6d5d95b`) | ONNX selfie segmenter (ort), MaskSmoother, 64MiB R8 MatteSource cache, 60 tests     |
 | T3.1  | done  | #71 (`f82d7aa`) | Rune shell, 12 ui/ primitives, Geist+Lucide, Cmd+K, headless 1440/1280, <500ms      |
 | T3.2  | todo  |                 |                                                                                     |
-| T3.3  | todo  |                 |                                                                                     |
-| T3.4  | todo  |                 |                                                                                     |
+| T3.3  | done  | #82 (`cfabb4f`) | Preview viewport, NativeSurface wgpu, drag/resize/rotate/crop/blur, 469 tests       |
+| T3.4  | done  | #83 (`d2f086c`) | Full Inspector (13 sections), tx scrubbers, 14 headless tests + PNG, 467 tests      |
 | T3.5  | done  | #77 (`1c39525`) | Media bin, rfd/DnD import, hover previews, Disk/DemoLibrary, welcome, 346 tests     |
 | T3.6  | done  | #76 (`904c532`) | Export/Captions/ModelStatus/Voiceover/Settings/Cheatsheet dialogs, 269 tests        |
 | T3.7  | todo  |                 |                                                                                     |
