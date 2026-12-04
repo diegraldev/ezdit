@@ -7,21 +7,22 @@ workspace, outside the root `Cargo.toml`).
 
 ## What it exercises
 
-| Concern | Implementation |
-| --- | --- |
-| Screen | `Windows.Graphics.Capture` → `Direct3D11CaptureFramePool::CreateFreeThreaded` → D3D11 staging readback (BGRA) |
-| System audio | WASAPI shared-mode **loopback** on the default render endpoint |
-| Microphone | WASAPI shared-mode capture on the default capture endpoint |
-| Mixing | QPC-timestamped blocks placed on one stereo timeline (`src/mixdown.rs`) |
-| HUD | Win32 popup + `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` |
-| Encode | FFmpeg: `h264_nvenc` → `h264_qsv` → `h264_amf` → `h264_mf` → `libx264`; AAC 192 kb/s |
-| Container | MP4 with `movflags=frag_keyframe+empty_moov+default_base_moof` and 2 s GOPs |
+| Concern      | Implementation                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------- |
+| Screen       | `Windows.Graphics.Capture` → `Direct3D11CaptureFramePool::CreateFreeThreaded` → D3D11 staging readback (BGRA) |
+| System audio | WASAPI shared-mode **loopback** on the default render endpoint                                                |
+| Microphone   | WASAPI shared-mode capture on the default capture endpoint                                                    |
+| Mixing       | QPC-timestamped blocks placed on one stereo timeline (`src/mixdown.rs`)                                       |
+| HUD          | Win32 popup + `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`                                              |
+| Encode       | FFmpeg: `h264_nvenc` → `h264_qsv` → `h264_amf` → `h264_mf` → `libx264`; AAC 192 kb/s                          |
+| Container    | MP4 with `movflags=frag_keyframe+empty_moov+default_base_moof` and 2 s GOPs                                   |
 
 ## Requirements
 
 - Windows 10 2004+ or Windows 11 (WGC and `WDA_EXCLUDEFROMCAPTURE`).
 - Rust 1.100 (`rust-toolchain.toml` at the repo root).
 - FFmpeg 8 **development** libraries. With vcpkg:
+
   ```powershell
   vcpkg install ffmpeg:x64-windows
   $env:FFMPEG_DIR = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
