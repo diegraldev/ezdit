@@ -906,7 +906,7 @@ PR: <URL>
 | T1.7  | done  | #64 (`671564e`) | Atomic bundles, library, 600ms autosave, FileRegistry (path-safe), 37 tests         |
 | T2.1  | done  | #72 (`c96dee2`) | FFmpeg probe, decode workers, lease FrameCache, filmstrips, waveforms, 8 int tests  |
 | T2.2a | done  | #75 (`2dc1890`) | wgpu Compositor, bg/blur/SDF/fade/present WGSL, NV12, 6 ref PNGs, 308 tests         |
-| T2.2b | todo  |                 |                                                                                     |
+| T2.2b | done  | #84 (`3937843`) | Post, SDF cursor, Geist captions/keys, 9-tap redaction blur, 0 alloc/300f, 5 PNGs   |
 | T2.3  | done  | #70 (`e5569b2`) | cpal playback, realtime no-alloc mixer, atomic clock, offline 48kHz mixdown         |
 | T2.4  | done  | #69 (`078a094`) | rdev/evdev InputSession, permission probes, 495 tests, Linux/macOS/Win              |
 | T2.5C | done  | #78 (`9eac208`) | RecordingSession, state machine, fMP4 writer, cpal mic, telemetry, 32 tests         |
