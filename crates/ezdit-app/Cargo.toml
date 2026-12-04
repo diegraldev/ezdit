@@ -18,6 +18,8 @@ workspace = true
 
 [dependencies]
 rune.workspace = true
-anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+ezdit-core.workspace = true
+ezdit-model.workspace = true
+ezdit-render.workspace = true
