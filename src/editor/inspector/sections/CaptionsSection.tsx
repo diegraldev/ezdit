@@ -99,13 +99,16 @@ export function CaptionsSection({
           onClick={onGenerateCaptions}
           leading={<Sparkles className="size-3" />}
         >
-          Generate
+          {captions.length > 0 ? 'Regenerate' : 'Generate'}
         </Button>
       }
     >
       {captions.length === 0 ? (
         <>
-          <EmptyHint>No captions yet.</EmptyHint>
+          <EmptyHint>
+            No captions yet. Generate word-level captions from the timeline audio, or double-click
+            the caption lane to add one by hand.
+          </EmptyHint>
           <Button
             variant="subtle"
             size="sm"
@@ -114,8 +117,12 @@ export function CaptionsSection({
             onClick={onGenerateCaptions}
             leading={<Sparkles className="size-3.5" />}
           >
-            Generate with Whisper
+            Generate captions from audio
           </Button>
+          <p className="text-[10.5px] leading-4 text-faint">
+            Whisper runs in this tab. The first run downloads the model; the audio never leaves this
+            device.
+          </p>
         </>
       ) : (
         <>

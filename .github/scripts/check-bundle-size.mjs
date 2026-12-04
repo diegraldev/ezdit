@@ -10,8 +10,8 @@ import { gzipSync } from 'node:zlib';
 
 const distDir = process.argv[2] ?? 'dist';
 const MAIN_BUDGET_KB = Number(process.env.MAIN_CHUNK_BUDGET_KB ?? 180);
-// 560 KiB: ships the lazy MediaPipe matte worker (~48 KiB gzip) with the webcam matte feature.
-const TOTAL_JS_BUDGET_KB = Number(process.env.TOTAL_JS_BUDGET_KB ?? 560);
+// 760 KiB: includes the lazy MediaPipe matte worker (~48 KiB) and the lazy Whisper worker (~168 KiB).
+const TOTAL_JS_BUDGET_KB = Number(process.env.TOTAL_JS_BUDGET_KB ?? 760);
 
 const KiB = 1024;
 const kb = (bytes) => (bytes / KiB).toFixed(2);

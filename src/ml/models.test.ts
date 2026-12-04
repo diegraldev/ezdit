@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   baseModelBytes,
   describeModelError,
   formatBytes,
   getModel,
+  isWhisperModelCached,
   MODELS,
   ModelError,
   modelFileUrl,
@@ -76,5 +77,50 @@ describe('describeModelError', () => {
   it('falls back to a generic message', () => {
     expect(describeModelError('boom')).toContain('could not be loaded');
     expect(describeModelError(new Error('weird'))).toBe('weird');
+  });
+});
+
+describe('isWhisperModelCached', () => {
+  const base = 'https://huggingface.co/onnx-community/whisper-base_timestamped/resolve/main';
+  const required = [
+    'config.json',
+    'generation_config.json',
+    'preprocessor_config.json',
+    'tokenizer.json',
+    'tokenizer_config.json',
+  ];
+
+  function cache(urls: string[]): void {
+    const keys = new Set(urls.map((path) => `${base}/${path}`));
+    vi.stubGlobal('caches', {
+      open: async () => ({
+        match: async (url: string) =>
+          keys.has(url) ? new Response('cached', { status: 200 }) : undefined,
+      }),
+    });
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('accepts the q8 fallback pair used when WebGPU is unavailable', async () => {
+    cache([
+      ...required,
+      'onnx/encoder_model_quantized.onnx',
+      'onnx/decoder_model_merged_quantized.onnx',
+    ]);
+    await expect(isWhisperModelCached()).resolves.toBe(true);
+  });
+
+  it('accepts the preferred fp16 + q4 pair', async () => {
+    cache([...required, 'onnx/encoder_model_fp16.onnx', 'onnx/decoder_model_merged_q4.onnx']);
+    await expect(isWhisperModelCached()).resolves.toBe(true);
+  });
+
+  it('rejects partial caches and missing Cache Storage', async () => {
+    cache(['onnx/encoder_model_quantized.onnx']);
+    await expect(isWhisperModelCached()).resolves.toBe(false);
+
+    vi.unstubAllGlobals();
+    await expect(isWhisperModelCached()).resolves.toBe(false);
   });
 });

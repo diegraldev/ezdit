@@ -1,8 +1,8 @@
-import { Crosshair, Trash2, ZoomIn } from 'lucide-react';
+import { Trash2, ZoomIn } from 'lucide-react';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
 import type { Project, ZoomSegment } from '@/state/schema';
-import { Button, IconButton, NumberScrub, Slider, Tabs, Toggle } from '@/ui';
+import { IconButton, NumberScrub, Slider, Tabs, Toggle } from '@/ui';
 import { InspectorLabel, InspectorSection } from '../InspectorSection';
 import {
   DEFAULT_SPOTLIGHT,
@@ -12,27 +12,12 @@ import {
   ZOOM_MIN,
 } from '../zoomSegments';
 
-export interface FocusPointRequest {
-  clipId: string;
-  segmentId: string;
-  /** Normalized 0..1 project coordinates. */
-  point: { x: number; y: number };
-  onPick: (point: { x: number; y: number }) => void;
-}
-
 interface ZoomSegmentSectionProps {
   project: Project;
-  clipId: string;
   segment: ZoomSegment;
-  onRequestFocusPoint?: (request: FocusPointRequest) => void;
 }
 
-export function ZoomSegmentSection({
-  project,
-  clipId,
-  segment,
-  onRequestFocusPoint,
-}: ZoomSegmentSectionProps) {
+export function ZoomSegmentSection({ project, segment }: ZoomSegmentSectionProps) {
   const setProjectZooms = useProjectStore((state) => state.setProjectZooms);
   const spotlight = segment.spotlight ?? DEFAULT_SPOTLIGHT;
 
@@ -102,7 +87,11 @@ export function ZoomSegmentSection({
         />
       </div>
 
-      {segment.focus.mode === 'auto' ? null : (
+      {segment.focus.mode === 'auto' ? (
+        <p className="rounded-sm border border-line bg-sunken px-2.5 py-2 text-[10.5px] leading-4 text-faint">
+          Follows pointer telemetry from the take, smoothed with a distance-adaptive filter.
+        </p>
+      ) : (
         <div className="space-y-2">
           <div className="relative h-16 overflow-hidden rounded-sm border border-line bg-sunken">
             <span className="absolute inset-y-0 left-1/2 w-px bg-line" />
@@ -119,23 +108,6 @@ export function ZoomSegmentSection({
               }}
             />
           </div>
-          <Button
-            variant="subtle"
-            size="sm"
-            className="w-full"
-            disabled={!onRequestFocusPoint}
-            onClick={() =>
-              onRequestFocusPoint?.({
-                clipId,
-                segmentId: segment.id,
-                point: segment.focus,
-                onPick: (point) => patch({ focus: { ...segment.focus, ...point } }),
-              })
-            }
-            leading={<Crosshair className="size-3.5" />}
-          >
-            Pick point on preview
-          </Button>
           <div className="grid grid-cols-2 gap-2">
             <NumberScrub
               label="Focus X"
@@ -156,6 +128,9 @@ export function ZoomSegmentSection({
               onValueChange={(value) => patch({ focus: { ...segment.focus, y: value / 100 } })}
             />
           </div>
+          <p className="text-[10.5px] leading-4 text-faint">
+            Drag the focus reticle on the preview, or enter an exact point here.
+          </p>
         </div>
       )}
 

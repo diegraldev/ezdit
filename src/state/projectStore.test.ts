@@ -191,6 +191,18 @@ describe('document lifecycle', () => {
     expect(state.transaction).toBeNull();
   });
 
+  it('records a generated caption track as one undo entry', () => {
+    const store = useProjectStore.getState();
+    store.setProjectCaptions([
+      { id: 'generated-1', start: 0.5, end: 2, text: 'Hello from Whisper', words: [] },
+    ]);
+    expect(useProjectStore.getState().project.captions).toHaveLength(1);
+    expect(useProjectStore.getState().past).toHaveLength(1);
+
+    useProjectStore.getState().undo();
+    expect(useProjectStore.getState().project.captions).toHaveLength(0);
+  });
+
   it('resets to the demo fixture', () => {
     useProjectStore.getState().setClipVolume('clip-mic', 0.4);
     useProjectStore.getState().reset();

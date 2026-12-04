@@ -15,7 +15,8 @@ import type { ComponentType } from 'react';
 import { RecordButton } from '@/recorder/RecordButton';
 import type { SaveStatus } from '@/state/autosave';
 import { useProjectStore } from '@/state/projectStore';
-import { Button, cn, IconButton, Tooltip } from '@/ui';
+import { DEMO_PROJECT_ID } from '@/state/schema';
+import { Badge, Button, cn, IconButton, Tooltip } from '@/ui';
 import { ProjectMenu } from './projects/ProjectMenu';
 import { type SaveStatusTone, saveStatusCopy } from './saveStatus';
 import { detectPlatform, shortcutLabel } from './shortcuts';
@@ -61,6 +62,7 @@ export function Header({
   const redo = useProjectStore((state) => state.redo);
   const saveStatus = useProjectStore((state) => state.saveStatus);
   const saveError = useProjectStore((state) => state.saveError);
+  const isSample = useProjectStore((state) => state.project.id === DEMO_PROJECT_ID);
   const platform = detectPlatform();
 
   const save = saveStatusCopy(saveStatus);
@@ -76,6 +78,7 @@ export function Header({
         </span>
         <ChevronRight className="hidden size-3 shrink-0 text-ghost sm:block" aria-hidden />
         <ProjectMenu />
+        {isSample ? <Badge className="hidden shrink-0 md:inline-flex">Sample</Badge> : null}
       </div>
 
       {saveStatus !== 'idle' ? (
@@ -116,14 +119,14 @@ export function Header({
           <PanelRight />
         </IconButton>
 
-        <span className="mx-1 hidden h-4 w-px bg-line sm:block" />
+        <span className="mx-1 hidden h-4 w-px bg-line md:block" />
 
         <IconButton
           label="Undo"
           tooltip={`Undo (${shortcutLabel(['Mod', 'Z'], platform)})`}
           onClick={undo}
           disabled={!canUndo}
-          className="hidden sm:inline-flex"
+          className="hidden md:inline-flex"
         >
           <Undo2 />
         </IconButton>
@@ -132,18 +135,18 @@ export function Header({
           tooltip={`Redo (${shortcutLabel(['Mod', 'Shift', 'Z'], platform)})`}
           onClick={redo}
           disabled={!canRedo}
-          className="hidden sm:inline-flex"
+          className="hidden md:inline-flex"
         >
           <Redo2 />
         </IconButton>
 
-        <span className="mx-1 hidden h-4 w-px bg-line sm:block" />
+        <span className="mx-1 hidden h-4 w-px bg-line md:block" />
 
         <IconButton
           label="Keyboard shortcuts"
           tooltip="Keyboard shortcuts (?)"
           onClick={onOpenCheatsheet}
-          className="hidden sm:inline-flex"
+          className="hidden md:inline-flex"
         >
           <HelpCircle />
         </IconButton>

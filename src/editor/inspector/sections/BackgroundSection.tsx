@@ -247,6 +247,9 @@ export function BackgroundSection({
               </Button>
             ) : null}
           </div>
+          <p className="rounded-sm border border-line bg-sunken px-2.5 py-2 text-[10.5px] leading-4 text-faint">
+            Background media stays in this browser tab. Re-import the file after a reload.
+          </p>
         </div>
       ) : null}
 

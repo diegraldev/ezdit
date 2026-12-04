@@ -503,6 +503,18 @@ export function setProjectBlurs(project: Project, blurs: BlurBlock[]): Project {
   return { ...project, blurs, updatedAt: new Date().toISOString() };
 }
 
+/**
+ * Replace the whole caption track. Transcription generates every caption in
+ * one pass, so this is the single undo entry for "Generate captions".
+ */
+export function setProjectCaptions(project: Project, captions: Caption[]): Project {
+  return {
+    ...project,
+    captions: [...captions].sort((a, b) => a.start - b.start),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 /** Patch one caption in place, preserving word timings supplied by the editor. */
 export function updateCaption(
   project: Project,

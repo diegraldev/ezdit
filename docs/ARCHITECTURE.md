@@ -463,6 +463,11 @@ leaves the browser. Assets and licensing are documented in `public/models/README
   (`encoder fp16`, `decoder q4`) falls back to WASM (`q8`). `language` forces a language; omit it
   (or pass `'auto'`) and Whisper detects it per chunk. Progress events report loading and chunk
   completion; `AbortSignal` cancels and terminates the worker.
+- **Caption generation** — `generateCaptions(project, { load, language, signal })` in
+  `src/app/captions` mixes the audible timeline span to 16 kHz mono with `renderMixdownChunks`,
+  runs Whisper, shifts word timings by the mix offset and returns ordinary schema captions. The
+  shell commits the whole track with `setProjectCaptions`, so one generation is one undo entry.
+  The inspector and caption lane both open the same progress dialog.
 - **Captions** — `layoutCaptions(words, options) → Caption[]` groups `CaptionWord[]` into at most
   42 chars × 2 lines, 6 s, breaking on pauses and sentence punctuation while keeping every word's
   timing for karaoke. `editCaptionText`, `splitCaption` and `mergeCaptions` are the pure timeline
