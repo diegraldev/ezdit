@@ -4,6 +4,8 @@ import {
   activeZoom,
   boundsOf,
   bubblePreset,
+  clampBoundsToCanvas,
+  clampTransformToCanvas,
   clampZoomFocus,
   clipCenter,
   effectiveRect,
@@ -17,7 +19,11 @@ import {
   rectFromPoints,
   resizeBubble,
   resizeTransform,
+  resizeTransformSnapped,
   rotateTransform,
+  sanitizeTransform,
+  setZoomFocus,
+  setZoomScale,
   snapBounds,
   snapBubbleCorner,
   translateTransform,
@@ -287,19 +293,29 @@ describe('zoom focus', () => {
     start: 1,
     end: 4,
     scale: 2,
-    focusX: 0.5,
-    focusY: 0.5,
+    focus: { mode: 'fixed', x: 0.5, y: 0.5 },
   };
 
   it('reads optional project.zooms defensively', () => {
     expect(readZooms({})).toEqual([]);
     expect(readZooms(null)).toEqual([]);
     expect(readZooms({ zooms: [{ id: 'bad' }] })).toEqual([]);
+    expect(readZooms({ zooms: [{ ...zoom, focus: { mode: 'nope', x: NaN, y: 0 } }] })).toEqual([
+      { ...zoom, focus: { mode: 'fixed', x: 0.5, y: 0 } },
+    ]);
     expect(readZooms({ zooms: [zoom] })).toEqual([zoom]);
-    expect(readZooms({ zooms: [{ ...zoom, scale: 99, focusX: -1 }] })[0]).toMatchObject({
-      scale: 4,
-      focusX: 0,
-    });
+    expect(
+      readZooms({ zooms: [{ ...zoom, scale: 99, focus: { mode: 'auto', x: -1, y: 2 } }] })[0],
+    ).toMatchObject({ scale: 4, focus: { mode: 'auto', x: 0, y: 1 } });
+  });
+
+  it('keeps optional auto-edit fields when normalising', () => {
+    const withExtras: ZoomSegment = {
+      ...zoom,
+      ease: 'spring',
+      spotlight: { enabled: true, dim: 0.4, radius: 0.3, feather: 0.2 },
+    };
+    expect(readZooms({ zooms: [withExtras] })[0]).toEqual(withExtras);
   });
 
   it('finds the active segment', () => {
@@ -314,6 +330,23 @@ describe('zoom focus', () => {
   it('keeps the framed area inside the canvas', () => {
     expect(clampZoomFocus({ x: 0.1, y: 0.9 }, 2, CANVAS)).toEqual({ x: 0.25, y: 0.75 });
     expect(clampZoomFocus({ x: 0.5, y: 0.5 }, 1, CANVAS)).toEqual({ x: 0.5, y: 0.5 });
+    expect(clampZoomFocus({ x: NaN, y: Infinity }, 2, CANVAS)).toEqual({ x: 0.5, y: 0.5 });
+  });
+
+  it('switches to a fixed focus when the reticle is used', () => {
+    const auto: ZoomSegment = { ...zoom, focus: { mode: 'auto', x: 0.5, y: 0.5 } };
+    const next = setZoomFocus(auto, { x: 0.1, y: 0.9 }, CANVAS);
+    expect(next.focus).toEqual({ mode: 'fixed', x: 0.25, y: 0.75 });
+    expect(setZoomFocus(next, { x: 0.25, y: 0.75 }, CANVAS)).toBe(next);
+  });
+
+  it('changes scale while keeping the framing valid', () => {
+    const next = setZoomScale(zoom, 99, CANVAS);
+    expect(next.scale).toBe(4);
+    expect(next.focus).toEqual({ mode: 'fixed', x: 0.5, y: 0.5 });
+    const edge = setZoomScale({ ...zoom, focus: { mode: 'fixed', x: 0.05, y: 0.9 } }, 4, CANVAS);
+    expect(edge.focus).toEqual({ mode: 'fixed', x: 0.125, y: 0.875 });
+    expect(setZoomScale(zoom, 2, CANVAS)).toBe(zoom);
   });
 
   it('maps wheel deltas to a clamped scale', () => {
@@ -321,6 +354,145 @@ describe('zoom focus', () => {
     expect(zoomScaleFromWheel(1.5, 100)).toBeCloseTo(1.29);
     expect(zoomScaleFromWheel(1, 1000)).toBe(1);
     expect(zoomScaleFromWheel(4, -1000)).toBe(4);
+    expect(zoomScaleFromWheel(NaN, NaN)).toBe(1);
+  });
+});
+
+describe('transform safety', () => {
+  it('replaces NaN and zero sizes with sane values', () => {
+    const safe = sanitizeTransform(
+      make({
+        x: Number.NaN,
+        y: Number.POSITIVE_INFINITY,
+        width: 0,
+        height: -4,
+        scale: 0,
+        rotation: Number.NaN,
+        opacity: 2,
+        radius: -1,
+      }),
+    );
+    expect(safe).toEqual({
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+      scale: 0.01,
+      rotation: 0,
+      opacity: 1,
+      radius: 0,
+    });
+  });
+
+  it('survives a non-finite gesture delta', () => {
+    const resized = resizeTransform(make(), 'se', { x: Number.NaN, y: Number.NaN });
+    for (const value of Object.values(resized)) expect(Number.isFinite(value)).toBe(true);
+    const rotated = rotateTransform(make(), { x: 0, y: 0 }, { x: Number.NaN, y: 3 });
+    expect(Number.isFinite(rotated.rotation)).toBe(true);
+    const moved = translateTransform(make(), Number.NaN, 5);
+    expect(moved.x).toBe(100);
+    expect(moved.y).toBe(105);
+  });
+
+  it('keeps a group reachable without changing its internal offsets', () => {
+    const correction = clampBoundsToCanvas({ x: 3000, y: 500, width: 400, height: 200 }, CANVAS);
+    expect(correction).toEqual({ x: -1200, y: 0 });
+    expect(clampBoundsToCanvas({ x: 100, y: 100, width: 400, height: 200 }, CANVAS)).toEqual({
+      x: 0,
+      y: 0,
+    });
+    expect(clampBoundsToCanvas({ x: Number.NaN, y: 0, width: 10, height: 10 }, CANVAS)).toEqual({
+      x: 0,
+      y: 0,
+    });
+  });
+
+  it('clamps a single clip centre to the canvas plus overshoot', () => {
+    const clamped = clampTransformToCanvas(make({ x: 5000, y: 500 }), CANVAS);
+    expect(clampTransformToCanvas(make(), CANVAS)).toEqual(make());
+    expect(clamped.x).toBe(1800);
+    expect(clamped.width).toBe(400);
+  });
+});
+
+describe('resize snapping', () => {
+  it('snaps the moving edge to the canvas without moving the anchored edge', () => {
+    const result = resizeTransformSnapped(
+      make({ x: 1400, y: 100, width: 400, height: 200 }),
+      'se',
+      { x: 115, y: 30 },
+      { snap: { canvas: CANVAS, threshold: 6 } },
+    );
+    expect(result.transform.x).toBe(1400);
+    expect(result.transform.width).toBe(520);
+    expect(result.transform.height).toBe(230);
+    expect(result.guides).toEqual([{ axis: 'x', position: 1920 }]);
+  });
+
+  it('snaps to another clip edge', () => {
+    const result = resizeTransformSnapped(
+      make({ x: 1400, y: 100, width: 400, height: 200 }),
+      'e',
+      { x: 95, y: 0 },
+      {
+        snap: {
+          canvas: CANVAS,
+          targets: [{ x: 1900, y: 0, width: 20, height: 20 }],
+          threshold: 6,
+        },
+      },
+    );
+    expect(result.transform.width).toBe(500);
+    expect(result.guides).toEqual([{ axis: 'x', position: 1900 }]);
+  });
+
+  it('never snaps the axis an edge handle does not move', () => {
+    const result = resizeTransformSnapped(
+      make({ x: 1400, y: 100, width: 400, height: 200 }),
+      'e',
+      { x: 115, y: 30 },
+      { snap: { canvas: CANVAS, threshold: 6 } },
+    );
+    expect(result.transform.height).toBe(200);
+    expect(result.guides).toEqual([{ axis: 'x', position: 1920 }]);
+  });
+
+  it('respects aspect lock and from-centre resizing', () => {
+    const aspect = resizeTransformSnapped(
+      make(),
+      'se',
+      { x: 80, y: 0 },
+      {
+        keepAspect: true,
+        snap: { canvas: CANVAS, threshold: 0 },
+      },
+    );
+    expect(aspect.transform.width).toBeCloseTo(480);
+    expect(aspect.transform.height).toBeCloseTo(240);
+    const centered = resizeTransformSnapped(
+      make(),
+      'e',
+      { x: 60, y: 0 },
+      {
+        fromCenter: true,
+        snap: { canvas: CANVAS, threshold: 12 },
+      },
+    );
+    expect(centered.transform.width).toBeCloseTo(520);
+    expect(centered.guides).toEqual([]);
+  });
+
+  it('skips snapping when there is no target', () => {
+    const result = resizeTransformSnapped(
+      make(),
+      'se',
+      { x: 40, y: 20 },
+      {
+        snap: { canvas: CANVAS, threshold: 1 },
+      },
+    );
+    expect(result.transform.width).toBeCloseTo(440);
+    expect(result.guides).toEqual([]);
   });
 });
 

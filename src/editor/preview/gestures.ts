@@ -4,9 +4,14 @@
  * Every function here is framework-free and unit-tested. Coordinates are project pixels
  * (1920x1080 by default) unless a `Viewport` conversion is done by the caller.
  */
+import type { ZoomFocus, ZoomSegment } from '@/engine/autoedit/types';
 import type { Clip, Project, Transform } from '@/state/schema';
 
+export type { ZoomSegment } from '@/engine/autoedit/types';
+
 const DEG = Math.PI / 180;
+/** Values below this are treated as floating-point noise when comparing transforms. */
+const EPSILON = 1e-4;
 
 /** Smallest effective (rendered) edge length during a free resize, in project pixels. */
 export const MIN_SIZE = 32;
@@ -137,8 +142,72 @@ export function hitTestClips(
   return undefined;
 }
 
+function finite(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * Drop NaN/Infinity and clamp a transform into the range the renderer and hit-tester assume.
+ * A corrupt gesture sample must never poison the document or produce a zero-size box.
+ */
+export function sanitizeTransform(transform: Transform): Transform {
+  const width = Math.max(1, finite(transform.width, 1));
+  const height = Math.max(1, finite(transform.height, 1));
+  return {
+    ...transform,
+    x: finite(transform.x, 0),
+    y: finite(transform.y, 0),
+    width,
+    height,
+    scale: Math.max(0.01, finite(transform.scale, 1)),
+    rotation: normalizeRotation(finite(transform.rotation, 0)),
+    opacity: clamp(finite(transform.opacity, 1), 0, 1),
+    radius: Math.max(0, finite(transform.radius, 0)),
+  };
+}
+
+/** Translate while ignoring non-finite deltas (defensive for synthetic/touch samples). */
 export function translateTransform(transform: Transform, dx: number, dy: number): Transform {
-  return { ...transform, x: transform.x + dx, y: transform.y + dy };
+  const safeDx = finite(dx, 0);
+  const safeDy = finite(dy, 0);
+  return { ...transform, x: finite(transform.x, 0) + safeDx, y: finite(transform.y, 0) + safeDy };
+}
+
+/**
+ * Keep a moved clip reachable: its centre may not leave the canvas by more than `overshoot`
+ * (a fraction of the canvas). Rotation and scale never change here.
+ */
+export function clampTransformToCanvas(
+  transform: Transform,
+  canvas: Size,
+  overshoot = 0.2,
+): Transform {
+  const safe = sanitizeTransform(transform);
+  const limitX = Math.max(0, finite(overshoot, 0.2)) * safe.width * safe.scale;
+  const limitY = Math.max(0, finite(overshoot, 0.2)) * safe.height * safe.scale;
+  const center = clipCenter(safe);
+  return {
+    ...safe,
+    x: safe.x + clamp(center.x, -limitX, canvas.width + limitX) - center.x,
+    y: safe.y + clamp(center.y, -limitY, canvas.height + limitY) - center.y,
+  };
+}
+
+/**
+ * Correction that keeps a group's bounding box reachable. The box centre may leave the canvas
+ * by `overshoot` × its own size, so clips can still hang off the edge like a real design tool
+ * without becoming impossible to grab again.
+ */
+export function clampBoundsToCanvas(bounds: Rect, canvas: Size, overshoot = 0.2): Point {
+  if (!isFiniteRect(bounds)) return { x: 0, y: 0 };
+  const limitX = Math.max(0, finite(overshoot, 0.2)) * bounds.width;
+  const limitY = Math.max(0, finite(overshoot, 0.2)) * bounds.height;
+  const centerX = bounds.x + bounds.width / 2;
+  const centerY = bounds.y + bounds.height / 2;
+  return {
+    x: clamp(centerX, -limitX, canvas.width + limitX) - centerX,
+    y: clamp(centerY, -limitY, canvas.height + limitY) - centerY,
+  };
 }
 
 export interface ResizeOptions {
@@ -228,12 +297,71 @@ export function resizeTransform(
   const centerX = center.x + shiftU * ux + shiftV * vx;
   const centerY = center.y + shiftU * uy + shiftV * vy;
 
-  return {
+  return sanitizeTransform({
     ...original,
     x: centerX - width / 2 / scale,
     y: centerY - height / 2 / scale,
     width: width / scale,
     height: height / scale,
+  });
+}
+
+function handleAxes(handle: ResizeHandle): { sx: number; sy: number } {
+  const sx =
+    handle === 'e' || handle === 'ne' || handle === 'se' ? 1 : handle.includes('w') ? -1 : 0;
+  const sy =
+    handle === 's' || handle === 'se' || handle === 'sw' ? 1 : handle.includes('n') ? -1 : 0;
+  return { sx, sy };
+}
+
+/** A zero-size probe at the edge/corner the handle moves, used for edge snapping. */
+function movingProbe(bounds: Rect, handle: ResizeHandle): Rect {
+  const { sx, sy } = handleAxes(handle);
+  const x = sx > 0 ? bounds.x + bounds.width : sx < 0 ? bounds.x : bounds.x + bounds.width / 2;
+  const y = sy > 0 ? bounds.y + bounds.height : sy < 0 ? bounds.y : bounds.y + bounds.height / 2;
+  return { x, y, width: 0, height: 0 };
+}
+
+export interface SnappedResize {
+  transform: Transform;
+  guides: SnapGuide[];
+}
+
+/**
+ * Resize and snap the moving edge/corner to canvas or neighbour guides. Only axes that the
+ * handle actually moves are corrected, so the anchored edge never drifts.
+ */
+export function resizeTransformSnapped(
+  original: Transform,
+  handle: ResizeHandle,
+  delta: Point,
+  options: ResizeOptions & { snap?: SnapOptions } = {},
+): SnappedResize {
+  const resizeOptions: ResizeOptions = {
+    keepAspect: options.keepAspect,
+    fromCenter: options.fromCenter,
+    minSize: options.minSize,
+  };
+  const draft = resizeTransform(original, handle, delta, resizeOptions);
+  const snap = options.snap;
+  if (!snap || options.fromCenter) return { transform: draft, guides: [] };
+
+  const { sx, sy } = handleAxes(handle);
+  const result = snapBounds(movingProbe(boundsOf(draft), handle), snap);
+  const dx = sx === 0 ? 0 : result.dx;
+  const dy = sy === 0 ? 0 : result.dy;
+  if (dx === 0 && dy === 0) return { transform: draft, guides: [] };
+
+  return {
+    transform: resizeTransform(
+      original,
+      handle,
+      { x: delta.x + dx, y: delta.y + dy },
+      resizeOptions,
+    ),
+    guides: result.guides.filter((guide) =>
+      guide.axis === 'x' ? sx !== 0 && dx !== 0 : sy !== 0 && dy !== 0,
+    ),
   };
 }
 
@@ -261,7 +389,7 @@ export function rotateTransform(
     const step = options.snapStep ?? 15;
     rotation = Math.round(rotation / step) * step;
   }
-  return { ...original, rotation: normalizeRotation(rotation) };
+  return sanitizeTransform({ ...original, rotation: normalizeRotation(rotation) });
 }
 
 export interface SnapGuide {
@@ -282,6 +410,15 @@ export interface SnapResult {
   dx: number;
   dy: number;
   guides: SnapGuide[];
+}
+
+function isFiniteRect(rect: Rect): boolean {
+  return (
+    Number.isFinite(rect.x) &&
+    Number.isFinite(rect.y) &&
+    Number.isFinite(rect.width) &&
+    Number.isFinite(rect.height)
+  );
 }
 
 function nearestDelta(
@@ -305,6 +442,7 @@ function nearestDelta(
  * Returns the correction to apply plus the lines to draw.
  */
 export function snapBounds(bounds: Rect, options: SnapOptions): SnapResult {
+  if (!isFiniteRect(bounds)) return { dx: 0, dy: 0, guides: [] };
   const xs = [bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width];
   const ys = [bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height];
   const targetXs = [0, options.canvas.width / 2, options.canvas.width];
@@ -403,16 +541,16 @@ export function visibleClips(project: Project, time: number): Clip[] {
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 4;
 
-/** Authored zoom segment. Optional on `Project` today; WS-7 owns the real contract. */
-export interface ZoomSegment {
-  id: string;
-  /** Timeline seconds. */
-  start: number;
-  end: number;
-  scale: number;
-  /** Fixed focus point, normalised to the project canvas (0..1). */
-  focusX: number;
-  focusY: number;
+function readFocus(value: unknown): ZoomFocus | null {
+  if (!value || typeof value !== 'object') return null;
+  const focus = value as Record<string, unknown>;
+  const x = typeof focus.x === 'number' ? clamp(focus.x, 0, 1) : 0.5;
+  const y = typeof focus.y === 'number' ? clamp(focus.y, 0, 1) : 0.5;
+  return {
+    mode: focus.mode === 'auto' ? 'auto' : 'fixed',
+    x: Number.isFinite(x) ? x : 0.5,
+    y: Number.isFinite(y) ? y : 0.5,
+  };
 }
 
 function isZoomSegment(value: unknown): value is ZoomSegment {
@@ -423,23 +561,22 @@ function isZoomSegment(value: unknown): value is ZoomSegment {
     Number.isFinite(candidate.start) &&
     Number.isFinite(candidate.end) &&
     Number.isFinite(candidate.scale) &&
-    Number.isFinite(candidate.focusX) &&
-    Number.isFinite(candidate.focusY)
+    readFocus(candidate.focus) !== null
   );
 }
 
-/** Read `project.zooms` defensively; the field is optional and may be absent. */
+/**
+ * Read `project.zooms` defensively and normalise only what the overlay edits. Optional fields
+ * (spotlight, ease, click hints) survive untouched so the auto-edit planner keeps its data.
+ */
 export function readZooms(project: unknown): ZoomSegment[] {
   if (!project || typeof project !== 'object') return [];
   const zooms = (project as { zooms?: unknown }).zooms;
   if (!Array.isArray(zooms)) return [];
   return zooms.filter(isZoomSegment).map((zoom) => ({
-    id: zoom.id,
-    start: zoom.start,
-    end: zoom.end,
+    ...zoom,
     scale: clamp(zoom.scale, MIN_ZOOM, MAX_ZOOM),
-    focusX: clamp(zoom.focusX, 0, 1),
-    focusY: clamp(zoom.focusY, 0, 1),
+    focus: readFocus(zoom.focus) ?? { mode: 'fixed', x: 0.5, y: 0.5 },
   }));
 }
 
@@ -449,33 +586,67 @@ export function activeZoom(zooms: readonly ZoomSegment[], time: number): ZoomSeg
 
 /** World rectangle that the zoomed camera shows. */
 export function zoomedArea(zoom: ZoomSegment, canvas: Size): Rect {
-  const scale = Math.max(zoom.scale, MIN_ZOOM);
-  const width = canvas.width / scale;
-  const height = canvas.height / scale;
+  const width = Math.max(1, canvas.width);
+  const height = Math.max(1, canvas.height);
+  const scale = Math.max(finite(zoom.scale, 1), MIN_ZOOM);
+  const areaWidth = width / scale;
+  const areaHeight = height / scale;
   return {
-    x: zoom.focusX * canvas.width - width / 2,
-    y: zoom.focusY * canvas.height - height / 2,
-    width,
-    height,
+    x: zoom.focus.x * width - areaWidth / 2,
+    y: zoom.focus.y * height - areaHeight / 2,
+    width: areaWidth,
+    height: areaHeight,
   };
 }
 
 /** Keep the framed area inside the canvas, so the preview never shows empty space. */
 export function clampZoomFocus(focus: Point, scale: number, canvas: Size): Point {
-  const factor = Math.max(scale, MIN_ZOOM);
-  const halfWidth = canvas.width / factor / 2;
-  const halfHeight = canvas.height / factor / 2;
-  const minX = halfWidth / canvas.width;
-  const minY = halfHeight / canvas.height;
+  const width = Math.max(1, canvas.width);
+  const height = Math.max(1, canvas.height);
+  const factor = Math.max(finite(scale, 1), MIN_ZOOM);
+  const halfWidth = width / factor / 2;
+  const halfHeight = height / factor / 2;
+  const minX = halfWidth / width;
+  const minY = halfHeight / height;
   return {
-    x: clamp(focus.x, minX, 1 - minX),
-    y: clamp(focus.y, minY, 1 - minY),
+    x: clamp(finite(focus.x, 0.5), minX, 1 - minX),
+    y: clamp(finite(focus.y, 0.5), minY, 1 - minY),
   };
+}
+
+/**
+ * Point the camera at a world position. Interacting with the reticle is an explicit choice,
+ * so the segment switches from `auto` to `fixed` focus.
+ */
+export function setZoomFocus(zoom: ZoomSegment, focus: Point, canvas: Size): ZoomSegment {
+  const point = clampZoomFocus({ x: focus.x, y: focus.y }, zoom.scale, canvas);
+  if (
+    zoom.focus.mode === 'fixed' &&
+    Math.abs(zoom.focus.x - point.x) < EPSILON &&
+    Math.abs(zoom.focus.y - point.y) < EPSILON
+  ) {
+    return zoom;
+  }
+  return { ...zoom, focus: { mode: 'fixed', x: point.x, y: point.y } };
+}
+
+/** Set the zoom factor, keeping the framed area inside the canvas. */
+export function setZoomScale(zoom: ZoomSegment, scale: number, canvas: Size): ZoomSegment {
+  const next = clamp(finite(scale, zoom.scale), MIN_ZOOM, MAX_ZOOM);
+  const point = clampZoomFocus({ x: zoom.focus.x, y: zoom.focus.y }, next, canvas);
+  if (
+    Math.abs(zoom.scale - next) < EPSILON &&
+    point.x === zoom.focus.x &&
+    point.y === zoom.focus.y
+  ) {
+    return zoom;
+  }
+  return { ...zoom, scale: next, focus: { ...zoom.focus, x: point.x, y: point.y } };
 }
 
 /** Wheel over the zoom rectangle: up (negative delta) zooms in, clamped to 1x–4x. */
 export function zoomScaleFromWheel(scale: number, deltaY: number): number {
-  const next = scale * Math.exp(-deltaY * 0.0015);
+  const next = finite(scale, 1) * Math.exp(-finite(deltaY, 0) * 0.0015);
   return clamp(Number(next.toFixed(2)), MIN_ZOOM, MAX_ZOOM);
 }
 

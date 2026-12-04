@@ -5,12 +5,14 @@ import type {
 } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useProjectStore } from '@/state/projectStore';
-import { type Clip, findClip, type Project, type Transform } from '@/state/schema';
+import { type Clip, findClip, type Transform } from '@/state/schema';
 import { transport } from '@/state/transport';
 import {
   BUBBLE_CORNERS,
   type BubbleCorner,
   boundsOf,
+  clampBoundsToCanvas,
+  clampTransformToCanvas,
   clampZoomFocus,
   effectiveRect,
   hitTestClips,
@@ -22,10 +24,13 @@ import {
   readZooms,
   rectFromPoints,
   resizeBubble,
-  resizeTransform,
+  resizeTransformSnapped,
   rotateTransform,
   type Size,
   type SnapGuide,
+  sanitizeTransform,
+  setZoomFocus,
+  setZoomScale,
   snapBounds,
   snapBubbleCorner,
   translateTransform,
@@ -91,6 +96,9 @@ interface ResizeGesture extends GestureBase {
   id: string;
   handle: ResizeHandle;
   origin: Transform;
+  /** Axis-aligned boxes of the other visible clips, for edge snapping. */
+  targets: { x: number; y: number; width: number; height: number }[];
+  canvas: Size;
 }
 
 interface RotateGesture extends GestureBase {
@@ -122,15 +130,21 @@ interface PointerSample {
   altKey: boolean;
 }
 
-type ProjectWithZooms = Project & { zooms?: ZoomSegment[] };
+function sameFocus(a: ZoomSegment, b: ZoomSegment): boolean {
+  return (
+    a.focus.mode === b.focus.mode &&
+    Math.abs(a.focus.x - b.focus.x) < 1e-6 &&
+    Math.abs(a.focus.y - b.focus.y) < 1e-6
+  );
+}
 
-function withZooms(project: Project, zooms: ZoomSegment[]): Project {
-  const next: ProjectWithZooms = {
-    ...(project as ProjectWithZooms),
-    zooms,
-    updatedAt: new Date().toISOString(),
-  };
-  return next;
+function sameZoom(a: ZoomSegment, b: ZoomSegment): boolean {
+  return (
+    Math.abs(a.start - b.start) < 1e-6 &&
+    Math.abs(a.end - b.end) < 1e-6 &&
+    Math.abs(a.scale - b.scale) < 1e-4 &&
+    sameFocus(a, b)
+  );
 }
 
 function toWorld(
@@ -174,6 +188,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
   const guideYRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<HTMLDivElement>(null);
   const zoomAreaRef = useRef<HTMLDivElement>(null);
+  const unionRef = useRef<HTMLDivElement>(null);
 
   const gestureRef = useRef<Gesture | null>(null);
   const sampleRef = useRef<PointerSample | null>(null);
@@ -277,6 +292,21 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     }
   };
 
+  const drawUnion = (transforms: readonly Transform[], vp: Viewport) => {
+    const element = unionRef.current;
+    if (!element) return;
+    const bounds = transforms.length > 1 ? unionBounds(transforms) : null;
+    if (!bounds) {
+      element.style.display = 'none';
+      return;
+    }
+    element.style.display = 'block';
+    element.style.left = `${vp.offsetX + bounds.x * vp.scale}px`;
+    element.style.top = `${vp.offsetY + bounds.y * vp.scale}px`;
+    element.style.width = `${bounds.width * vp.scale}px`;
+    element.style.height = `${bounds.height * vp.scale}px`;
+  };
+
   const drawMarquee = (
     rect: { x: number; y: number; width: number; height: number } | null,
     vp: Viewport,
@@ -311,9 +341,12 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       const rawX = world.x - gesture.start.x;
       const rawY = world.y - gesture.start.y;
       const drafts = new Map<string, Transform>();
-      for (const [id, origin] of gesture.origins) {
-        drafts.set(id, translateTransform(origin, rawX, rawY));
-      }
+      const place = (dx: number, dy: number) => {
+        for (const [id, origin] of gesture.origins) {
+          drafts.set(id, sanitizeTransform(translateTransform(origin, dx, dy)));
+        }
+      };
+      place(rawX, rawY);
 
       let guides: SnapGuide[] = [];
       let snapped = false;
@@ -322,9 +355,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         const corner = snapBubbleCorner(boundsOf(bubble), gesture.canvas, 12 / vp.scale);
         if (corner) {
           snapped = true;
-          for (const [id, origin] of gesture.origins) {
-            drafts.set(id, translateTransform(origin, rawX + corner.dx, rawY + corner.dy));
-          }
+          place(rawX + corner.dx, rawY + corner.dy);
         }
       }
 
@@ -337,29 +368,42 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
             threshold: 7 / vp.scale,
           });
           guides = result.guides;
-          if (result.dx !== 0 || result.dy !== 0) {
-            for (const [id, origin] of gesture.origins) {
-              drafts.set(id, translateTransform(origin, rawX + result.dx, rawY + result.dy));
-            }
+          if (result.dx !== 0 || result.dy !== 0) place(rawX + result.dx, rawY + result.dy);
+        }
+      }
+
+      const group = unionBounds([...drafts.values()]);
+      if (group) {
+        const correction = clampBoundsToCanvas(group, gesture.canvas);
+        if (correction.x !== 0 || correction.y !== 0) {
+          for (const [id, transform] of drafts) {
+            drafts.set(id, translateTransform(transform, correction.x, correction.y));
           }
         }
       }
 
       draftsRef.current = drafts;
       for (const [id, transform] of drafts) writeBox(id, transform, vp);
+      if (drafts.size > 1) drawUnion([...drafts.values()], vp);
       showGuides(guides, vp);
       return;
     }
 
     if (gesture.kind === 'resize') {
       const delta = { x: world.x - gesture.start.x, y: world.y - gesture.start.y };
-      const next = resizeTransform(gesture.origin, gesture.handle, delta, {
+      const result = resizeTransformSnapped(gesture.origin, gesture.handle, delta, {
         keepAspect: sample.shiftKey,
         fromCenter: sample.altKey,
+        snap: {
+          canvas: gesture.canvas,
+          targets: gesture.targets,
+          threshold: 7 / vp.scale,
+        },
       });
+      const next = clampTransformToCanvas(result.transform, gesture.canvas);
       draftsRef.current = new Map([[gesture.id, next]]);
       writeBox(gesture.id, next, vp);
-      showGuides([], vp);
+      showGuides(result.guides, vp);
       return;
     }
 
@@ -369,6 +413,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       });
       draftsRef.current = new Map([[gesture.id, next]]);
       writeBox(gesture.id, next, vp);
+      showGuides([], vp);
       return;
     }
 
@@ -378,12 +423,19 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     }
 
     const focus = clampZoomFocus(
-      { x: world.x / gesture.canvas.width, y: world.y / gesture.canvas.height },
+      {
+        x: world.x / Math.max(1, gesture.canvas.width),
+        y: world.y / Math.max(1, gesture.canvas.height),
+      },
       gesture.zoom.scale,
       gesture.canvas,
     );
     gesture.focus = focus;
-    drawZoom({ ...gesture.zoom, focusX: focus.x, focusY: focus.y }, gesture.canvas, vp);
+    drawZoom(
+      { ...gesture.zoom, focus: { mode: 'fixed', x: focus.x, y: focus.y } },
+      gesture.canvas,
+      vp,
+    );
   };
 
   const flush = () => {
@@ -399,22 +451,20 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     frameRef.current = requestAnimationFrame(flush);
   };
 
-  const writeZoom = (next: ZoomSegment) => {
+  /**
+   * Zoom focus/scale lives on `Project.zooms`, which has no store action yet (WS-1 owns ops).
+   * Writing the document inside an open transaction keeps the gesture as one undo entry and
+   * lets `commitTransaction` push the snapshot. `readZooms` preserves every optional field.
+   */
+  const commitZoom = (next: ZoomSegment) => {
     const store = useProjectStore.getState();
     const current = readZooms(store.project);
     const previous = current.find((candidate) => candidate.id === next.id);
-    if (
-      previous &&
-      Math.abs(previous.scale - next.scale) < 1e-4 &&
-      Math.abs(previous.focusX - next.focusX) < 1e-6 &&
-      Math.abs(previous.focusY - next.focusY) < 1e-6 &&
-      Math.abs(previous.start - next.start) < 1e-6 &&
-      Math.abs(previous.end - next.end) < 1e-6
-    ) {
-      return;
-    }
-    const nextZooms = current.map((candidate) => (candidate.id === next.id ? next : candidate));
-    useProjectStore.setState({ project: withZooms(store.project, nextZooms) });
+    if (!previous || sameZoom(previous, next)) return;
+    const zooms = current.map((candidate) => (candidate.id === next.id ? next : candidate));
+    useProjectStore.setState({
+      project: { ...store.project, zooms, updatedAt: new Date().toISOString() },
+    });
   };
 
   const resizeSelectedBubble = (factor: number) => {
@@ -456,16 +506,28 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
 
     const zoomHandle = target.closest('[data-zoom-drag]');
     if (zoomHandle && zoom) {
+      const focus = clampZoomFocus(
+        {
+          x: start.x / Math.max(1, project.canvas.width),
+          y: start.y / Math.max(1, project.canvas.height),
+        },
+        zoom.scale,
+        project.canvas,
+      );
       beginTransaction();
       gestureRef.current = {
         ...base,
         kind: 'zoom',
         zoom,
-        focus: { x: zoom.focusX, y: zoom.focusY },
+        focus,
         canvas: project.canvas,
       };
+      drawZoom({ ...zoom, focus: { mode: 'fixed', x: focus.x, y: focus.y } }, project.canvas, vp);
       return;
     }
+
+    // Any clip gesture ends zoom-focus editing so the two overlays never compete.
+    if (zoomId) setZoomId(null);
 
     const handleElement = target.closest<HTMLElement>('[data-handle]');
     const handle = handleElement?.dataset.handle;
@@ -487,6 +549,10 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         id: primaryClip.id,
         handle,
         origin: primaryClip.transform,
+        targets: visibleClips(project, transport.time)
+          .filter((clip) => clip.id !== primaryClip.id)
+          .map((clip) => boundsOf(clip.transform)),
+        canvas: project.canvas,
       };
       return;
     }
@@ -583,7 +649,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       if (cancelled) {
         abortTransaction();
       } else {
-        writeZoom({ ...gesture.zoom, focusX: gesture.focus.x, focusY: gesture.focus.y });
+        commitZoom(setZoomFocus(gesture.zoom, gesture.focus, gesture.canvas));
         finishTransaction();
       }
     } else if (cancelled) {
@@ -616,18 +682,22 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     showGuides([], gesture.viewport);
     drawMarquee(null, gesture.viewport);
 
-    if (cancelled) {
-      const state = useProjectStore.getState();
-      for (const id of ids) {
-        const clip = findClip(state.project, id);
-        if (clip) writeBox(id, clip.transform, gesture.viewport);
-      }
-      if (gesture.kind === 'zoom') {
-        const committed = readZooms(state.project).find(
-          (candidate) => candidate.id === gesture.zoom.id,
-        );
-        if (committed) drawZoom(committed, gesture.canvas, gesture.viewport);
-      }
+    // Reconcile the DOM with the committed document (also covers a cancelled gesture).
+    const state = useProjectStore.getState();
+    const selectionIds = gesture.kind === 'move' ? gesture.ids : ids;
+    const committed = selectionIds
+      .map((id) => findClip(state.project, id))
+      .filter((clip): clip is Clip => clip !== undefined);
+    for (const clip of committed) writeBox(clip.id, clip.transform, gesture.viewport);
+    drawUnion(
+      committed.map((clip) => clip.transform),
+      gesture.viewport,
+    );
+    if (gesture.kind === 'zoom') {
+      const zoomSegment = readZooms(state.project).find(
+        (candidate) => candidate.id === gesture.zoom.id,
+      );
+      if (zoomSegment) drawZoom(zoomSegment, gesture.canvas, gesture.viewport);
     }
   };
 
@@ -647,6 +717,31 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      if (!zoomId && ids.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setZoomId(null);
+      setSelection([]);
+      return;
+    }
+
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (ids.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const store = useProjectStore.getState();
+      const existing = ids.filter((id) => findClip(store.project, id) !== undefined);
+      if (existing.length === 0) return;
+      // One transaction: deleting a multi-selection is a single undo entry.
+      store.beginTransaction();
+      for (const id of existing) store.removeClip(id);
+      store.commitTransaction();
+      setIds([]);
+      store.selectClip(null);
+      return;
+    }
+
     const step = event.shiftKey ? 10 : 1;
     let dx = 0;
     let dy = 0;
@@ -658,12 +753,25 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     if (selectedClips.length === 0) return;
 
     event.preventDefault();
+    event.stopPropagation();
+
+    const drafts = selectedClips.map((clip) => ({
+      id: clip.id,
+      transform: sanitizeTransform(translateTransform(clip.transform, dx, dy)),
+    }));
+    const group = unionBounds(drafts.map((draft) => draft.transform));
+    if (group) {
+      const correction = clampBoundsToCanvas(group, project.canvas);
+      if (correction.x !== 0 || correction.y !== 0) {
+        for (const draft of drafts) {
+          draft.transform = translateTransform(draft.transform, correction.x, correction.y);
+        }
+      }
+    }
+
     const store = useProjectStore.getState();
     store.beginTransaction();
-    for (const clip of selectedClips) {
-      const { x, y } = translateTransform(clip.transform, dx, dy);
-      store.setClipTransform(clip.id, { x, y });
-    }
+    for (const draft of drafts) store.setClipTransform(draft.id, draft.transform);
     store.commitTransaction();
   };
 
@@ -674,17 +782,12 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
     if (!current) return;
     const scale = zoomScaleFromWheel(current.scale, event.deltaY);
     if (scale === current.scale) return;
-    const focus = clampZoomFocus(
-      { x: current.focusX, y: current.focusY },
-      scale,
-      store.project.canvas,
-    );
-    const next: ZoomSegment = { ...current, scale, focusX: focus.x, focusY: focus.y };
+    const next = setZoomScale(current, scale, store.project.canvas);
     if (!wheelOpenRef.current) {
       store.beginTransaction();
       wheelOpenRef.current = true;
     }
-    writeZoom(next);
+    commitZoom(next);
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current);
     wheelTimerRef.current = window.setTimeout(() => {
       wheelTimerRef.current = null;
@@ -720,6 +823,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         return (
           <div
             key={clip.id}
+            data-clip-box={clip.id}
             ref={(element) => {
               if (element) boxRefs.current.set(clip.id, element);
               else boxRefs.current.delete(clip.id);
@@ -749,14 +853,16 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
                   <span
                     key={handle}
                     data-handle={handle}
-                    className={`absolute size-2.5 rounded-[3px] border border-emerald-950/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.55)] ${cursor}`}
+                    className={`absolute grid size-6 place-items-center ${cursor}`}
                     style={{
                       left,
                       top,
                       transform: 'translate(-50%, -50%)',
                       touchAction: 'none',
                     }}
-                  />
+                  >
+                    <span className="pointer-events-none size-2.5 rounded-[3px] border border-emerald-950/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.55)]" />
+                  </span>
                 ))}
                 <div
                   data-handle="rotate"
@@ -772,35 +878,39 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         );
       })}
 
-      {union ? (
-        <div
-          className="pointer-events-none absolute border border-dashed border-emerald-300/70"
-          style={{
-            left: viewport.offsetX + union.x * viewport.scale,
-            top: viewport.offsetY + union.y * viewport.scale,
-            width: union.width * viewport.scale,
-            height: union.height * viewport.scale,
-          }}
-        >
-          <span className="absolute -top-5 left-0 rounded bg-emerald-300/90 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-950">
-            {selectedClips.length} clips
-          </span>
-        </div>
-      ) : null}
+      <div
+        ref={unionRef}
+        data-union
+        className="pointer-events-none absolute border border-dashed border-emerald-300/70"
+        style={{
+          display: union ? 'block' : 'none',
+          left: union ? viewport.offsetX + union.x * viewport.scale : 0,
+          top: union ? viewport.offsetY + union.y * viewport.scale : 0,
+          width: union ? union.width * viewport.scale : 0,
+          height: union ? union.height * viewport.scale : 0,
+        }}
+      >
+        <span className="absolute -top-5 left-0 rounded bg-emerald-300/90 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-950">
+          {selectedClips.length} clips
+        </span>
+      </div>
 
       <div
         ref={guideXRef}
+        data-guide="x"
         className="pointer-events-none absolute top-0 bottom-0 hidden w-px bg-pink-400/80 shadow-[0_0_8px_rgba(244,114,182,0.65)]"
         style={{ display: 'none' }}
       />
       <div
         ref={guideYRef}
+        data-guide="y"
         className="pointer-events-none absolute right-0 left-0 hidden h-px bg-pink-400/80 shadow-[0_0_8px_rgba(244,114,182,0.65)]"
         style={{ display: 'none' }}
       />
 
       <div
         ref={marqueeRef}
+        data-marquee
         className="pointer-events-none absolute border border-emerald-300/80 bg-emerald-400/10"
         style={{ display: 'none' }}
       />
@@ -808,6 +918,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       {zoom && zoomArea ? (
         <div
           ref={zoomAreaRef}
+          data-zoom-area
           className="pointer-events-none absolute border border-dashed border-amber-300/70 bg-amber-300/[0.04]"
           style={{
             left: viewport.offsetX + zoomArea.x * viewport.scale,
@@ -819,12 +930,18 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
           <span className="absolute -top-5 left-0 rounded bg-amber-300 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-950">
             {zoom.scale.toFixed(2)}×
           </span>
+          <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-amber-200/25" />
+          <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-amber-200/25" />
           <div
             data-zoom-drag
-            className="pointer-events-auto absolute top-1/2 left-1/2 size-5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border-2 border-amber-300 bg-amber-300/30 shadow-[0_0_12px_rgba(252,211,77,0.7)]"
+            className="pointer-events-auto absolute top-1/2 left-1/2 grid size-10 -translate-x-1/2 -translate-y-1/2 cursor-crosshair place-items-center rounded-full"
             style={{ touchAction: 'none' }}
+            title="Drag to aim the zoom, scroll to change its scale"
             role="presentation"
-          />
+          >
+            <span className="pointer-events-none absolute size-6 rounded-full border-2 border-amber-300 bg-amber-300/20 shadow-[0_0_14px_rgba(252,211,77,0.7)]" />
+            <span className="pointer-events-none size-1.5 rounded-full bg-amber-100" />
+          </div>
         </div>
       ) : null}
 
@@ -855,7 +972,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         </div>
       ) : null}
 
-      {primaryClip?.kind === 'webcam' ? (
+      {selectedClips.length === 1 && primaryClip?.kind === 'webcam' ? (
         <div
           data-ui
           className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/65 p-1 pr-1.5 pl-2.5 backdrop-blur"
