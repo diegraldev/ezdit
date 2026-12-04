@@ -1,0 +1,53 @@
+name: Feature request
+description: Suggest a capability, polish or performance improvement for ezdit.
+title: "[feature] "
+labels: ["feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ezdit is a local-first, in-browser video editor for software demos. Keep proposals in scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can't you do today, and why does it matter?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you want. Mockups and references are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Recorder
+        - Timeline
+        - Preview / renderer
+        - Inspector
+        - Export
+        - Import / storage
+        - PWA / offline
+        - CI / tooling
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This fits the local-first, in-browser scope (no server-side rendering).
+          required: true
