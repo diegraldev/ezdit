@@ -919,7 +919,7 @@ PR: <URL>
 | T3.2  | todo  |                 |                                                                                     |
 | T3.3  | todo  |                 |                                                                                     |
 | T3.4  | todo  |                 |                                                                                     |
-| T3.5  | todo  |                 |                                                                                     |
+| T3.5  | done  | #77 (`1c39525`) | Media bin, rfd/DnD import, hover previews, Disk/DemoLibrary, welcome, 346 tests     |
 | T3.6  | todo  |                 |                                                                                     |
 | T3.7  | todo  |                 |                                                                                     |
 | T4.1  | todo  |                 |                                                                                     |
