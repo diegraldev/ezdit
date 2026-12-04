@@ -8,6 +8,9 @@ import {
   type ClipKind,
   type Easing,
   type Keyframe,
+  type KeystrokeChip,
+  type KeystrokeOverlayStyle,
+  type KeystrokePosition,
   PROJECT_VERSION,
   type Project,
   type Track,
@@ -185,6 +188,56 @@ function normalizeCaption(raw: unknown): Caption | null {
   };
 }
 
+const KEYSTROKE_KINDS = new Set(['shortcut', 'typing', 'key']);
+const KEYSTROKE_POSITIONS: readonly KeystrokePosition[] = [
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+  'top-left',
+  'top-right',
+];
+
+function normalizeKeystroke(raw: unknown): KeystrokeChip | null {
+  if (!isRecord(raw)) return null;
+  const start = Math.max(0, number(raw.start, 0));
+  const end = Math.max(start + 0.05, number(raw.end, start + 0.5));
+  const keys = Array.isArray(raw.keys)
+    ? raw.keys.filter((key): key is string => typeof key === 'string' && key.length > 0)
+    : [];
+  const label = text(raw.text, keys.join(' ')).trim();
+  if (label.length === 0) return null;
+  const modifiersRaw = isRecord(raw.modifiers) ? raw.modifiers : {};
+  const kind = KEYSTROKE_KINDS.has(String(raw.kind)) ? (raw.kind as KeystrokeChip['kind']) : 'key';
+  return {
+    id: text(raw.id, crypto.randomUUID()),
+    start,
+    end,
+    text: label,
+    kind,
+    keys: keys.length > 0 ? keys : [label],
+    modifiers: {
+      ctrl: flag(modifiersRaw.ctrl, false),
+      shift: flag(modifiersRaw.shift, false),
+      alt: flag(modifiersRaw.alt, false),
+      meta: flag(modifiersRaw.meta, false),
+    },
+    keyCount: Math.max(1, Math.floor(number(raw.keyCount, 1))),
+  };
+}
+
+function normalizeKeystrokeStyle(raw: unknown): KeystrokeOverlayStyle | undefined {
+  if (!isRecord(raw)) return undefined;
+  const position = KEYSTROKE_POSITIONS.includes(raw.position as KeystrokePosition)
+    ? (raw.position as KeystrokePosition)
+    : 'bottom-left';
+  return {
+    enabled: flag(raw.enabled, true),
+    position,
+    size: clamp(number(raw.size, 30), 10, 120),
+    opacity: clamp(number(raw.opacity, 0.92), 0, 1),
+  };
+}
+
 /** Fill defaults without discarding unknown fields, so future versions survive a round-trip. */
 export function normalizeProject(raw: Record<string, unknown>): Project {
   const now = new Date().toISOString();
@@ -205,6 +258,13 @@ export function normalizeProject(raw: Record<string, unknown>): Project {
         .filter((caption): caption is Caption => caption !== null)
         .sort((a, b) => a.start - b.start)
     : [];
+  const keystrokes = Array.isArray(raw.keystrokes)
+    ? raw.keystrokes
+        .map(normalizeKeystroke)
+        .filter((chip): chip is KeystrokeChip => chip !== null)
+        .sort((a, b) => a.start - b.start)
+    : [];
+  const keystrokeStyle = normalizeKeystrokeStyle(raw.keystrokeStyle);
 
   return {
     ...(raw as unknown as Project),
@@ -217,6 +277,8 @@ export function normalizeProject(raw: Record<string, unknown>): Project {
     background: normalizeBackground(raw.background),
     tracks,
     captions,
+    keystrokes,
+    ...(keystrokeStyle ? { keystrokeStyle } : {}),
   };
 }
 

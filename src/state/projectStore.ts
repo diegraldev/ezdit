@@ -17,11 +17,13 @@ import {
   setClipVolume,
   setProjectBlurs,
   setProjectCaptions,
+  setProjectKeystrokes,
   setProjectZooms,
   splitClip,
   trimClip,
   updateCaption,
   updateClip,
+  updateKeystrokeStyle,
   updateTrack,
 } from './ops';
 import {
@@ -29,6 +31,8 @@ import {
   type Caption,
   type Clip,
   createDemoProject,
+  type KeystrokeChip,
+  type KeystrokeOverlayStyle,
   type Project,
   type Track,
   type TrackKind,
@@ -81,6 +85,8 @@ export interface ProjectStore {
   setProjectBlurs: (blurs: BlurBlock[]) => void;
   setProjectCaptions: (captions: Caption[]) => void;
   updateCaption: (captionId: string, patch: Partial<Caption>) => void;
+  setProjectKeystrokes: (keystrokes: KeystrokeChip[]) => void;
+  updateKeystrokeStyle: (patch: Partial<KeystrokeOverlayStyle>) => void;
 
   /** Replace the document (open/create) and drop history. */
   loadProject: (project: Project) => void;
@@ -181,6 +187,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     updateCaption: (captionId, patch) =>
       commit((project) => updateCaption(project, captionId, patch)),
+
+    setProjectKeystrokes: (keystrokes) =>
+      commit((project) => setProjectKeystrokes(project, keystrokes)),
+
+    updateKeystrokeStyle: (patch) => commit((project) => updateKeystrokeStyle(project, patch)),
 
     renameProject: (name) => {
       const trimmed = name.trim();

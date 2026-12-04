@@ -1,13 +1,16 @@
-import type {
-  BlurBlock,
-  Caption,
-  Clip,
-  Keyframe,
-  Project,
-  Track,
-  TrackKind,
-  Transform,
-  ZoomSegment,
+import {
+  type BlurBlock,
+  type Caption,
+  type Clip,
+  DEFAULT_KEYSTROKE_STYLE,
+  type Keyframe,
+  type KeystrokeChip,
+  type KeystrokeOverlayStyle,
+  type Project,
+  type Track,
+  type TrackKind,
+  type Transform,
+  type ZoomSegment,
 } from './schema';
 
 /** Shortest clip we allow after a split or trim, in seconds. */
@@ -501,6 +504,31 @@ export function setProjectZooms(project: Project, zooms: ZoomSegment[]): Project
 /** Replace the timeline blur/redaction blocks. Additive op for the shell inspector. */
 export function setProjectBlurs(project: Project, blurs: BlurBlock[]): Project {
   return { ...project, blurs, updatedAt: new Date().toISOString() };
+}
+
+/**
+ * Replace the editable keystroke overlay blocks. Generated blocks are namespaced
+ * by clip, so this op stays the single commit for "add keys from telemetry".
+ */
+export function setProjectKeystrokes(project: Project, keystrokes: KeystrokeChip[]): Project {
+  return {
+    ...project,
+    keystrokes: [...keystrokes].sort((a, b) => a.start - b.start),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** Patch the overlay presentation without touching the blocks. */
+export function updateKeystrokeStyle(
+  project: Project,
+  patch: Partial<KeystrokeOverlayStyle>,
+): Project {
+  if (Object.keys(patch).length === 0) return project;
+  return {
+    ...project,
+    keystrokeStyle: { ...DEFAULT_KEYSTROKE_STYLE, ...project.keystrokeStyle, ...patch },
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 /**

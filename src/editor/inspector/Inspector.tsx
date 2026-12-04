@@ -21,6 +21,7 @@ import { BackgroundSection } from './sections/BackgroundSection';
 import { BlurSection } from './sections/BlurSection';
 import { CaptionsSection } from './sections/CaptionsSection';
 import { CursorSection } from './sections/CursorSection';
+import { KeysSection } from './sections/KeysSection';
 import { ProjectSection } from './sections/ProjectSection';
 import { TransformSection } from './sections/TransformSection';
 import { VideoSection } from './sections/VideoSection';
@@ -36,8 +37,8 @@ const KIND_ICON: Record<ClipKind, LucideIcon> = {
   audio: AudioLines,
 };
 
-type ClipGroup = 'transform' | 'look' | 'camera' | 'audio';
-type ProjectGroup = 'canvas' | 'look' | 'captions' | 'effects';
+type ClipGroup = 'transform' | 'look' | 'camera' | 'keys' | 'audio';
+type ProjectGroup = 'canvas' | 'look' | 'captions' | 'keys' | 'effects';
 
 interface GroupItem<T extends string> {
   value: T;
@@ -49,6 +50,7 @@ const CLIP_GROUPS: Record<ClipKind, GroupItem<ClipGroup>[]> = {
     { value: 'transform', label: 'Transform' },
     { value: 'look', label: 'Look' },
     { value: 'camera', label: 'Camera' },
+    { value: 'keys', label: 'Keys' },
     { value: 'audio', label: 'Audio' },
   ],
   webcam: [
@@ -76,6 +78,7 @@ const PROJECT_GROUPS: GroupItem<ProjectGroup>[] = [
   { value: 'canvas', label: 'Canvas' },
   { value: 'look', label: 'Look' },
   { value: 'captions', label: 'Captions' },
+  { value: 'keys', label: 'Keys' },
   { value: 'effects', label: 'Effects' },
 ];
 
@@ -97,6 +100,8 @@ export interface InspectorProps {
   /** Selected blur/redaction block in the Inspector section. */
   selectedBlurId?: string | null;
   onSelectBlur?: (id: string | null) => void;
+  /** Selected keystroke block in the timeline Keys lane. */
+  selectedKeystrokeId?: string | null;
 }
 
 export function Inspector({
@@ -110,6 +115,7 @@ export function Inspector({
   onGenerateCaptions,
   selectedBlurId,
   onSelectBlur,
+  selectedKeystrokeId,
 }: InspectorProps) {
   const project = useProjectStore((state) => state.project);
   const selectedClipId = useProjectStore((state) => state.selectedClipId);
@@ -125,8 +131,10 @@ export function Inspector({
   const KindIcon = clip ? KIND_ICON[clip.kind] : null;
   const timelineZoomId = selection?.type === 'zoom' ? selection.id : null;
   const timelineCaptionId = selection?.type === 'caption' ? selection.id : null;
+  const timelineKeyId = selection?.type === 'keystroke' ? selection.id : null;
   const zoomId = selectedZoomId === undefined ? timelineZoomId : selectedZoomId;
   const captionId = selectedCaptionId === undefined ? timelineCaptionId : selectedCaptionId;
+  const keystrokeId = selectedKeystrokeId === undefined ? timelineKeyId : selectedKeystrokeId;
   const segment = project.zooms?.find((candidate) => candidate.id === zoomId);
   const isVisual = Boolean(clip) && clip?.kind !== 'audio';
 
@@ -170,6 +178,14 @@ export function Inspector({
     setTab('project');
     setProjectGroup('effects');
   }, [selectedBlurId]);
+
+  // A keystroke block is edited from the project Keys group (the clip tab is not the context).
+  useEffect(() => {
+    if (!keystrokeId) return;
+    setTab('project');
+    setProjectGroup('keys');
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [keystrokeId]);
 
   const selectZoom = (id: string | null) => {
     onSelectZoom?.(id);
@@ -251,6 +267,17 @@ export function Inspector({
         </>
       );
     }
+    if (clipGroup === 'keys') {
+      return (
+        <KeysSection
+          key={`${clip.id}-keys`}
+          project={project}
+          clip={clip}
+          selectedKeystrokeId={keystrokeId}
+          defaultOpen
+        />
+      );
+    }
     return <AudioSection key={`${clip.id}-audio`} clip={clip} defaultOpen />;
   };
 
@@ -266,6 +293,9 @@ export function Inspector({
           onGenerateCaptions={onGenerateCaptions}
         />
       );
+    }
+    if (projectGroup === 'keys') {
+      return <KeysSection project={project} selectedKeystrokeId={keystrokeId} defaultOpen />;
     }
     return (
       <BlurSection
@@ -337,7 +367,7 @@ export function Inspector({
           <Tabs
             aria-label="Inspector section"
             variant="segmented"
-            className="w-full [&>button]:px-1"
+            className="w-full overflow-x-auto [&>button]:flex-none [&>button]:px-1.5"
             value={activeGroup}
             onValueChange={selectGroup}
             items={groups}

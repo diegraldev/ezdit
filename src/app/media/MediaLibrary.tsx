@@ -8,9 +8,12 @@ import {
   useRef,
   useState,
 } from 'react';
+import { applyKeystrokesFromTelemetry, applySfxFromTelemetry } from '@/editor/keys/generate';
+import { ensureSfxAssets, isSfxAssetId } from '@/engine/media/sfxAssets';
 import { importRecordingAssets, loadRecordedFile } from '@/recorder/importRecording';
 import type { RecordingResult } from '@/recorder/types';
 import { useProjectStore } from '@/state/projectStore';
+import { DEFAULT_KEYSTROKE_STYLE } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { storageErrorMessage } from '@/storage/errors';
 import {
@@ -25,7 +28,8 @@ import { applyAutoZoomToRecording } from './autoZoom';
 import { isAutoZoomEnabled } from './companion';
 import { forgetMediaAsset, getMediaEngine } from './engine';
 import { commitPlacement } from './insert';
-import { insertMediaAssets } from './placement';
+import { loadKeysPreferences } from './keysPreferences';
+import { findClipIdForMedia, insertMediaAssets } from './placement';
 import {
   binAssetFromRecording,
   placementAssetFromRecording,
@@ -209,6 +213,8 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
         const stored = await listMediaAssets();
         for (const record of stored) {
           if (cancelled) break;
+          // Bundled SFX are editor assets, not user media; keep them out of the bin.
+          if (isSfxAssetId(record.id)) continue;
           const file = await getMediaBlob(record.id);
           if (!file) continue;
           const asset = mediaAssetFromStored(record, file);
@@ -454,6 +460,48 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
             }
           }
 
+          // Keystroke overlay + click/typing SFX come from the same stored telemetry, so a take
+          // can be regenerated later. Both ride in the placement's single undo entry.
+          const keysPreferences = loadKeysPreferences();
+          let addedKeys = 0;
+          let addedClicks = 0;
+          let addedBursts = 0;
+          let keysError: string | null = null;
+          let sfxUnavailable = false;
+          const screenClipId = screenEntry
+            ? findClipIdForMedia(finalProject, screenEntry.recorded.id)
+            : null;
+          if (screenClipId && (keysPreferences.overlay || keysPreferences.sfx)) {
+            try {
+              if (keysPreferences.sfx) {
+                const assets = await ensureSfxAssets();
+                sfxUnavailable = assets.missing.length > 0;
+              }
+              if (keysPreferences.overlay) {
+                const keys = applyKeystrokesFromTelemetry(
+                  finalProject,
+                  screenClipId,
+                  result.telemetry,
+                );
+                finalProject = {
+                  ...keys.project,
+                  keystrokeStyle: keys.project.keystrokeStyle ?? { ...DEFAULT_KEYSTROKE_STYLE },
+                };
+                addedKeys = keys.added;
+              }
+              if (keysPreferences.sfx && !sfxUnavailable) {
+                const sfx = applySfxFromTelemetry(finalProject, screenClipId, result.telemetry);
+                if (sfx.ok) {
+                  finalProject = sfx.project;
+                  addedClicks = sfx.clicks;
+                  addedBursts = sfx.bursts;
+                }
+              }
+            } catch (cause) {
+              keysError = describeError(cause);
+            }
+          }
+
           const first = placed.clips[0]?.clipId;
           if (commitPlacement(finalProject, first)) {
             toast.success(
@@ -475,6 +523,21 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
             }
           }
           if (autoZoomError) toast.error('Auto-zoom could not be added', autoZoomError);
+          if (addedKeys > 0 || addedClicks > 0 || addedBursts > 0) {
+            toast.success(
+              'Keystrokes and SFX added',
+              `${addedKeys} key block${addedKeys === 1 ? '' : 's'} · ${addedClicks} click${
+                addedClicks === 1 ? '' : 's'
+              } · ${addedBursts} typing burst${addedBursts === 1 ? '' : 's'}. Edit them in the Keys lane and SFX tracks.`,
+            );
+          }
+          if (keysError) toast.error('Keys could not be generated', keysError);
+          if (sfxUnavailable) {
+            toast.error(
+              'SFX sounds were not added',
+              'The bundled click/typing files could not be loaded. Check that /sounds is served.',
+            );
+          }
           if (warning) toast.error('Part of the recording was not imported', warning);
         } catch (cause) {
           toast.error('Recording could not be imported', describeError(cause));

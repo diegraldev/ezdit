@@ -15,6 +15,8 @@
   panel and chunked writes to OPFS.
 - **Auto-zoom** from real clicks: the desktop companion streams global mouse telemetry, the editor
   turns click clusters into editable zoom blocks on the Effects lane.
+- **Keys**: telemetry becomes editable keystroke chips on a Keys lane and click/typing SFX clips on
+  SFX audio tracks, with a subtle burned-in overlay you can move, trim or switch off.
 - **Look**: animated backgrounds, padding, shadows, device frames, webcam shapes and a virtual
   green screen (on-device matte).
 - **Captions**: word-level transcripts, editable in the timeline and burned into preview/export.
