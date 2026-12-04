@@ -168,7 +168,12 @@ export function TrackRow({
             >
               <ChevronDown className="size-3" />
             </TrackButton>
-            <TrackButton label="Remove track" tone="danger" onClick={onRemoveTrack}>
+            <TrackButton
+              label="Remove track"
+              tone="danger"
+              disabled={track.locked}
+              onClick={onRemoveTrack}
+            >
               <X className="size-3" />
             </TrackButton>
           </div>
