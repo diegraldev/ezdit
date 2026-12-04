@@ -1,4 +1,4 @@
-<img src="assets/icon.png?v=6" width="56" height="56" alt="ezdit icon" />
+<img src="assets/icon.png?v=7" width="56" height="56" alt="ezdit icon" />
 
 # ezdit
 
