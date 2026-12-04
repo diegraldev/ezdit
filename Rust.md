@@ -905,7 +905,7 @@ PR: <URL>
 | T1.6  | done  | #68 (`2b5ca01`) | Timeline math, pending ops, selection, gestures, viewport, placement, 8 golden      |
 | T1.7  | done  | #64 (`671564e`) | Atomic bundles, library, 600ms autosave, FileRegistry (path-safe), 37 tests         |
 | T2.1  | todo  |                 |                                                                                     |
-| T2.2a | todo  |                 |                                                                                     |
+| T2.2a | done  | #75 (`2dc1890`) | wgpu Compositor, bg/blur/SDF/fade/present WGSL, NV12, 6 ref PNGs, 308 tests         |
 | T2.2b | todo  |                 |                                                                                     |
 | T2.3  | done  | #70 (`e5569b2`) | cpal playback, realtime no-alloc mixer, atomic clock, offline 48kHz mixdown         |
 | T2.4  | todo  |                 |                                                                                     |
