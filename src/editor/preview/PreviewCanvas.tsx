@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Compositor } from '@/engine/render/compositor';
+import { createFrameSource } from '@/engine/render/frameSource';
+import type { RenderOptions } from '@/engine/render/types';
 import { useProjectStore } from '@/state/projectStore';
 import { transport } from '@/state/transport';
-import { buildDemoLayers, createDemoTextures } from './demoScene';
+import { createDemoTextures } from './demoScene';
 import { SelectionOverlay } from './SelectionOverlay';
 import { fitProject, type Viewport } from './viewport';
 
@@ -13,6 +15,8 @@ export function PreviewCanvas() {
   const selectedClipId = useProjectStore((state) => state.selectedClipId);
   const [viewport, setViewport] = useState<Viewport>({ offsetX: 0, offsetY: 0, scale: 1 });
   const [error, setError] = useState<string | null>(null);
+  const projectRef = useRef(project);
+  projectRef.current = project;
 
   useEffect(() => {
     const wrapper = wrapperRef.current;
@@ -27,8 +31,17 @@ export function PreviewCanvas() {
       return;
     }
 
+    // Stand-in frames until the media engine wires real decoded textures.
     const textures = createDemoTextures();
-    for (const [id, source] of Object.entries(textures)) compositor.upload(id, source);
+    const frameSource = createFrameSource({
+      'clip-screen': textures.screen,
+      'clip-webcam': textures.webcam,
+      screen: textures.screen,
+      webcam: textures.webcam,
+    });
+    const renderOptions: RenderOptions = {
+      viewport: { offsetX: 0, offsetY: 0, scale: 1 },
+    };
 
     let frame = 0;
     let lastFit = '';
@@ -37,9 +50,10 @@ export function PreviewCanvas() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       compositor.resize(rect.width, rect.height, dpr);
 
+      const current = projectRef.current;
       const nextViewport = fitProject(
-        project.canvas.width,
-        project.canvas.height,
+        current.canvas.width,
+        current.canvas.height,
         rect.width,
         rect.height,
       );
@@ -49,14 +63,8 @@ export function PreviewCanvas() {
         setViewport(nextViewport);
       }
 
-      compositor.render(
-        {
-          background: project.background,
-          viewport: nextViewport,
-          layers: buildDemoLayers(transport.time),
-        },
-        transport.time,
-      );
+      renderOptions.viewport = nextViewport;
+      compositor.render(current, transport.time, frameSource, renderOptions);
       frame = requestAnimationFrame(render);
     };
     frame = requestAnimationFrame(render);
@@ -65,7 +73,7 @@ export function PreviewCanvas() {
       cancelAnimationFrame(frame);
       compositor.dispose();
     };
-  }, [project.canvas.height, project.canvas.width, project.background]);
+  }, []);
 
   const selectedClip = project.tracks
     .flatMap((track) => track.clips)

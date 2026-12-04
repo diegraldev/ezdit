@@ -1,8 +1,6 @@
-export interface Viewport {
-  offsetX: number;
-  offsetY: number;
-  scale: number;
-}
+import type { Viewport } from '@/engine/render/types';
+
+export type { Viewport };
 
 /** Fit a project frame inside a preview box, letterboxing as needed. */
 export function fitProject(

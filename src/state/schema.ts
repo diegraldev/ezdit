@@ -6,12 +6,22 @@ export const PROJECT_VERSION = 1;
 export type TrackKind = 'video' | 'audio';
 export type ClipKind = 'screen' | 'webcam' | 'video' | 'image' | 'audio';
 export type Easing = 'linear' | 'easeInOut';
+/** Shader-rendered animated gradient backgrounds. */
+export type GradientPreset = 'aurora' | 'mesh' | 'waves' | 'plasma' | 'sunset' | 'silk';
 
 export interface Keyframe<T = number> {
   /** Seconds on the timeline. */
   time: number;
   value: T;
   easing?: Easing;
+}
+
+export interface CropRect {
+  /** Normalized crop inside the source media, 0..1. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface Transform {
@@ -27,11 +37,52 @@ export interface Transform {
   radius: number;
 }
 
+export interface Shadow {
+  /** 0..1. Omitted uses a size-derived default (0.35) for visual clips. */
+  opacity?: number;
+  /** Penumbra radius in project pixels. */
+  blur?: number;
+  /** Vertical offset in project pixels. */
+  offsetY?: number;
+}
+
 export interface ClipEffects {
   /** Bake a custom cursor overlay for screen recordings. */
   cursor: boolean;
   /** 0..1, adds directional blur while the layer moves. */
   motionBlur: number;
+}
+
+/** Shape of a webcam (or any layer) mask. */
+export type MaskShape = 'rounded' | 'circle' | 'square' | 'rectangle' | 'full';
+
+export interface MaskKeyframe {
+  /** Seconds on the timeline. */
+  time: number;
+  shape: MaskShape;
+  /** Transition duration from the previous shape, in seconds (default 0.4). */
+  duration?: number;
+  easing?: Easing;
+}
+
+export interface MaskStyle {
+  shape: MaskShape;
+  /** Corner radius in project pixels (square/rounded shapes). */
+  radius?: number;
+  /** Edge softness in project pixels. */
+  feather?: number;
+  borderWidth?: number;
+  borderColor?: string;
+  /** Shape transitions; each entry morphs from the previous shape. */
+  keyframes?: MaskKeyframe[];
+}
+
+export type DeviceFrameKind = 'macos' | 'browser' | 'laptop' | 'phone';
+
+export interface DeviceFrame {
+  type: DeviceFrameKind;
+  /** Bezel colour; defaults to the dark editor chrome. */
+  color?: string;
 }
 
 export interface Clip {
@@ -66,6 +117,14 @@ export interface Clip {
   crossfade?: number;
   muted: boolean;
   effects: ClipEffects;
+  /** Optional soft drop shadow override; renderer derives one when omitted. */
+  shadow?: Shadow;
+  /** Optional normalized crop of the source media (defaults to the full frame). */
+  crop?: CropRect;
+  /** Optional shape mask, primarily for the webcam layer. */
+  mask?: MaskStyle;
+  /** Optional device chrome drawn around a screen clip. */
+  frame?: DeviceFrame;
 }
 
 export interface Track {
@@ -84,7 +143,18 @@ export interface Background {
   to: string;
   angle: number;
   url?: string;
+  /** Dual-Kawase blur strength for image/video backgrounds, 0..100. */
   blur: number;
+  /** `linear` (default) or `radial` gradient. */
+  gradient?: 'linear' | 'radial';
+  /** Animated shader preset used when `type` is `gradient`. */
+  preset?: GradientPreset;
+  /** Asset id resolved through the renderer frame source (falls back to `url`). */
+  assetId?: string;
+  /** Loop duration for video backgrounds, in seconds. */
+  duration?: number;
+  /** Composition padding 0..100 (content is inset by `1 - padding/100*0.4`). */
+  padding?: number;
 }
 
 export interface CaptionWord {
