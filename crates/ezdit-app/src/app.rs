@@ -657,6 +657,13 @@ pub fn present_bgra(
         let error = ezdit_render::RenderError::InvalidTarget { width, height };
         return Err(error.to_string());
     }
+    let expected = width as usize * height as usize * 4;
+    if bgra.len() != expected {
+        return Err(format!(
+            "The preview frame is {} bytes; a {width}×{height} BGRA frame needs {expected}.",
+            bgra.len()
+        ));
+    }
     surface.push_bytes(
         ByteFrame {
             width,
@@ -1029,6 +1036,18 @@ mod tests {
         let mut rt = Runtime::new(App::new(), view, (width, height), Env::new(true, 1.0));
         rt.frame(0.0);
         rt
+    }
+
+    #[test]
+    fn present_bgra_rejects_a_wrong_sized_frame() {
+        let surface = NativeSurface::new();
+        let error = present_bgra(&surface, 4, 4, vec![0; 10], 1)
+            .expect_err("a short buffer must be rejected");
+        assert!(error.contains("needs 64"), "error names the size: {error}");
+
+        let error =
+            present_bgra(&surface, 0, 4, Vec::new(), 1).expect_err("a zero width must be rejected");
+        assert!(error.contains("positive"), "error is readable: {error}");
     }
 
     #[test]
