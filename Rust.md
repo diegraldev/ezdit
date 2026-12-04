@@ -898,7 +898,7 @@ PR: <URL>
 | S3    | done  | #56 (`abc880f`) | PASS: 5.33× nvenc, 4.20× openh264 (repro 4.89×/3.34×), packed NV12                  |
 | T1.1  | done  | #66 (`d771950`) | Ops (Arc::ptr_eq no-ops), history (100/tx), migrate v0→v2, 49 tests + golden        |
 | T1.2a | done  | #63 (`a75fc49`) | Auto-zoom, camera_at, 240Hz spring cursor, CursorOverlay (no-alloc), 3 golden       |
-| T1.2b | todo  |                 |                                                                                     |
+| T1.2b | done  | #65 (`432d212`) | Idle speedup, keystrokes, SFX, reframe (wired to T1.2a), 31 tests + all golden      |
 | T1.3  | done  | #62 (`5c2b498`) | Fuse, screen_map, buffer, cursor_vision (G0), 29 tests + 2 golden @ 1e-6            |
 | T1.4  | done  | #67 (`d238f88`) | SceneBuilder (0 steady-state allocs), layout, captions/keys/blur, 6 golden @ 1e-6   |
 | T1.5  | done  | #61 (`144f56f`) | Pure audio plan (envelope/schedule/mix/chunks/audio_math), 5 golden @ 1e-6          |
