@@ -6,21 +6,270 @@ on:
   pull_request:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
+env:
+  CI: "true"
+
 jobs:
-  checks:
+  changes:
+    name: changed paths
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      companion: ${{ steps.filter.outputs.companion }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
         with:
-          node-version: 24
+          filters: |
+            companion:
+              - 'companion/**'
+
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
+
+  lint:
+    name: lint (biome ci)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome ci .
+
+  test:
+    name: unit tests + coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run unit tests with coverage
+        run: >-
+          pnpm exec vitest run
+          --coverage
+          --coverage.reporter=text
+          --coverage.reporter=lcov
+          --coverage.reporter=json-summary
+      - name: Publish coverage summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const file = "coverage/coverage-summary.json";
+            if (!fs.existsSync(file)) process.exit(0);
+            const total = JSON.parse(fs.readFileSync(file, "utf8")).total;
+            const row = (label, metric) => `| ${label} | ${metric.pct}% |`;
+            const table = [
+              "### Unit test coverage",
+              "",
+              "| Metric | Coverage |",
+              "| --- | --- |",
+              row("Statements", total.statements),
+              row("Branches", total.branches),
+              row("Functions", total.functions),
+              row("Lines", total.lines),
+              "",
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, table);
+          '
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 7
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          retention-days: 1
+
+  bundle-size:
+    name: bundle size
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Check gzip budgets
+        run: |
+          set -o pipefail
+          {
+            echo '```'
+            node .github/scripts/check-bundle-size.mjs dist
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: e2e (chromium)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - run: pnpm exec playwright install --with-deps chromium
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Run e2e smoke tests against vite preview
+        run: pnpm test:e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  audit:
+    name: audit (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Non-blocking on purpose: advisories are reviewed, they do not gate merges.
+      - name: Report production dependency advisories
+        run: pnpm audit --prod || echo "::warning::pnpm audit reported production advisories (non-blocking)"
+
+  rust-companion:
+    name: companion (rust, path-filtered)
+    needs: changes
+    if: needs.changes.outputs.companion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: companion
+      - name: Check whether the crate exists yet
+        id: guard
+        run: |
+          if [ -f companion/Cargo.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "companion/Cargo.toml not found; skipping Rust checks."
+          fi
+      - name: Format
+        if: steps.guard.outputs.present == 'true'
+        run: cargo fmt --manifest-path companion/Cargo.toml --all --check
+      - name: Clippy
+        if: steps.guard.outputs.present == 'true'
+        run: cargo clippy --manifest-path companion/Cargo.toml --all-targets -- -D warnings
+      - name: Test
+        if: steps.guard.outputs.present == 'true'
+        run: cargo test --manifest-path companion/Cargo.toml --all-targets
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs:
+      - typecheck
+      - lint
+      - test
+      - build
+      - bundle-size
+      - e2e
+      - audit
+      - rust-companion
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify every required job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=""
+          while IFS='=' read -r job result; do
+            case "$job" in
+              rust-companion)
+                if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+                  failed="$failed $job=$result"
+                fi
+                ;;
+              *)
+                if [ "$result" != "success" ]; then
+                  failed="$failed $job=$result"
+                fi
+                ;;
+            esac
+          done < <(echo "$NEEDS" | jq -r 'to_entries[] | "\(.key)=\(.value.result)"')
+
+          if [ -n "$failed" ]; then
+            echo "::error::CI is not green:$failed"
+            exit 1
+          fi
+          echo "All required CI jobs passed."
