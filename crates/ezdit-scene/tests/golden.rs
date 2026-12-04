@@ -38,7 +38,10 @@ use ezdit_scene::math::{
     Interpolation, camera_from_keyframes, ease_in_out, evaluate_keyframes, log_lerp,
     motion_blur_sample, smoothstep, write_camera, write_motion_blur_sample,
 };
-use ezdit_scene::{BuildSceneOptions, Camera, Scene, ZoomSpotlightSample, build_scene};
+use ezdit_scene::{
+    BuildSceneOptions, Camera, ClipPlacement, Scene, ZoomSpotlightSample, build_scene,
+    write_clip_placement,
+};
 use serde_json::{Value, json};
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -938,6 +941,23 @@ fn effects_blur_fixture() {
             "bounds": to_value(&bounds),
         }),
     );
+}
+
+#[test]
+fn selection_placement_matches_the_rendered_layer() {
+    let project = demo_project();
+    let scene = build_scene(&project, 3.0, &BuildSceneOptions::default());
+    let layer = scene.active_layers().first().expect("visible layer");
+
+    let mut placement = ClipPlacement::default();
+    assert!(write_clip_placement(&scene, &layer.id, &mut placement));
+
+    let mut expected = ClipPlacement::default();
+    ezdit_scene::layout::write_scene_layer_placement(&mut expected, layer);
+    assert_eq!(placement, expected);
+
+    let missing = ezdit_core::ClipId::from("missing");
+    assert!(!write_clip_placement(&scene, &missing, &mut placement));
 }
 
 #[test]

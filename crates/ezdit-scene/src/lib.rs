@@ -9,7 +9,7 @@
 //! The renderer consumes this crate; this crate never depends on `wgpu` or any platform API.
 
 use ezdit_core::{AssetId, ClipId, CursorShape};
-use ezdit_model::{BackgroundType, Clip, CursorStyle, Project};
+use ezdit_model::{BackgroundType, CursorStyle, Project};
 use serde::{Deserialize, Serialize};
 
 pub mod blur;
@@ -512,32 +512,17 @@ pub fn find_scene_layer<'a>(scene: &'a Scene, clip_id: &ClipId) -> Option<&'a Sc
         .find(|layer| &layer.id == clip_id)
 }
 
-/// Writes the placed rectangle for a clip into `out`, for selection handles and snapping.
+/// Writes the placed rectangle of a rendered layer into `out`, for selection handles and
+/// snapping.
 ///
-/// Returns `false` while the clip is outside its visible range. Pass the project's background
-/// padding so handles sit exactly on the rendered pixels.
-pub fn write_clip_placement(
-    clip: &Clip,
-    time: f64,
-    padding: Option<f64>,
-    camera: &Camera,
-    canvas_width: u32,
-    canvas_height: u32,
-    out: &mut ClipPlacement,
-) -> bool {
-    if time < clip.start || time >= clip.start + clip.duration || clip.duration <= 0.0 {
+/// Reads the layer from an already built [`Scene`], so handles always sit exactly on the rendered
+/// pixels: camera, clip keyframes and crossfade opacity are resolved once by [`SceneBuilder`].
+/// Returns `false` while the clip is not visible in that frame.
+pub fn write_clip_placement(scene: &Scene, clip_id: &ClipId, out: &mut ClipPlacement) -> bool {
+    let Some(layer) = find_scene_layer(scene, clip_id) else {
         return false;
-    }
-    layout::write_placement(
-        out,
-        clip,
-        time,
-        true,
-        padding,
-        camera,
-        f64::from(canvas_width.max(1)),
-        f64::from(canvas_height.max(1)),
-    );
+    };
+    layout::write_scene_layer_placement(out, layer);
     true
 }
 
