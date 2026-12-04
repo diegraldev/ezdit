@@ -127,6 +127,7 @@ export function RecordButton() {
     let cancelled = false;
     let timer: number | undefined;
     let probing = false;
+    let interacted = settingsOpen;
 
     const schedule = (delay: number) => {
       if (cancelled) return;
@@ -187,19 +188,25 @@ export function RecordButton() {
       }
     };
 
-    const kick = () => schedule(0);
-    window.addEventListener('focus', kick);
+    const kick = () => {
+      interacted = true;
+      schedule(0);
+    };
+    const onWindowEvent = () => {
+      if (interacted) schedule(0);
+    };
+    window.addEventListener('focus', onWindowEvent);
     window.addEventListener('pointerdown', kick, { once: true });
     window.addEventListener('keydown', kick, { once: true });
-    document.addEventListener('visibilitychange', kick);
-    schedule(settingsOpen ? 0 : 700);
+    document.addEventListener('visibilitychange', onWindowEvent);
+    if (settingsOpen) schedule(0);
 
     return () => {
       cancelled = true;
-      window.removeEventListener('focus', kick);
+      window.removeEventListener('focus', onWindowEvent);
       window.removeEventListener('pointerdown', kick);
       window.removeEventListener('keydown', kick);
-      document.removeEventListener('visibilitychange', kick);
+      document.removeEventListener('visibilitychange', onWindowEvent);
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [snapshot, settingsOpen]);
