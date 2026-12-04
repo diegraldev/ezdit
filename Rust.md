@@ -896,7 +896,7 @@ PR: <URL>
 | S2-M  | done  | #55 (`53cd0b5`) | SCK + AVAssetWriter fMP4, aarch64 checked, 32 tests; no scap; hw pending macOS      |
 | S2-W  | done  | #58 (`be523f6`) | WGC + WASAPI + HUD excl + fMP4, msvc checked, 39 tests; no scap; hw pending Win     |
 | S3    | done  | #56 (`abc880f`) | PASS: 5.33× nvenc, 4.20× openh264 (repro 4.89×/3.34×), packed NV12                  |
-| T1.1  | todo  |                 |                                                                                     |
+| T1.1  | done  | #66 (`d771950`) | Ops (Arc::ptr_eq no-ops), history (100/tx), migrate v0→v2, 49 tests + golden        |
 | T1.2a | todo  |                 |                                                                                     |
 | T1.2b | todo  |                 |                                                                                     |
 | T1.3  | done  | #62 (`5c2b498`) | Fuse, screen_map, buffer, cursor_vision (G0), 29 tests + 2 golden @ 1e-6            |
