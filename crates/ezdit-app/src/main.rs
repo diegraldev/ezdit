@@ -9,6 +9,7 @@ mod command_palette;
 mod dialogs;
 mod fonts;
 mod icons;
+mod inspector;
 mod media;
 mod projects;
 mod shell;

@@ -1,0 +1,325 @@
+//! Background card: gradient, solid, image and video fills behind every layer.
+
+use ezdit_model::{BackgroundType, GradientMode, GradientPreset};
+use rune::{El, col, el, row};
+
+use super::super::pure::{self, BACKGROUND_PRESETS, BackgroundPreset};
+use super::super::{Host, Section, Swatch, widgets};
+
+const TYPES: &[(&str, &str)] = &[
+    ("gradient", "Gradient"),
+    ("solid", "Solid"),
+    ("image", "Image"),
+    ("video", "Video"),
+];
+
+const MOTION: &[&str] = &[
+    "None (static)",
+    "Aurora",
+    "Mesh",
+    "Waves",
+    "Plasma",
+    "Sunset",
+    "Silk",
+];
+
+const TONES: &[Swatch] = &[
+    Swatch {
+        hex: "#151513",
+        name: "Graphite",
+    },
+    Swatch {
+        hex: "#0e2a24",
+        name: "Sage",
+    },
+    Swatch {
+        hex: "#12303a",
+        name: "Aurora",
+    },
+    Swatch {
+        hex: "#0b1e3a",
+        name: "Midnight",
+    },
+    Swatch {
+        hex: "#3a241b",
+        name: "Peach",
+    },
+    Swatch {
+        hex: "#f2efe9",
+        name: "Bone",
+    },
+];
+
+fn type_index(kind: BackgroundType) -> usize {
+    match kind {
+        BackgroundType::Gradient => 0,
+        BackgroundType::Color => 1,
+        BackgroundType::Image => 2,
+        BackgroundType::Video => 3,
+    }
+}
+
+fn type_at(index: usize) -> BackgroundType {
+    match index {
+        1 => BackgroundType::Color,
+        2 => BackgroundType::Image,
+        3 => BackgroundType::Video,
+        _ => BackgroundType::Gradient,
+    }
+}
+
+fn motion_index(preset: Option<GradientPreset>) -> usize {
+    match preset {
+        Some(GradientPreset::Aurora) => 1,
+        Some(GradientPreset::Mesh) => 2,
+        Some(GradientPreset::Waves) => 3,
+        Some(GradientPreset::Plasma) => 4,
+        Some(GradientPreset::Sunset) => 5,
+        Some(GradientPreset::Silk) => 6,
+        None => 0,
+    }
+}
+
+fn motion_at(index: usize) -> Option<GradientPreset> {
+    match index {
+        1 => Some(GradientPreset::Aurora),
+        2 => Some(GradientPreset::Mesh),
+        3 => Some(GradientPreset::Waves),
+        4 => Some(GradientPreset::Plasma),
+        5 => Some(GradientPreset::Sunset),
+        6 => Some(GradientPreset::Silk),
+        _ => None,
+    }
+}
+
+fn apply_preset<S: Host>(state: &mut S, preset: &'static BackgroundPreset) {
+    state.edit_project("Background preset", move |project| {
+        project.background.kind = BackgroundType::Gradient;
+        project.background.from = preset.from.to_owned();
+        project.background.to = preset.to.to_owned();
+        project.background.angle = preset.angle;
+        project.background.preset = preset.motion;
+        true
+    });
+}
+
+/// Builds the background card.
+pub fn view<S: Host>(state: &S) -> El {
+    let p = crate::theme::palette();
+    let background = state.project().background.clone();
+    let kind = background.kind;
+
+    let types = widgets::tabs(
+        state,
+        "background/type",
+        TYPES,
+        type_index(kind),
+        |s, index| {
+            let next = type_at(index);
+            s.edit_project("Background type", move |project| {
+                project.background.kind = next;
+                true
+            });
+        },
+    );
+
+    let mut preview = el().w_full().h(56.0).radius(6.0).border(1.0, p.line);
+    if kind == BackgroundType::Color {
+        preview = preview.fill(rune::color::hex(&background.from).unwrap_or_default());
+    } else {
+        preview = preview.child(
+            el().w_full()
+                .h_full()
+                .radius(6.0)
+                .fill(rune::color::hex(&background.from).unwrap_or_default())
+                .child(
+                    el().w_full().h_full().radius(6.0).fill(
+                        rune::color::hex(&background.to)
+                            .unwrap_or_default()
+                            .alpha(0.55),
+                    ),
+                ),
+        );
+    }
+
+    let mut presets = col().w_full().gap(4.0);
+    for chunk in BACKGROUND_PRESETS.chunks(4) {
+        let mut line = row().w_full().gap(4.0);
+        for preset in chunk {
+            let from = rune::color::hex(preset.from).unwrap_or_default();
+            let to = rune::color::hex(preset.to).unwrap_or_default();
+            let active = kind == BackgroundType::Gradient
+                && background.from.eq_ignore_ascii_case(preset.from)
+                && background.to.eq_ignore_ascii_case(preset.to);
+            line = line.child(
+                el().key(format!("background/preset/{}", preset.name))
+                    .role("button")
+                    .label(format!("{} background", preset.name))
+                    .checked(active)
+                    .focusable(true)
+                    .grow(1.0)
+                    .h(34.0)
+                    .radius(5.0)
+                    .padding(3.0)
+                    .justify_center()
+                    .items_center()
+                    .border(
+                        if active { 1.5 } else { 1.0 },
+                        if active { p.bone } else { p.line_strong },
+                    )
+                    .hover_border(p.bone)
+                    .on_press(move |s: &mut S| apply_preset(s, preset))
+                    .child(
+                        el().w_full()
+                            .h_full()
+                            .radius(3.0)
+                            .fill(from)
+                            .child(el().w_full().h_full().radius(3.0).fill(to.alpha(0.5))),
+                    )
+                    .child(
+                        rune::text(preset.name)
+                            .font(rune::tok::TextStyle::new(8.5, 500.0))
+                            .color(p.bone),
+                    ),
+            );
+        }
+        presets = presets.child(line);
+    }
+
+    let from = widgets::colors(
+        state,
+        "background/from",
+        "Gradient start",
+        &background.from,
+        TONES,
+        |s, hex| {
+            s.edit_project("Gradient start", move |project| {
+                project.background.from = hex.to_owned();
+                true
+            });
+        },
+    );
+    let to = widgets::colors(
+        state,
+        "background/to",
+        "Gradient end",
+        &background.to,
+        TONES,
+        |s, hex| {
+            s.edit_project("Gradient end", move |project| {
+                project.background.to = hex.to_owned();
+                true
+            });
+        },
+    );
+
+    let angle = widgets::scrub(
+        state,
+        "background/angle",
+        "Angle",
+        background.angle,
+        0.0,
+        360.0,
+        1.0,
+        "°",
+        move |s, value| {
+            s.edit_project("Gradient angle", move |project| {
+                project.background.angle = value;
+                true
+            });
+        },
+    );
+
+    let motion = widgets::select(
+        state,
+        "background/motion",
+        motion_index(background.preset),
+        MOTION,
+        |s, index| {
+            let next = motion_at(index);
+            s.edit_project("Background motion", move |project| {
+                project.background.preset = next;
+                true
+            });
+        },
+    );
+
+    let radial = crate::ui::toggle(
+        "Radial gradient",
+        background.gradient == Some(GradientMode::Radial),
+        |s: &mut S, on| {
+            s.edit_project("Gradient mode", move |project| {
+                project.background.gradient = Some(if on {
+                    GradientMode::Radial
+                } else {
+                    GradientMode::Linear
+                });
+                true
+            });
+        },
+    );
+
+    let padding = widgets::scrub(
+        state,
+        "background/padding",
+        "Scene padding",
+        background.padding.unwrap_or(0.0),
+        0.0,
+        100.0,
+        1.0,
+        "%",
+        |s, value| {
+            s.edit_project("Scene padding", move |project| {
+                project.background.padding = Some(value);
+                true
+            });
+        },
+    );
+    let blur = widgets::scrub(
+        state,
+        "background/blur",
+        "Background blur",
+        background.blur,
+        0.0,
+        100.0,
+        1.0,
+        "px",
+        |s, value| {
+            s.edit_project("Background blur", move |project| {
+                project.background.blur = value;
+                true
+            });
+        },
+    );
+
+    widgets::section(state, Section::Background, None, None, move || {
+        let mut body = col().w_full().gap(8.0).child(preview).child(types);
+        match kind {
+            BackgroundType::Gradient => {
+                body = body
+                    .child(presets)
+                    .child(from)
+                    .child(to)
+                    .child(angle)
+                    .child(motion)
+                    .child(radial);
+            }
+            BackgroundType::Color => {
+                body = body.child(from);
+            }
+            BackgroundType::Image | BackgroundType::Video => {
+                body = body.child(widgets::note(
+                    "Background media is imported from the media library (T3.5). Until then this \
+                     fill stays on the colour currently shown in the preview.",
+                ));
+            }
+        }
+        body.child(crate::ui::hairline())
+            .child(widgets::pair(padding, blur))
+    })
+}
+
+/// The preset list, re-exported for tests.
+pub fn presets() -> &'static [BackgroundPreset] {
+    pure::BACKGROUND_PRESETS
+}
