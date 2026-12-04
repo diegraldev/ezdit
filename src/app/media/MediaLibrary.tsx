@@ -39,6 +39,8 @@ interface ProbeResult {
   thumbnailUrl?: string;
 }
 
+type MediaEngineInstance = import('@/engine/media').MediaEngine;
+
 function waitForMedia(element: HTMLMediaElement, event: string, timeout = 8000): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -158,6 +160,13 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const assetsRef = useRef<MediaAsset[]>([]);
+  const engineRef = useRef<Promise<MediaEngineInstance> | null>(null);
+
+  // The media engine is heavy (mediabunny), so it is loaded on the first import.
+  const engine = useCallback((): Promise<MediaEngineInstance> => {
+    engineRef.current ??= import('@/engine/media').then(({ MediaEngine }) => new MediaEngine());
+    return engineRef.current;
+  }, []);
 
   useEffect(() => {
     assetsRef.current = assets;
@@ -171,70 +180,98 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
           URL.revokeObjectURL(asset.thumbnailUrl);
         }
       }
+      void engineRef.current?.then((instance) => instance.dispose());
     };
   }, []);
 
   const selectAsset = useCallback((id: string | null) => setSelectedId(id), []);
 
-  const removeAsset = useCallback((id: string) => {
-    setAssets((current) => {
-      const target = current.find((asset) => asset.id === id);
-      if (target) {
-        URL.revokeObjectURL(target.url);
-        if (target.thumbnailUrl && target.thumbnailUrl !== target.url) {
-          URL.revokeObjectURL(target.thumbnailUrl);
+  const removeAsset = useCallback(
+    (id: string) => {
+      void engine()
+        .then((instance) => instance.removeAsset(id))
+        .catch(() => {
+          // The asset may not have reached the engine yet; UI cleanup is enough.
+        });
+      setAssets((current) => {
+        const target = current.find((asset) => asset.id === id);
+        if (target) {
+          URL.revokeObjectURL(target.url);
+          if (target.thumbnailUrl && target.thumbnailUrl !== target.url) {
+            URL.revokeObjectURL(target.thumbnailUrl);
+          }
         }
+        return current.filter((asset) => asset.id !== id);
+      });
+      setSelectedId((current) => (current === id ? null : current));
+    },
+    [engine],
+  );
+
+  const importFiles = useCallback(
+    async (files: FileList | File[]) => {
+      const list = Array.from(files);
+      const supported = list.filter((file) => isSupportedMediaFile(file));
+      const skipped = list.length - supported.length;
+      if (supported.length === 0) {
+        toast.error(
+          'No supported media in that drop',
+          'Import MP4, WebM, MOV, PNG, JPG, WebP, MP3, WAV or M4A files.',
+        );
+        return;
       }
-      return current.filter((asset) => asset.id !== id);
-    });
-    setSelectedId((current) => (current === id ? null : current));
-  }, []);
+      if (skipped > 0) {
+        toast.info(
+          `${skipped} file${skipped === 1 ? '' : 's'} skipped`,
+          'Only video, image and audio files can be imported.',
+        );
+      }
 
-  const importFiles = useCallback(async (files: FileList | File[]) => {
-    const list = Array.from(files);
-    const supported = list.filter((file) => isSupportedMediaFile(file));
-    const skipped = list.length - supported.length;
-    if (supported.length === 0) {
-      toast.error(
-        'No supported media in that drop',
-        'Import MP4, WebM, MOV, PNG, JPG, WebP, MP3, WAV or M4A files.',
-      );
-      return;
-    }
-    if (skipped > 0) {
-      toast.info(
-        `${skipped} file${skipped === 1 ? '' : 's'} skipped`,
-        'Only video, image and audio files can be imported.',
-      );
-    }
+      setImportingCount((count) => count + supported.length);
+      for (const file of supported) {
+        const kind = mediaKindFor(file);
+        if (!kind) continue;
+        const url = URL.createObjectURL(file);
+        setImportingCount((count) => Math.max(0, count - 1));
 
-    setImportingCount((count) => count + supported.length);
-    for (const file of supported) {
-      const kind = mediaKindFor(file);
-      if (!kind) continue;
-      const url = URL.createObjectURL(file);
-      setImportingCount((count) => Math.max(0, count - 1));
-      const asset: MediaAsset = {
-        id: crypto.randomUUID(),
-        name: baseName(file.name) || 'Untitled',
-        kind,
-        size: file.size,
-        mimeType: file.type || kind,
-        url,
-        addedAt: Date.now(),
-        source: 'import',
-      };
-      const meta = await probeMedia(kind, url);
-      const complete: MediaAsset = {
-        ...asset,
-        ...meta,
-        name: asset.name,
-        thumbnailUrl: meta.thumbnailUrl ?? (kind === 'image' ? url : undefined),
-      };
-      setAssets((current) => sortAssets([...current, complete]));
-      setSelectedId(complete.id);
-    }
-  }, []);
+        const id = crypto.randomUUID();
+        let engineMeta: { duration?: number; width?: number; height?: number } = {};
+        try {
+          const instance = await engine();
+          const imported = await instance.importFile(file, { id });
+          engineMeta = {
+            duration: imported.metadata.duration || undefined,
+            width: imported.metadata.width || undefined,
+            height: imported.metadata.height || undefined,
+          };
+        } catch {
+          // The bin still works with browser metadata; the engine can retry later.
+        }
+
+        const asset: MediaAsset = {
+          id,
+          name: baseName(file.name) || 'Untitled',
+          kind,
+          size: file.size,
+          mimeType: file.type || kind,
+          url,
+          addedAt: Date.now(),
+          source: 'import',
+        };
+        const meta = await probeMedia(kind, url);
+        const complete: MediaAsset = {
+          ...asset,
+          duration: meta.duration ?? engineMeta.duration,
+          width: meta.width ?? engineMeta.width,
+          height: meta.height ?? engineMeta.height,
+          thumbnailUrl: meta.thumbnailUrl ?? (kind === 'image' ? url : undefined),
+        };
+        setAssets((current) => sortAssets([...current, complete]));
+        setSelectedId(complete.id);
+      }
+    },
+    [engine],
+  );
 
   const openPicker = useCallback((accept = MEDIA_ACCEPT) => {
     const input = inputRef.current;
@@ -244,23 +281,34 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
     input.click();
   }, []);
 
-  const addVoiceover = useCallback((take: VoiceoverTake): MediaAsset => {
-    const url = URL.createObjectURL(take.blob);
-    const asset: MediaAsset = {
-      id: crypto.randomUUID(),
-      name: take.name || 'Voiceover',
-      kind: 'audio',
-      size: take.blob.size,
-      mimeType: take.blob.type || 'audio/webm',
-      url,
-      duration: take.duration,
-      addedAt: Date.now(),
-      source: 'voiceover',
-    };
-    setAssets((current) => sortAssets([...current, asset]));
-    setSelectedId(asset.id);
-    return asset;
-  }, []);
+  const addVoiceover = useCallback(
+    (take: VoiceoverTake): MediaAsset => {
+      const url = URL.createObjectURL(take.blob);
+      const asset: MediaAsset = {
+        id: crypto.randomUUID(),
+        name: take.name || 'Voiceover',
+        kind: 'audio',
+        size: take.blob.size,
+        mimeType: take.blob.type || 'audio/webm',
+        url,
+        duration: take.duration,
+        addedAt: Date.now(),
+        source: 'voiceover',
+      };
+      const file = new File([take.blob], `${asset.name}.webm`, {
+        type: asset.mimeType,
+      });
+      void engine()
+        .then((instance) => instance.importFile(file, { id: asset.id }))
+        .catch(() => {
+          // Bin playback uses the object URL; engine registration can retry later.
+        });
+      setAssets((current) => sortAssets([...current, asset]));
+      setSelectedId(asset.id);
+      return asset;
+    },
+    [engine],
+  );
 
   const value = useMemo<MediaLibraryValue>(
     () => ({
