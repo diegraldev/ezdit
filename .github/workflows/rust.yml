@@ -13,7 +13,6 @@ on:
       - ".cargo/**"
       - "crates/**"
       - "xtask/**"
-      - "spikes/**"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
@@ -26,7 +25,6 @@ on:
       - ".cargo/**"
       - "crates/**"
       - "xtask/**"
-      - "spikes/**"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -65,26 +63,6 @@ jobs:
         with:
           tool: cargo-deny
       - run: cargo deny check
-
-  spike-capture-windows:
-    name: spike capture-windows (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    defaults:
-      run:
-        working-directory: spikes/s2-capture-windows
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          components: clippy, rustfmt
-      - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --locked
 
   check:
     name: check (${{ matrix.os }})

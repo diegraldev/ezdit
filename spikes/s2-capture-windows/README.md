@@ -35,7 +35,8 @@ cd spikes\s2-capture-windows
 cargo run --release --features ffmpeg -- --seconds 30 --out capture-windows.mp4
 ```
 
-The encoder is chosen at startup and logged (`Video encoder: h264_nvenc`). Console output ends with:
+The encoder is chosen at startup and logged (`Video encoder: h264_nvenc`). Console output looks
+like this (illustrative example — the numbers depend on your display, GPU and load):
 
 ```
 ── spike S2-W (Windows capture) ──────────────────────────────

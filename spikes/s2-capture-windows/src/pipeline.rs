@@ -127,12 +127,10 @@ pub fn record(config: &Config) -> Result<RunReport> {
         ));
     };
 
-    let audio_origin = audio_blocks
-        .iter()
-        .map(|block| block.pts_secs)
-        .fold(f64::INFINITY, f64::min);
+    // Place audio on the same zero as the encoded video (its first frame), so
+    // audio captured before that instant is trimmed instead of shifting the
+    // whole audio track later relative to the video.
     let mix_origin = match video_origin {
-        Some(video) if audio_origin.is_finite() => video.min(audio_origin),
         Some(video) => video,
         None => {
             return Err(SpikeError::Unavailable(

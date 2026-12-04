@@ -59,7 +59,15 @@ impl Hud {
     }
 
     /// Ask the HUD window to close and wait for its thread.
-    pub fn close(mut self) {
+    pub fn close(self) {
+        drop(self);
+    }
+}
+
+impl Drop for Hud {
+    fn drop(&mut self) {
+        // The HUD is best-effort: closing it must not fail a recording. Posting
+        // WM_CLOSE lets the owning message loop destroy the window and exit.
         if self.hwnd != 0 {
             // SAFETY: `hwnd` came from `CreateWindowExW` in `run_hud` and is only
             // used for `WM_CLOSE`, which the owning thread handles.
@@ -78,12 +86,6 @@ impl Hud {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
-    }
-}
-
-impl Drop for Hud {
-    fn drop(&mut self) {
-        // The HUD is best-effort: closing it must not fail a recording.
     }
 }
 
