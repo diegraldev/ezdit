@@ -617,23 +617,23 @@ workarounds.
 
 ### Crate map
 
-| Crate | Owns | Purity |
-| --- | --- | --- |
-| `ezdit-core` | ids, timeline time helpers, geometry, `Transport`, `UserError`, telemetry contract | pure |
-| `ezdit-model` | project schema, ids, `Store` (commands, history, transactions, subscriptions) | pure |
-| `ezdit-scene` | scene builder, camera, masks, placement, render math | pure |
-| `ezdit-autoedit` | zoom/camera planning, cursor path, speed map, keystrokes, SFX, reframe | pure |
-| `ezdit-telemetry` | telemetry fusion and screen mapping | pure |
-| `ezdit-editor` | timeline math, selection, snapping, pending gestures, timecode, shortcuts | pure |
-| `ezdit-storage` | bundle folders, library index, autosave, media registry | I/O |
-| `ezdit-media` | FFmpeg probe/decode/seek, frame cache, filmstrips, waveforms, audio decode | worker threads |
-| `ezdit-render` | wgpu compositor and WGSL passes over `ezdit-scene` | GPU |
-| `ezdit-audio` | envelope/schedule planning, cpal playback, offline mixdown | pure + audio thread |
-| `ezdit-export` | offscreen render, NV12 conversion, encoders, MP4 mux | worker threads |
-| `ezdit-capture` | platform capture backends and the recording session | threads |
-| `ezdit-input` | global mouse/keyboard hooks and permission probes | threads |
-| `ezdit-ml` | whisper captions, webcam matte, VAD, model manager | worker threads |
-| `ezdit-app` | Rune shell, timeline, preview, inspector, dialogs, HUD | UI thread |
+| Crate             | Owns                                                                               | Purity              |
+| ----------------- | ---------------------------------------------------------------------------------- | ------------------- |
+| `ezdit-core`      | ids, timeline time helpers, geometry, `Transport`, `UserError`, telemetry contract | pure                |
+| `ezdit-model`     | project schema, ids, `Store` (commands, history, transactions, subscriptions)      | pure                |
+| `ezdit-scene`     | scene builder, camera, masks, placement, render math                               | pure                |
+| `ezdit-autoedit`  | zoom/camera planning, cursor path, speed map, keystrokes, SFX, reframe             | pure                |
+| `ezdit-telemetry` | telemetry fusion and screen mapping                                                | pure                |
+| `ezdit-editor`    | timeline math, selection, snapping, pending gestures, timecode, shortcuts          | pure                |
+| `ezdit-storage`   | bundle folders, library index, autosave, media registry                            | I/O                 |
+| `ezdit-media`     | FFmpeg probe/decode/seek, frame cache, filmstrips, waveforms, audio decode         | worker threads      |
+| `ezdit-render`    | wgpu compositor and WGSL passes over `ezdit-scene`                                 | GPU                 |
+| `ezdit-audio`     | envelope/schedule planning, cpal playback, offline mixdown                         | pure + audio thread |
+| `ezdit-export`    | offscreen render, NV12 conversion, encoders, MP4 mux                               | worker threads      |
+| `ezdit-capture`   | platform capture backends and the recording session                                | threads             |
+| `ezdit-input`     | global mouse/keyboard hooks and permission probes                                  | threads             |
+| `ezdit-ml`        | whisper captions, webcam matte, VAD, model manager                                 | worker threads      |
+| `ezdit-app`       | Rune shell, timeline, preview, inspector, dialogs, HUD                             | UI thread           |
 
 Dependency direction: `app → editor → {model, scene, autoedit, telemetry} ← engines → {storage,
 core}`. Engines never depend on Rune. Pure crates forbid `unsafe` and do no I/O.
@@ -670,18 +670,18 @@ A project is a bundle folder:
 
 Cross-crate contracts are traits so engines and UI can be developed in parallel:
 
-| Seam | Defined in | Implemented by |
-| --- | --- | --- |
-| `Store` + `EditCommand` | `ezdit-model` | model ops (T1.1) |
-| `Transport` | `ezdit-core` | UI, audio clock |
-| `FrameSource` | `ezdit-render` | render texture cache fed by `ezdit-media` |
-| `MediaProvider` | `ezdit-media` | FFmpeg engine; `demo` feature for fixtures |
-| `AudioSource` | `ezdit-audio` | `ezdit-media` decode |
-| `MatteSource` | `ezdit-scene` | `ezdit-ml` matte cache |
-| `CaptureBackend` | `ezdit-capture` | per-OS backends (T2.5L/M/W) |
-| `InputBackend` | `ezdit-input` | rdev / evdev backends |
-| `Encoder` | `ezdit-export` | hardware and software encoders |
-| `ExportMedia` | `ezdit-export` | `ezdit-media` adapter |
+| Seam                    | Defined in      | Implemented by                             |
+| ----------------------- | --------------- | ------------------------------------------ |
+| `Store` + `EditCommand` | `ezdit-model`   | model ops (T1.1)                           |
+| `Transport`             | `ezdit-core`    | UI, audio clock                            |
+| `FrameSource`           | `ezdit-render`  | render texture cache fed by `ezdit-media`  |
+| `MediaProvider`         | `ezdit-media`   | FFmpeg engine; `demo` feature for fixtures |
+| `AudioSource`           | `ezdit-audio`   | `ezdit-media` decode                       |
+| `MatteSource`           | `ezdit-scene`   | `ezdit-ml` matte cache                     |
+| `CaptureBackend`        | `ezdit-capture` | per-OS backends (T2.5L/M/W)                |
+| `InputBackend`          | `ezdit-input`   | rdev / evdev backends                      |
+| `Encoder`               | `ezdit-export`  | hardware and software encoders             |
+| `ExportMedia`           | `ezdit-export`  | `ezdit-media` adapter                      |
 
 The `ezdit-media` `demo` feature (enabled by default) renders procedural screen and webcam frames
 from the ported `demoScene.ts`, so preview, render and UI work without FFmpeg.
