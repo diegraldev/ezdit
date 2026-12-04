@@ -890,7 +890,7 @@ PR: <URL>
 | ----- | ----- | ----------- | ----- |
 | T0.1  | todo  |             |       |
 | T0.2  | todo  |             |       |
-| T0.3  | todo  |             |       |
+| T0.3  | done  | #54 (`f275033`) | 41 deterministic golden fixtures (`[{input, output}]`), 1e-6 abs tol |
 | S1    | todo  |             |       |
 | S2-L  | todo  |             |       |
 | S2-M  | todo  |             |       |
