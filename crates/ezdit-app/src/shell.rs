@@ -6,7 +6,7 @@
 //! timeline rows) are already wired to the project and transport.
 
 use rune::tok::TextStyle;
-use rune::{El, Side, SurfaceFit, col, el, icon, row, text};
+use rune::{El, Side, col, el, icon, row, text};
 
 use crate::app::App;
 use crate::icons;
@@ -380,18 +380,7 @@ fn stage(app: &App) -> El {
     let has_clips = project.clips().next().is_some();
     let time = timecode(app.transport.time(), project.canvas.fps);
 
-    let mut preview = el()
-        .key("stage/preview")
-        .aspect_fit(16.0 / 9.0)
-        .radius(6.0)
-        .clip_rounded(6.0)
-        .border(1.0, p.line_strong)
-        .shadow(18.0, 46.0, p.scrim)
-        .child(
-            el().w_full()
-                .h_full()
-                .native_surface(&app.surface, SurfaceFit::Fit),
-        );
+    let mut preview = crate::preview::stage(app);
     if !has_clips {
         preview = preview.child(welcome_state());
     }
@@ -450,6 +439,7 @@ fn stage(app: &App) -> El {
                     app.settings.fit,
                     |s: &mut App, index| {
                         s.settings.fit = index;
+                        s.preview.set_fit(index);
                     },
                 )),
         )

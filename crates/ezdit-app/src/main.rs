@@ -10,6 +10,7 @@ mod dialogs;
 mod fonts;
 mod icons;
 mod media;
+mod preview;
 mod projects;
 mod shell;
 mod shortcuts;
