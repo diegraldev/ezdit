@@ -39,10 +39,21 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['**/models/**', '**/ffmpeg/**'],
+        // ML workers and model weights are lazy; precaching them would bloat the install.
+        globIgnores: ['**/models/**', '**/ffmpeg/**', '**/*worker*.js'],
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/.*worker.*\.js$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ezdit-workers',
+              expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+        ],
       },
     }),
   ],
