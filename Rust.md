@@ -888,7 +888,7 @@ PR: <URL>
 
 | Card  | State | Branch / PR | Notes |
 | ----- | ----- | ----------- | ----- |
-| T0.1  | todo  |             |       |
+| T0.1  | done  | #53 (`aa04328`) | 15 crates + xtask, Rust 1.100.1, Rune `c48ab39`, CI green 3 OS |
 | T0.2  | todo  |             |       |
 | T0.3  | done  | #54 (`f275033`) | 41 deterministic golden fixtures (`[{input, output}]`), 1e-6 abs tol |
 | S1    | todo  |             |       |
