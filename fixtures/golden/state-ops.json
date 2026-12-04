@@ -1,0 +1,1969 @@
+[
+  {
+    "name": "splitClip",
+    "input": {
+      "project": "demo",
+      "clipId": "clip-screen",
+      "time": 10
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 10,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            },
+            {
+              "id": "<uuid>",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 10,
+              "duration": 17,
+              "sourceIn": 10,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "trimClip/start",
+    "input": {
+      "project": "demo",
+      "clipId": "clip-screen",
+      "edge": "start",
+      "time": 5
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 5,
+              "duration": 22,
+              "sourceIn": 5,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "setClipFades",
+    "input": {
+      "clipId": "clip-screen"
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0.4,
+              "videoFadeOut": 0.8,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "setClipTransform",
+    "input": {
+      "clipId": "clip-screen"
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 120,
+                "y": 40,
+                "width": 800,
+                "height": 600,
+                "scale": 1.4,
+                "rotation": 12,
+                "opacity": 0.6,
+                "radius": 24
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "setClipVolume",
+    "input": {
+      "clipId": "clip-mic",
+      "volume": 0.35
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 0.35,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "updateClip/keyframes",
+    "input": {
+      "clipId": "clip-screen"
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {
+                "scale": [
+                  {
+                    "time": 0,
+                    "value": 1
+                  },
+                  {
+                    "time": 10,
+                    "value": 1.4,
+                    "easing": "easeInOut"
+                  },
+                  {
+                    "time": 20,
+                    "value": 1.1
+                  }
+                ]
+              },
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "moveClip",
+    "input": {
+      "clipId": "clip-webcam",
+      "targetTrackId": "track-screen",
+      "start": 3
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": []
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            },
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 3,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "updateTrack",
+    "input": {
+      "trackId": "track-mic",
+      "patch": {
+        "muted": true,
+        "locked": true
+      }
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": true,
+          "locked": true,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "addTrack",
+    "input": {
+      "kind": "video"
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "<uuid>",
+          "kind": "video",
+          "name": "Video 3",
+          "muted": false,
+          "locked": false,
+          "clips": []
+        },
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  },
+  {
+    "name": "addCrossfade",
+    "input": {
+      "left": "clip-screen",
+      "right": "clip-webcam",
+      "duration": 0.5
+    },
+    "output": {
+      "version": 1,
+      "id": "project",
+      "name": "Project",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#000000",
+        "to": "#111111",
+        "angle": 0,
+        "blur": 0
+      },
+      "tracks": [
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "track-screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-a",
+              "name": "clip-a",
+              "kind": "screen",
+              "start": 0,
+              "duration": 10,
+              "sourceIn": 0,
+              "mediaId": "asset-a",
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            },
+            {
+              "id": "clip-b",
+              "name": "clip-b",
+              "kind": "screen",
+              "start": 9.5,
+              "duration": 10,
+              "sourceIn": 0,
+              "mediaId": "asset-b",
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "crossfade": 0.5
+            }
+          ]
+        }
+      ],
+      "captions": []
+    }
+  },
+  {
+    "name": "removeCrossfade",
+    "input": {
+      "clipId": "clip-b"
+    },
+    "output": {
+      "version": 1,
+      "id": "project",
+      "name": "Project",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#000000",
+        "to": "#111111",
+        "angle": 0,
+        "blur": 0
+      },
+      "tracks": [
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "track-screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-a",
+              "name": "clip-a",
+              "kind": "screen",
+              "start": 0,
+              "duration": 10,
+              "sourceIn": 0,
+              "mediaId": "asset-a",
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            },
+            {
+              "id": "clip-b",
+              "name": "clip-b",
+              "kind": "screen",
+              "start": 10,
+              "duration": 10,
+              "sourceIn": 0,
+              "mediaId": "asset-b",
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        }
+      ],
+      "captions": []
+    }
+  },
+  {
+    "name": "rippleDelete",
+    "input": {
+      "clipId": "clip-a"
+    },
+    "output": {
+      "version": 1,
+      "id": "project",
+      "name": "Project",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#000000",
+        "to": "#111111",
+        "angle": 0,
+        "blur": 0
+      },
+      "tracks": [
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "track-screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-b",
+              "name": "clip-b",
+              "kind": "screen",
+              "start": 0,
+              "duration": 10,
+              "sourceIn": 0,
+              "mediaId": "asset-b",
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        }
+      ],
+      "captions": []
+    }
+  },
+  {
+    "name": "duplicateClip",
+    "input": {
+      "clipId": "clip-screen"
+    },
+    "output": {
+      "version": 1,
+      "id": "demo",
+      "name": "Demo — Ship faster",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#151513",
+        "to": "#10100f",
+        "angle": 135,
+        "blur": 0,
+        "padding": 0
+      },
+      "tracks": [
+        {
+          "id": "track-webcam",
+          "kind": "video",
+          "name": "Webcam",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-webcam",
+              "name": "Webcam",
+              "kind": "webcam",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 1512,
+                "y": 672,
+                "width": 360,
+                "height": 360,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              },
+              "mask": {
+                "shape": "circle",
+                "borderWidth": 3,
+                "borderColor": "#ffffff",
+                "feather": 2
+              },
+              "shadow": {
+                "opacity": 0.45
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-screen",
+          "kind": "video",
+          "name": "Screen",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-screen",
+              "name": "Screen recording",
+              "kind": "screen",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            },
+            {
+              "id": "<uuid>",
+              "name": "Screen recording copy",
+              "kind": "screen",
+              "start": 27,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-mic",
+          "kind": "audio",
+          "name": "Microphone",
+          "muted": false,
+          "locked": false,
+          "clips": [
+            {
+              "id": "clip-mic",
+              "name": "Narration",
+              "kind": "audio",
+              "start": 0,
+              "duration": 27,
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 0,
+                "height": 0,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 18
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0.15,
+              "fadeOut": 0.15,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "track-system",
+          "kind": "audio",
+          "name": "System audio",
+          "muted": true,
+          "locked": false,
+          "clips": []
+        }
+      ],
+      "captions": [],
+      "zooms": []
+    }
+  }
+]

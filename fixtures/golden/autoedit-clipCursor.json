@@ -1,0 +1,136 @@
+[
+  {
+    "name": "sampling",
+    "input": {
+      "times": [
+        9,
+        10,
+        12,
+        20,
+        31
+      ]
+    },
+    "output": {
+      "direct": [
+        {
+          "x": 0.4469069838523865,
+          "y": 0.5,
+          "visible": true,
+          "opacity": 1,
+          "style": "soft",
+          "shape": "arrow",
+          "size": 7.2,
+          "blurActive": false,
+          "blurAngle": 0,
+          "blurStrength": 0,
+          "blurLength": 0.00039957097172737123,
+          "rippleActive": false,
+          "rippleX": 0.4469069838523865,
+          "rippleY": 0.5,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        },
+        {
+          "x": 0.5469070076942444,
+          "y": 0.5,
+          "visible": true,
+          "opacity": 1,
+          "style": "soft",
+          "shape": "arrow",
+          "size": 7.2,
+          "blurActive": false,
+          "blurAngle": 0,
+          "blurStrength": 0,
+          "blurLength": 0.00039957097172737123,
+          "rippleActive": false,
+          "rippleX": 0.5469070076942444,
+          "rippleY": 0.5,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        },
+        {
+          "x": 0.6000000238418579,
+          "y": 0.5,
+          "visible": false,
+          "opacity": 0,
+          "style": "soft",
+          "shape": "arrow",
+          "size": 7.2,
+          "blurActive": false,
+          "blurAngle": 0,
+          "blurStrength": 0,
+          "blurLength": 0,
+          "rippleActive": false,
+          "rippleX": 0.6000000238418579,
+          "rippleY": 0.5,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        }
+      ],
+      "framed": [
+        null,
+        {
+          "x": 0.6000000238418579,
+          "y": 0.5,
+          "visible": false,
+          "opacity": 0,
+          "style": "soft",
+          "shape": "arrow",
+          "size": 7.2,
+          "blurActive": false,
+          "blurAngle": 0,
+          "blurStrength": 0,
+          "blurLength": 0,
+          "rippleActive": false,
+          "rippleX": 0.6000000238418579,
+          "rippleY": 0.5,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        },
+        {
+          "x": 0.6000000238418579,
+          "y": 0.5,
+          "visible": false,
+          "opacity": 0,
+          "style": "soft",
+          "shape": "arrow",
+          "size": 7.2,
+          "blurActive": false,
+          "blurAngle": 0,
+          "blurStrength": 0,
+          "blurLength": 0,
+          "rippleActive": false,
+          "rippleX": 0.6000000238418579,
+          "rippleY": 0.5,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        },
+        {
+          "x": 0.6000000238418579,
+          "y": 0.5,
+          "visible": false,
+          "opacity": 0,
+          "style": "soft",
+          "shape": "arrow",
+          "size": 7.2,
+          "blurActive": false,
+          "blurAngle": 0,
+          "blurStrength": 0,
+          "blurLength": 0,
+          "rippleActive": false,
+          "rippleX": 0.6000000238418579,
+          "rippleY": 0.5,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        },
+        null
+      ]
+    }
+  }
+]

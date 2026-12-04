@@ -14,7 +14,8 @@
       "!public/models",
       "!public/ffmpeg",
       "!assets",
-      "!docs/research"
+      "!docs/research",
+      "!fixtures/golden"
     ]
   },
   "assist": {

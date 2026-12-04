@@ -1,0 +1,97 @@
+[
+  {
+    "name": "bytes",
+    "input": [
+      [
+        1920,
+        1080
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        null,
+        10
+      ]
+    ],
+    "output": [
+      3110400,
+      1,
+      1
+    ]
+  },
+  {
+    "name": "covers",
+    "input": {
+      "frame": {
+        "timestamp": 1,
+        "duration": 0.03333333333333333
+      },
+      "times": [
+        1,
+        1.0166666666666666,
+        1.1,
+        0.99
+      ]
+    },
+    "output": [
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  {
+    "name": "time",
+    "input": {
+      "times": [
+        -2,
+        20,
+        5,
+        null
+      ]
+    },
+    "output": {
+      "clamp": [
+        0,
+        9.9999,
+        5,
+        0
+      ],
+      "clampZero": 0,
+      "frameTime": [
+        1,
+        1.02,
+        0
+      ],
+      "prefetch": [
+        0.066667,
+        0.1,
+        0.133333
+      ],
+      "empty": [
+        [],
+        []
+      ]
+    }
+  },
+  {
+    "name": "keys",
+    "input": {
+      "asset": [
+        "a",
+        "b"
+      ],
+      "time": [
+        1.0000001,
+        1
+      ]
+    },
+    "output": {
+      "a": "a#1000000",
+      "aOne": "a#1000000",
+      "bOne": "b#1000000"
+    }
+  }
+]

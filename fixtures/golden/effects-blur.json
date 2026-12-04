@@ -1,0 +1,173 @@
+[
+  {
+    "name": "create",
+    "input": {
+      "id": "demo"
+    },
+    "output": {
+      "defaults": {
+        "id": "demo",
+        "start": 0,
+        "duration": 3,
+        "x": 0.5,
+        "y": 0.5,
+        "width": 0.28,
+        "height": 0.22,
+        "rotation": 0,
+        "strength": 0.85,
+        "feather": 0.08,
+        "radius": 0.22,
+        "follow": "fixed",
+        "fade": 0
+      },
+      "clamped": {
+        "id": "clamped",
+        "start": 0,
+        "duration": 0.1,
+        "x": 0,
+        "y": 1,
+        "width": 0.005,
+        "height": 2,
+        "rotation": 0,
+        "strength": 1,
+        "feather": 0.5,
+        "radius": 0,
+        "follow": "fixed",
+        "fade": 1
+      }
+    }
+  },
+  {
+    "name": "normalize",
+    "input": {
+      "x": 4,
+      "width": -2
+    },
+    "output": {
+      "id": "blur-1",
+      "start": 1,
+      "duration": 4,
+      "x": 1,
+      "y": 0.5,
+      "width": 0.005,
+      "height": 0.2,
+      "rotation": 0,
+      "strength": 1,
+      "feather": 0.08,
+      "radius": 0.22,
+      "follow": "fixed",
+      "fade": 0
+    }
+  },
+  {
+    "name": "weight",
+    "input": {
+      "times": [
+        0.999,
+        1,
+        4.9,
+        5
+      ]
+    },
+    "output": {
+      "noFade": [
+        0,
+        1,
+        1,
+        0
+      ],
+      "fade": [
+        0,
+        0.5000000000000008,
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "follow",
+    "input": {
+      "context": {
+        "width": 1920,
+        "height": 1080,
+        "cursor": {
+          "x": 0.2,
+          "y": 0.3
+        },
+        "zoomFocus": {
+          "x": 0.6,
+          "y": 0.4
+        }
+      }
+    },
+    "output": {
+      "fixed": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "cursor": {
+        "x": 0.2,
+        "y": 0.3
+      },
+      "zoom": {
+        "x": 0.6,
+        "y": 0.4
+      },
+      "smooth": {
+        "x": 0.2248471199171007,
+        "y": 0.11242355995855036
+      }
+    }
+  },
+  {
+    "name": "sample",
+    "input": {
+      "time": 2,
+      "context": {
+        "width": 1920,
+        "height": 1080,
+        "cursor": {
+          "x": 0.2,
+          "y": 0.3
+        },
+        "zoomFocus": {
+          "x": 0.6,
+          "y": 0.4
+        }
+      }
+    },
+    "output": {
+      "sample": {
+        "active": true,
+        "opacity": 1,
+        "centerX": 960,
+        "centerY": 540,
+        "halfWidth": 240,
+        "halfHeight": 108,
+        "rotation": 0,
+        "radius": 47.52,
+        "feather": 17.28,
+        "strength": 1
+      },
+      "written": {
+        "active": true,
+        "opacity": 1,
+        "centerX": 960,
+        "centerY": 540,
+        "halfWidth": 240,
+        "halfHeight": 108,
+        "rotation": 0,
+        "radius": 47.52,
+        "feather": 17.28,
+        "strength": 1
+      },
+      "bounds": {
+        "x": 712,
+        "y": 424,
+        "width": 496,
+        "height": 232
+      }
+    }
+  }
+]

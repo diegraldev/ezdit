@@ -1,0 +1,1002 @@
+[
+  {
+    "name": "timeMapping",
+    "input": {
+      "times": [
+        12.5,
+        -3
+      ],
+      "pixelsPerSecond": [
+        70,
+        1,
+        10000,
+        null
+      ]
+    },
+    "output": {
+      "timeToX": [
+        875,
+        0
+      ],
+      "xToTime": [
+        12.5,
+        0
+      ],
+      "clampPixelsPerSecond": [
+        8,
+        480,
+        70
+      ],
+      "timelineWidth": [
+        640,
+        3240
+      ]
+    }
+  },
+  {
+    "name": "ruler",
+    "input": {
+      "duration": 10,
+      "pps": 70,
+      "window": {
+        "duration": 600,
+        "pps": 480,
+        "range": [
+          120,
+          124
+        ]
+      }
+    },
+    "output": {
+      "majorTickInterval": [
+        0.1,
+        0.1,
+        0.25
+      ],
+      "ticks": [
+        {
+          "time": 0,
+          "major": true,
+          "label": "0:00"
+        },
+        {
+          "time": 0.4,
+          "major": false
+        },
+        {
+          "time": 0.8,
+          "major": false
+        },
+        {
+          "time": 1.2,
+          "major": false
+        },
+        {
+          "time": 1.6,
+          "major": false
+        },
+        {
+          "time": 2,
+          "major": true,
+          "label": "0:02"
+        },
+        {
+          "time": 2.4,
+          "major": false
+        },
+        {
+          "time": 2.8,
+          "major": false
+        },
+        {
+          "time": 3.2,
+          "major": false
+        },
+        {
+          "time": 3.6,
+          "major": false
+        },
+        {
+          "time": 4,
+          "major": true,
+          "label": "0:04"
+        },
+        {
+          "time": 4.4,
+          "major": false
+        },
+        {
+          "time": 4.8,
+          "major": false
+        },
+        {
+          "time": 5.2,
+          "major": false
+        },
+        {
+          "time": 5.6,
+          "major": false
+        },
+        {
+          "time": 6,
+          "major": true,
+          "label": "0:06"
+        },
+        {
+          "time": 6.4,
+          "major": false
+        },
+        {
+          "time": 6.8,
+          "major": false
+        },
+        {
+          "time": 7.2,
+          "major": false
+        },
+        {
+          "time": 7.6,
+          "major": false
+        },
+        {
+          "time": 8,
+          "major": true,
+          "label": "0:08"
+        },
+        {
+          "time": 8.4,
+          "major": false
+        },
+        {
+          "time": 8.8,
+          "major": false
+        },
+        {
+          "time": 9.2,
+          "major": false
+        },
+        {
+          "time": 9.6,
+          "major": false
+        },
+        {
+          "time": 10,
+          "major": true,
+          "label": "0:10"
+        },
+        {
+          "time": 10.4,
+          "major": false
+        },
+        {
+          "time": 10.8,
+          "major": false
+        },
+        {
+          "time": 11.2,
+          "major": false
+        },
+        {
+          "time": 11.6,
+          "major": false
+        },
+        {
+          "time": 12,
+          "major": true,
+          "label": "0:12"
+        }
+      ],
+      "windowed": [
+        {
+          "time": 119.9,
+          "major": false
+        },
+        {
+          "time": 119.95,
+          "major": false
+        },
+        {
+          "time": 120,
+          "major": true,
+          "label": "2:00.0"
+        },
+        {
+          "time": 120.05,
+          "major": false
+        },
+        {
+          "time": 120.1,
+          "major": false
+        },
+        {
+          "time": 120.15,
+          "major": false
+        },
+        {
+          "time": 120.2,
+          "major": false
+        },
+        {
+          "time": 120.25,
+          "major": true,
+          "label": "2:00.2"
+        },
+        {
+          "time": 120.3,
+          "major": false
+        },
+        {
+          "time": 120.35,
+          "major": false
+        },
+        {
+          "time": 120.4,
+          "major": false
+        },
+        {
+          "time": 120.45,
+          "major": false
+        },
+        {
+          "time": 120.5,
+          "major": true,
+          "label": "2:00.5"
+        },
+        {
+          "time": 120.55,
+          "major": false
+        },
+        {
+          "time": 120.6,
+          "major": false
+        },
+        {
+          "time": 120.65,
+          "major": false
+        },
+        {
+          "time": 120.7,
+          "major": false
+        },
+        {
+          "time": 120.75,
+          "major": true,
+          "label": "2:00.7"
+        },
+        {
+          "time": 120.8,
+          "major": false
+        },
+        {
+          "time": 120.85,
+          "major": false
+        },
+        {
+          "time": 120.9,
+          "major": false
+        },
+        {
+          "time": 120.95,
+          "major": false
+        },
+        {
+          "time": 121,
+          "major": true,
+          "label": "2:01.0"
+        },
+        {
+          "time": 121.05,
+          "major": false
+        },
+        {
+          "time": 121.1,
+          "major": false
+        },
+        {
+          "time": 121.15,
+          "major": false
+        },
+        {
+          "time": 121.2,
+          "major": false
+        },
+        {
+          "time": 121.25,
+          "major": true,
+          "label": "2:01.2"
+        },
+        {
+          "time": 121.3,
+          "major": false
+        },
+        {
+          "time": 121.35,
+          "major": false
+        },
+        {
+          "time": 121.4,
+          "major": false
+        },
+        {
+          "time": 121.45,
+          "major": false
+        },
+        {
+          "time": 121.5,
+          "major": true,
+          "label": "2:01.5"
+        },
+        {
+          "time": 121.55,
+          "major": false
+        },
+        {
+          "time": 121.6,
+          "major": false
+        },
+        {
+          "time": 121.65,
+          "major": false
+        },
+        {
+          "time": 121.7,
+          "major": false
+        },
+        {
+          "time": 121.75,
+          "major": true,
+          "label": "2:01.7"
+        },
+        {
+          "time": 121.8,
+          "major": false
+        },
+        {
+          "time": 121.85,
+          "major": false
+        },
+        {
+          "time": 121.9,
+          "major": false
+        },
+        {
+          "time": 121.95,
+          "major": false
+        },
+        {
+          "time": 122,
+          "major": true,
+          "label": "2:02.0"
+        },
+        {
+          "time": 122.05,
+          "major": false
+        },
+        {
+          "time": 122.1,
+          "major": false
+        },
+        {
+          "time": 122.15,
+          "major": false
+        },
+        {
+          "time": 122.2,
+          "major": false
+        },
+        {
+          "time": 122.25,
+          "major": true,
+          "label": "2:02.2"
+        },
+        {
+          "time": 122.3,
+          "major": false
+        },
+        {
+          "time": 122.35,
+          "major": false
+        },
+        {
+          "time": 122.4,
+          "major": false
+        },
+        {
+          "time": 122.45,
+          "major": false
+        },
+        {
+          "time": 122.5,
+          "major": true,
+          "label": "2:02.5"
+        },
+        {
+          "time": 122.55,
+          "major": false
+        },
+        {
+          "time": 122.6,
+          "major": false
+        },
+        {
+          "time": 122.65,
+          "major": false
+        },
+        {
+          "time": 122.7,
+          "major": false
+        },
+        {
+          "time": 122.75,
+          "major": true,
+          "label": "2:02.7"
+        },
+        {
+          "time": 122.8,
+          "major": false
+        },
+        {
+          "time": 122.85,
+          "major": false
+        },
+        {
+          "time": 122.9,
+          "major": false
+        },
+        {
+          "time": 122.95,
+          "major": false
+        },
+        {
+          "time": 123,
+          "major": true,
+          "label": "2:03.0"
+        },
+        {
+          "time": 123.05,
+          "major": false
+        },
+        {
+          "time": 123.1,
+          "major": false
+        },
+        {
+          "time": 123.15,
+          "major": false
+        },
+        {
+          "time": 123.2,
+          "major": false
+        },
+        {
+          "time": 123.25,
+          "major": true,
+          "label": "2:03.2"
+        },
+        {
+          "time": 123.3,
+          "major": false
+        },
+        {
+          "time": 123.35,
+          "major": false
+        },
+        {
+          "time": 123.4,
+          "major": false
+        },
+        {
+          "time": 123.45,
+          "major": false
+        },
+        {
+          "time": 123.5,
+          "major": true,
+          "label": "2:03.5"
+        },
+        {
+          "time": 123.55,
+          "major": false
+        },
+        {
+          "time": 123.6,
+          "major": false
+        },
+        {
+          "time": 123.65,
+          "major": false
+        },
+        {
+          "time": 123.7,
+          "major": false
+        },
+        {
+          "time": 123.75,
+          "major": true,
+          "label": "2:03.7"
+        },
+        {
+          "time": 123.8,
+          "major": false
+        },
+        {
+          "time": 123.85,
+          "major": false
+        },
+        {
+          "time": 123.9,
+          "major": false
+        },
+        {
+          "time": 123.95,
+          "major": false
+        },
+        {
+          "time": 124,
+          "major": true,
+          "label": "2:04.0"
+        },
+        {
+          "time": 124.05,
+          "major": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "layout",
+    "input": {
+      "tracks": "demo",
+      "densities": [
+        "normal",
+        "compact"
+      ],
+      "visible": [
+        "default",
+        "collapsed"
+      ]
+    },
+    "output": {
+      "layout": {
+        "rows": [
+          {
+            "trackId": "track-webcam",
+            "kind": "video",
+            "top": 48,
+            "height": 48
+          },
+          {
+            "trackId": "track-screen",
+            "kind": "video",
+            "top": 96,
+            "height": 48
+          },
+          {
+            "trackId": "track-mic",
+            "kind": "audio",
+            "top": 162,
+            "height": 38
+          },
+          {
+            "trackId": "track-system",
+            "kind": "audio",
+            "top": 200,
+            "height": 38
+          }
+        ],
+        "effectsTop": 0,
+        "effectsHeight": 28,
+        "effectsCollapsed": false,
+        "videoStripTop": 28,
+        "videoTop": 48,
+        "videoHeight": 96,
+        "dividerTop": 144,
+        "audioTop": 162,
+        "audioHeight": 76,
+        "bottomTop": 238,
+        "captionsTop": 256,
+        "captionsHeight": 30,
+        "captionsCollapsed": false,
+        "totalHeight": 286
+      },
+      "compact": {
+        "rows": [
+          {
+            "trackId": "track-webcam",
+            "kind": "video",
+            "top": 42,
+            "height": 42
+          },
+          {
+            "trackId": "track-screen",
+            "kind": "video",
+            "top": 84,
+            "height": 42
+          },
+          {
+            "trackId": "track-mic",
+            "kind": "audio",
+            "top": 144,
+            "height": 34
+          },
+          {
+            "trackId": "track-system",
+            "kind": "audio",
+            "top": 178,
+            "height": 34
+          }
+        ],
+        "effectsTop": 0,
+        "effectsHeight": 24,
+        "effectsCollapsed": true,
+        "videoStripTop": 24,
+        "videoTop": 42,
+        "videoHeight": 84,
+        "dividerTop": 126,
+        "audioTop": 144,
+        "audioHeight": 68,
+        "bottomTop": 212,
+        "captionsTop": 228,
+        "captionsHeight": 24,
+        "captionsCollapsed": true,
+        "totalHeight": 252
+      },
+      "collapsed": {
+        "rows": [
+          {
+            "trackId": "track-webcam",
+            "kind": "video",
+            "top": 44,
+            "height": 48
+          },
+          {
+            "trackId": "track-screen",
+            "kind": "video",
+            "top": 92,
+            "height": 48
+          },
+          {
+            "trackId": "track-mic",
+            "kind": "audio",
+            "top": 158,
+            "height": 38
+          },
+          {
+            "trackId": "track-system",
+            "kind": "audio",
+            "top": 196,
+            "height": 38
+          }
+        ],
+        "effectsTop": 0,
+        "effectsHeight": 24,
+        "effectsCollapsed": true,
+        "videoStripTop": 24,
+        "videoTop": 44,
+        "videoHeight": 96,
+        "dividerTop": 140,
+        "audioTop": 158,
+        "audioHeight": 76,
+        "bottomTop": 234,
+        "captionsTop": 252,
+        "captionsHeight": 24,
+        "captionsCollapsed": true,
+        "totalHeight": 276
+      },
+      "densities": {
+        "normal": {
+          "name": "normal",
+          "trackHeight": {
+            "video": 48,
+            "audio": 38
+          },
+          "effectsLane": 28,
+          "topStrip": 20,
+          "divider": 18,
+          "bottomStrip": 18,
+          "captionsLane": 30,
+          "addStrip": 24
+        },
+        "compact": {
+          "name": "compact",
+          "trackHeight": {
+            "video": 42,
+            "audio": 34
+          },
+          "effectsLane": 28,
+          "topStrip": 18,
+          "divider": 18,
+          "bottomStrip": 16,
+          "captionsLane": 30,
+          "addStrip": 24
+        }
+      }
+    }
+  },
+  {
+    "name": "panelHeight",
+    "input": {
+      "viewport": 900,
+      "visibility": "collapsed"
+    },
+    "output": {
+      "normal": 342,
+      "compact": 318,
+      "short": 240
+    }
+  },
+  {
+    "name": "visibility",
+    "input": {
+      "rows": [
+        [
+          100,
+          50,
+          0,
+          200,
+          0
+        ],
+        [
+          400,
+          50,
+          0,
+          200,
+          0
+        ],
+        [
+          260,
+          50,
+          0,
+          200,
+          100
+        ]
+      ]
+    },
+    "output": {
+      "rows": [
+        true,
+        false,
+        true
+      ],
+      "density": [
+        "normal",
+        "normal",
+        "compact",
+        "compact"
+      ],
+      "visibleRange": {
+        "start": 0,
+        "end": 15.771428571428572
+      },
+      "intersects": [
+        true,
+        false
+      ]
+    }
+  },
+  {
+    "name": "snapping",
+    "input": {
+      "time": 4.02,
+      "targets": [
+        {
+          "time": 0,
+          "kind": "timeline-start"
+        },
+        {
+          "time": 0,
+          "kind": "clip-start",
+          "clipId": "clip-webcam"
+        },
+        {
+          "time": 0,
+          "kind": "clip-start",
+          "clipId": "clip-screen"
+        },
+        {
+          "time": 0,
+          "kind": "clip-start",
+          "clipId": "clip-mic"
+        },
+        {
+          "time": 3.5,
+          "kind": "playhead"
+        },
+        {
+          "time": 27,
+          "kind": "clip-end",
+          "clipId": "clip-webcam"
+        },
+        {
+          "time": 27,
+          "kind": "clip-end",
+          "clipId": "clip-screen"
+        },
+        {
+          "time": 27,
+          "kind": "clip-end",
+          "clipId": "clip-mic"
+        }
+      ],
+      "threshold": 0.1,
+      "gridStep": 0.5
+    },
+    "output": {
+      "nearestGridTime": [
+        4,
+        null
+      ],
+      "snapTime": {
+        "time": 4.02,
+        "target": null
+      },
+      "snapTimeGrid": {
+        "time": 4.24,
+        "target": null
+      },
+      "snapEdge": {
+        "time": 3.5,
+        "target": {
+          "time": 3.5,
+          "kind": "playhead"
+        }
+      },
+      "snapMove": {
+        "start": 4.95,
+        "guide": null,
+        "target": null
+      },
+      "snapMoveGrid": {
+        "start": 5,
+        "guide": 7,
+        "target": {
+          "time": 7,
+          "kind": "grid"
+        }
+      },
+      "targets": [
+        {
+          "time": 0,
+          "kind": "timeline-start"
+        },
+        {
+          "time": 0,
+          "kind": "clip-start",
+          "clipId": "clip-webcam"
+        },
+        {
+          "time": 0,
+          "kind": "clip-start",
+          "clipId": "clip-screen"
+        },
+        {
+          "time": 0,
+          "kind": "clip-start",
+          "clipId": "clip-mic"
+        },
+        {
+          "time": 3.5,
+          "kind": "playhead"
+        },
+        {
+          "time": 27,
+          "kind": "clip-end",
+          "clipId": "clip-webcam"
+        },
+        {
+          "time": 27,
+          "kind": "clip-end",
+          "clipId": "clip-screen"
+        },
+        {
+          "time": 27,
+          "kind": "clip-end",
+          "clipId": "clip-mic"
+        }
+      ]
+    }
+  },
+  {
+    "name": "segments",
+    "input": {
+      "segments": [
+        {
+          "id": "a",
+          "start": 0,
+          "end": 2
+        },
+        {
+          "id": "b",
+          "start": 2,
+          "end": 4
+        }
+      ]
+    },
+    "output": {
+      "hits": [
+        "a",
+        "b",
+        null
+      ],
+      "atX": "a",
+      "viewportRefresh": [
+        false,
+        true
+      ],
+      "crossfades": [
+        {
+          "leftClipId": "x",
+          "rightClipId": "y",
+          "time": 1.75,
+          "crossfade": 0.5
+        }
+      ]
+    }
+  },
+  {
+    "name": "scrollAndFades",
+    "input": {
+      "timeAtCursor": 6,
+      "scrollLeft": 200,
+      "cursorOffset": 300,
+      "pps": 70
+    },
+    "output": {
+      "timeAtCursor": 4.628571428571429,
+      "anchoredScrollLeft": 716,
+      "clampFade": [
+        1.5,
+        0,
+        0
+      ]
+    }
+  },
+  {
+    "name": "peaks",
+    "input": {
+      "seed": "clip-screen",
+      "count": 24,
+      "minMax": [
+        0.2,
+        0.8,
+        -0.9,
+        0.1,
+        0,
+        0.5
+      ]
+    },
+    "output": {
+      "synthetic": [
+        0.6142238152614892,
+        0.6714351754700764,
+        0.49376571984792894,
+        0.12462994357498183,
+        0.9080920768513834,
+        0.6551278897177963,
+        0.3057527201835485,
+        0.6959652902314404,
+        0.7078574617553861,
+        0.4430508671689029,
+        0.18698107099948313,
+        0.6145357094408554,
+        0.6396084327579569,
+        0.26145953728985505,
+        0.4680739612792408,
+        0.660409126267791,
+        0.5023715424010369,
+        0.28710036031253605,
+        0.7013685712490676,
+        0.9579715140715905,
+        0.19261301399526606,
+        0.47756646899370164,
+        0.753711469963904,
+        0.6770388979595388
+      ],
+      "fromMinMax": [
+        0.8,
+        0.9,
+        0.5
+      ]
+    }
+  }
+]

@@ -1,0 +1,192 @@
+[
+  {
+    "name": "path",
+    "input": {
+      "track": "sweep",
+      "options": {}
+    },
+    "output": {
+      "count": 1081,
+      "start": 0,
+      "width": 1920,
+      "height": 1080,
+      "samples": [
+        {
+          "x": 0.10000000149011612,
+          "y": 0.5,
+          "vx": 0,
+          "vy": 0,
+          "speed": 0,
+          "visible": true,
+          "shape": "arrow"
+        },
+        {
+          "x": 0.3501705825328827,
+          "y": 0.5,
+          "vx": 0.26638063788414,
+          "vy": 0,
+          "speed": 0.26638063788414,
+          "visible": true,
+          "shape": "arrow"
+        },
+        {
+          "x": 0.48350390791893005,
+          "y": 0.5,
+          "vx": 0.26638063788414,
+          "vy": 0,
+          "speed": 0.26638063788414,
+          "visible": true,
+          "shape": "arrow"
+        },
+        {
+          "x": 0.6168372631072998,
+          "y": 0.5,
+          "vx": 0.26638063788414,
+          "vy": 0,
+          "speed": 0.26638063788414,
+          "visible": true,
+          "shape": "arrow"
+        },
+        {
+          "x": 0.8835039138793945,
+          "y": 0.5,
+          "vx": 0.26638063788414,
+          "vy": 0,
+          "speed": 0.26638063788414,
+          "visible": true,
+          "shape": "arrow"
+        }
+      ]
+    }
+  },
+  {
+    "name": "idleAndShapes",
+    "input": {
+      "idleHide": 1.5
+    },
+    "output": {
+      "idle": [
+        [
+          {
+            "x": 0.1635170578956604,
+            "y": 0.5,
+            "vx": 0.2660369873046875,
+            "vy": 0,
+            "speed": 0.2660369873046875,
+            "visible": true,
+            "shape": "arrow"
+          },
+          {
+            "x": 0.6701705455780029,
+            "y": 0.5,
+            "vx": 0.26638063788414,
+            "vy": 0,
+            "speed": 0.26638063788414,
+            "visible": true,
+            "shape": "arrow"
+          }
+        ],
+        [
+          {
+            "x": 0.44763779640197754,
+            "y": 0.5,
+            "vx": 0.19952774047851562,
+            "vy": 0,
+            "speed": 0.19952774047851562,
+            "visible": true,
+            "shape": "arrow"
+          },
+          {
+            "x": 0.6000000238418579,
+            "y": 0.5,
+            "vx": 2.5190903846943925e-14,
+            "vy": 0,
+            "speed": 2.5190903846943925e-14,
+            "visible": true,
+            "shape": "arrow"
+          }
+        ]
+      ],
+      "shapes": [
+        {
+          "x": 0.40396982431411743,
+          "y": 0.5,
+          "vx": 0.01662731170654297,
+          "vy": 0,
+          "speed": 0.01662731170654297,
+          "visible": true,
+          "shape": "arrow"
+        },
+        {
+          "x": 0.4098778963088989,
+          "y": 0.5,
+          "vx": 0.002988205524161458,
+          "vy": 0,
+          "speed": 0.002988205524161458,
+          "visible": true,
+          "shape": "text"
+        }
+      ],
+      "empty": {
+        "x": 0,
+        "y": 0,
+        "vx": 0,
+        "vy": 0,
+        "speed": 0,
+        "visible": false,
+        "shape": "arrow"
+      }
+    }
+  },
+  {
+    "name": "clicksAndBlur",
+    "input": {
+      "track": "click"
+    },
+    "output": {
+      "clicks": [
+        {
+          "t": 2,
+          "x": 0.5,
+          "y": 0.5,
+          "button": "left",
+          "squash": 1,
+          "squashDuration": 0.18,
+          "ringDuration": 0.35,
+          "releaseT": 2.08
+        }
+      ],
+      "blur": {
+        "active": false,
+        "angle": 0,
+        "length": 0.00213104510307312,
+        "strength": 0,
+        "taps": 4
+      },
+      "blurFast": {
+        "active": true,
+        "angle": 0,
+        "length": 0.00213104510307312,
+        "strength": 1,
+        "taps": 4
+      },
+      "appearance": [
+        {
+          "size": 3.6,
+          "hotspotX": 0.1,
+          "hotspotY": 0.06
+        },
+        {
+          "size": 6,
+          "hotspotX": 0.5,
+          "hotspotY": 0.5
+        },
+        {
+          "size": 1.7,
+          "hotspotX": 0.1,
+          "hotspotY": 0.06
+        }
+      ]
+    }
+  }
+]

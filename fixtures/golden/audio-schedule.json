@@ -1,0 +1,99 @@
+[
+  {
+    "name": "window",
+    "input": {
+      "from": 4,
+      "horizon": 2
+    },
+    "output": {
+      "plan": {
+        "from": 4,
+        "to": 6,
+        "clips": []
+      },
+      "segment": null,
+      "exportRange": [
+        {
+          "from": 0,
+          "to": 0.5,
+          "clips": [
+            {
+              "clipId": "solo-clip",
+              "clipName": "solo-clip",
+              "trackId": "solo",
+              "assetId": "asset-solo-clip",
+              "start": 0,
+              "end": 0.5,
+              "duration": 0.5,
+              "sourceStart": 0,
+              "sourceEnd": 0.5,
+              "sourceDuration": 0.5,
+              "gain": 1,
+              "envelope": [
+                {
+                  "time": 0,
+                  "gain": 1
+                },
+                {
+                  "time": 0.5,
+                  "gain": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "from": 30,
+          "to": 30.5,
+          "clips": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "keys",
+    "input": {
+      "project": "audio"
+    },
+    "output": {
+      "structure": "[[\"video\",\"video\",\"screen\",\"screen\",0,4,0,\"asset-screen\"],[\"audio\",\"audio\",\"narration\",\"audio\",2,8,1,\"asset-narration\"],[\"audio\",\"audio\",\"muted\",\"audio\",10,1,0,\"asset-muted\"],[\"muted-track\",\"audio\",\"ignored\",\"audio\",0,2,0,\"asset-ignored\"],[\"solo\",\"audio\",\"solo-clip\",\"audio\",0,2,0,\"asset-solo-clip\"]]",
+      "audibility": "[[[\"video\",false,false,false],[\"audio\",false,false,false],[\"muted-track\",true,false,false],[\"solo\",false,true,false]],[[\"screen\",false,false],[\"narration\",false,false],[\"muted\",true,false],[\"ignored\",false,false],[\"solo-clip\",false,false]]]",
+      "gain": "[[[\"video\",1],[\"audio\",0.5],[\"muted-track\",1],[\"solo\",1]],[[\"screen\",1,0,0,0],[\"narration\",1,0.5,0.5,0],[\"muted\",1,0,0,0],[\"ignored\",1,0,0,0],[\"solo-clip\",1,0,0,0]]]",
+      "trackVolume": [
+        0.5,
+        1,
+        2
+      ],
+      "soloed": [
+        false,
+        false,
+        false,
+        true
+      ]
+    }
+  },
+  {
+    "name": "envelope",
+    "input": {
+      "times": [
+        0,
+        0.25,
+        0.5,
+        1,
+        1.5,
+        2
+      ]
+    },
+    "output": {
+      "envelope": [],
+      "sampled": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  }
+]

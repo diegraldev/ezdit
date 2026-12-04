@@ -1,0 +1,66 @@
+[
+  {
+    "name": "detectSpeech",
+    "input": {
+      "sampleRate": 16000,
+      "cases": [
+        "silence",
+        "noise",
+        "phrases",
+        "blip",
+        "merged",
+        "otherRate"
+      ]
+    },
+    "output": {
+      "silence": [],
+      "noise": [],
+      "phrases": [
+        [
+          0.21,
+          0.88
+        ],
+        [
+          1.31,
+          1.88
+        ]
+      ],
+      "blip": [],
+      "merged": [
+        [
+          0.11,
+          1.45
+        ]
+      ],
+      "otherRate": [
+        [
+          0.11,
+          0.9
+        ]
+      ],
+      "empty": []
+    }
+  },
+  {
+    "name": "detectIdle",
+    "input": {
+      "sampleRate": 16000
+    },
+    "output": {
+      "idle": [
+        [
+          0,
+          0.31
+        ],
+        [
+          0.88,
+          1.51
+        ],
+        [
+          2.08,
+          2.4
+        ]
+      ]
+    }
+  }
+]

@@ -1,0 +1,89 @@
+[
+  {
+    "name": "zoomSegmentsForClip",
+    "input": {
+      "clip": {
+        "start": 10,
+        "sourceIn": 4
+      },
+      "clicks": [
+        2
+      ]
+    },
+    "output": []
+  },
+  {
+    "name": "applyAutoZoomToProject",
+    "input": {
+      "clipId": "clip-screen",
+      "options": {
+        "replaceExisting": true,
+        "spotlight": true
+      }
+    },
+    "output": {
+      "project": {
+        "version": 1,
+        "id": "project",
+        "name": "Project",
+        "createdAt": "<timestamp>",
+        "updatedAt": "<timestamp>",
+        "canvas": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 60
+        },
+        "background": {
+          "type": "gradient",
+          "from": "#000000",
+          "to": "#111111",
+          "angle": 0,
+          "blur": 0
+        },
+        "tracks": [
+          {
+            "id": "track-screen",
+            "kind": "video",
+            "name": "track-screen",
+            "muted": false,
+            "locked": false,
+            "clips": [
+              {
+                "id": "clip-screen",
+                "name": "clip-screen",
+                "kind": "screen",
+                "start": 10,
+                "duration": 20,
+                "sourceIn": 4,
+                "mediaId": "asset-clip-screen",
+                "transform": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1920,
+                  "height": 1080,
+                  "scale": 1,
+                  "rotation": 0,
+                  "opacity": 1,
+                  "radius": 0
+                },
+                "keyframes": {},
+                "volume": 1,
+                "fadeIn": 0,
+                "fadeOut": 0,
+                "videoFadeIn": 0,
+                "videoFadeOut": 0,
+                "muted": false,
+                "effects": {
+                  "cursor": false,
+                  "motionBlur": 0
+                }
+              }
+            ]
+          }
+        ],
+        "captions": []
+      },
+      "added": 0
+    }
+  }
+]

@@ -1,0 +1,421 @@
+[
+  {
+    "name": "planKeystrokeBlocks",
+    "input": {
+      "clip": {
+        "start": 5,
+        "sourceIn": 2,
+        "duration": 10
+      },
+      "keys": "typed+shortcut"
+    },
+    "output": [
+      {
+        "id": "key-clip-screen-0",
+        "start": 5.5,
+        "end": 6,
+        "text": "abc",
+        "kind": "typing",
+        "keys": [
+          "a",
+          "b",
+          "c"
+        ],
+        "modifiers": {
+          "ctrl": false,
+          "shift": false,
+          "alt": false,
+          "meta": false
+        },
+        "keyCount": 3
+      },
+      {
+        "id": "key-clip-screen-1",
+        "start": 7,
+        "end": 8.4,
+        "text": "⌃⇧P",
+        "kind": "shortcut",
+        "keys": [
+          "P"
+        ],
+        "modifiers": {
+          "ctrl": true,
+          "shift": true,
+          "alt": false,
+          "meta": false
+        },
+        "keyCount": 1
+      },
+      {
+        "id": "key-clip-screen-2",
+        "start": 9,
+        "end": 9.9,
+        "text": "Enter",
+        "kind": "key",
+        "keys": [
+          "Enter"
+        ],
+        "modifiers": {
+          "ctrl": false,
+          "shift": false,
+          "alt": false,
+          "meta": false
+        },
+        "keyCount": 1
+      },
+      {
+        "id": "key-clip-screen-3",
+        "start": 10,
+        "end": 10.4,
+        "text": "xy",
+        "kind": "typing",
+        "keys": [
+          "x",
+          "y"
+        ],
+        "modifiers": {
+          "ctrl": false,
+          "shift": false,
+          "alt": false,
+          "meta": false
+        },
+        "keyCount": 2
+      }
+    ]
+  },
+  {
+    "name": "applyKeystrokesFromTelemetry",
+    "input": {
+      "clipId": "clip-screen",
+      "glyphs": true
+    },
+    "output": {
+      "added": 4,
+      "removed": 0,
+      "keystrokes": [
+        {
+          "id": "key-clip-screen-0",
+          "start": 5.5,
+          "end": 6,
+          "text": "abc",
+          "kind": "typing",
+          "keys": [
+            "a",
+            "b",
+            "c"
+          ],
+          "modifiers": {
+            "ctrl": false,
+            "shift": false,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 3
+        },
+        {
+          "id": "key-clip-screen-1",
+          "start": 7,
+          "end": 8.4,
+          "text": "⌃⇧P",
+          "kind": "shortcut",
+          "keys": [
+            "P"
+          ],
+          "modifiers": {
+            "ctrl": true,
+            "shift": true,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 1
+        },
+        {
+          "id": "key-clip-screen-2",
+          "start": 9,
+          "end": 9.9,
+          "text": "Enter",
+          "kind": "key",
+          "keys": [
+            "Enter"
+          ],
+          "modifiers": {
+            "ctrl": false,
+            "shift": false,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 1
+        },
+        {
+          "id": "key-clip-screen-3",
+          "start": 10,
+          "end": 10.4,
+          "text": "xy",
+          "kind": "typing",
+          "keys": [
+            "x",
+            "y"
+          ],
+          "modifiers": {
+            "ctrl": false,
+            "shift": false,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 2
+        }
+      ],
+      "style": {
+        "enabled": true,
+        "position": "bottom-left",
+        "size": 30,
+        "opacity": 0.92
+      },
+      "cleared": {
+        "project": {
+          "version": 1,
+          "id": "project",
+          "name": "Project",
+          "createdAt": "<timestamp>",
+          "updatedAt": "<timestamp>",
+          "canvas": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 60
+          },
+          "background": {
+            "type": "gradient",
+            "from": "#000000",
+            "to": "#111111",
+            "angle": 0,
+            "blur": 0
+          },
+          "tracks": [
+            {
+              "id": "track-video",
+              "kind": "video",
+              "name": "track-video",
+              "muted": false,
+              "locked": false,
+              "clips": [
+                {
+                  "id": "clip-screen",
+                  "name": "clip-screen",
+                  "kind": "screen",
+                  "start": 5,
+                  "duration": 10,
+                  "sourceIn": 2,
+                  "mediaId": "asset-1",
+                  "transform": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1920,
+                    "height": 1080,
+                    "scale": 1,
+                    "rotation": 0,
+                    "opacity": 1,
+                    "radius": 0
+                  },
+                  "keyframes": {},
+                  "volume": 1,
+                  "fadeIn": 0,
+                  "fadeOut": 0,
+                  "videoFadeIn": 0,
+                  "videoFadeOut": 0,
+                  "muted": false,
+                  "effects": {
+                    "cursor": true,
+                    "motionBlur": 0
+                  }
+                }
+              ]
+            },
+            {
+              "id": "track-mic",
+              "kind": "audio",
+              "name": "track-mic",
+              "muted": false,
+              "locked": false,
+              "clips": []
+            }
+          ],
+          "captions": [],
+          "keystrokes": []
+        },
+        "added": 0,
+        "removed": 4
+      }
+    }
+  },
+  {
+    "name": "applySfxFromTelemetry",
+    "input": {
+      "clipId": "clip-screen",
+      "clicks": 2,
+      "typing": 1
+    },
+    "output": {
+      "clicks": 2,
+      "bursts": 0,
+      "removed": 0,
+      "ok": true,
+      "trackIds": [
+        "track-video",
+        "track-mic",
+        "track-sfx"
+      ],
+      "sfxTrack": {
+        "id": "track-sfx",
+        "kind": "audio",
+        "name": "SFX",
+        "muted": false,
+        "locked": false,
+        "clips": [
+          {
+            "id": "sfx-click-clip-screen-0",
+            "name": "Click",
+            "kind": "audio",
+            "start": 6,
+            "duration": 0.07,
+            "sourceIn": 0,
+            "mediaId": "sfx-click",
+            "transform": {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "scale": 1,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 0
+            },
+            "keyframes": {},
+            "volume": 1,
+            "fadeIn": 0.005,
+            "fadeOut": 0.005,
+            "videoFadeIn": 0,
+            "videoFadeOut": 0,
+            "muted": false,
+            "effects": {
+              "cursor": false,
+              "motionBlur": 0
+            }
+          },
+          {
+            "id": "sfx-click-clip-screen-1",
+            "name": "Click",
+            "kind": "audio",
+            "start": 11,
+            "duration": 0.07,
+            "sourceIn": 0,
+            "mediaId": "sfx-click",
+            "transform": {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0,
+              "scale": 1,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 0
+            },
+            "keyframes": {},
+            "volume": 0.8,
+            "fadeIn": 0.005,
+            "fadeOut": 0.005,
+            "videoFadeIn": 0,
+            "videoFadeOut": 0,
+            "muted": false,
+            "effects": {
+              "cursor": false,
+              "motionBlur": 0
+            }
+          }
+        ]
+      },
+      "cleared": {
+        "project": {
+          "version": 1,
+          "id": "project",
+          "name": "Project",
+          "createdAt": "<timestamp>",
+          "updatedAt": "<timestamp>",
+          "canvas": {
+            "width": 1920,
+            "height": 1080,
+            "fps": 60
+          },
+          "background": {
+            "type": "gradient",
+            "from": "#000000",
+            "to": "#111111",
+            "angle": 0,
+            "blur": 0
+          },
+          "tracks": [
+            {
+              "id": "track-video",
+              "kind": "video",
+              "name": "track-video",
+              "muted": false,
+              "locked": false,
+              "clips": [
+                {
+                  "id": "clip-screen",
+                  "name": "clip-screen",
+                  "kind": "screen",
+                  "start": 5,
+                  "duration": 10,
+                  "sourceIn": 2,
+                  "mediaId": "asset-1",
+                  "transform": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1920,
+                    "height": 1080,
+                    "scale": 1,
+                    "rotation": 0,
+                    "opacity": 1,
+                    "radius": 0
+                  },
+                  "keyframes": {},
+                  "volume": 1,
+                  "fadeIn": 0,
+                  "fadeOut": 0,
+                  "videoFadeIn": 0,
+                  "videoFadeOut": 0,
+                  "muted": false,
+                  "effects": {
+                    "cursor": true,
+                    "motionBlur": 0
+                  }
+                }
+              ]
+            },
+            {
+              "id": "track-mic",
+              "kind": "audio",
+              "name": "track-mic",
+              "muted": false,
+              "locked": false,
+              "clips": []
+            },
+            {
+              "id": "track-sfx",
+              "kind": "audio",
+              "name": "SFX",
+              "muted": false,
+              "locked": false,
+              "clips": []
+            }
+          ],
+          "captions": []
+        },
+        "clicks": 0,
+        "bursts": 0,
+        "removed": 2,
+        "ok": true
+      }
+    }
+  }
+]

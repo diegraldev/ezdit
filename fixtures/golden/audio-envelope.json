@@ -1,0 +1,114 @@
+[
+  {
+    "name": "placements",
+    "input": {
+      "project": "audio"
+    },
+    "output": {
+      "placements": [
+        {
+          "clipId": "screen",
+          "clipName": "screen",
+          "trackId": "video",
+          "assetId": "asset-screen",
+          "kind": "video",
+          "start": 0,
+          "end": 4,
+          "sourceIn": 0,
+          "volume": 1,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "crossfadeIn": 0,
+          "crossfadeOut": 0,
+          "muted": false
+        },
+        {
+          "clipId": "solo-clip",
+          "clipName": "solo-clip",
+          "trackId": "solo",
+          "assetId": "asset-solo-clip",
+          "kind": "audio",
+          "start": 0,
+          "end": 2,
+          "sourceIn": 0,
+          "volume": 1,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "crossfadeIn": 0,
+          "crossfadeOut": 0,
+          "muted": false
+        },
+        {
+          "clipId": "narration",
+          "clipName": "narration",
+          "trackId": "audio",
+          "assetId": "asset-narration",
+          "kind": "audio",
+          "start": 2,
+          "end": 10,
+          "sourceIn": 1,
+          "volume": 1,
+          "fadeIn": 0.5,
+          "fadeOut": 0.5,
+          "crossfadeIn": 0,
+          "crossfadeOut": 0,
+          "muted": false
+        }
+      ],
+      "ids": [
+        "screen",
+        "solo-clip",
+        "narration"
+      ],
+      "range": {
+        "start": 0,
+        "end": 11
+      },
+      "rangeExplicit": {
+        "start": 3,
+        "end": 4
+      }
+    }
+  },
+  {
+    "name": "crossfade",
+    "input": {
+      "previous": [
+        0,
+        2
+      ],
+      "next": [
+        1.5,
+        2
+      ]
+    },
+    "output": {
+      "explicit": 0.5,
+      "touching": 0
+    }
+  },
+  {
+    "name": "gain",
+    "input": {
+      "times": [
+        0,
+        0.25,
+        0.5,
+        1
+      ]
+    },
+    "output": {
+      "gains": [
+        0,
+        0.5,
+        1,
+        0
+      ],
+      "sourceRange": {
+        "start": 1.5,
+        "end": 2.5
+      },
+      "outside": null
+    }
+  }
+]

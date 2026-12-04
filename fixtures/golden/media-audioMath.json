@@ -1,0 +1,132 @@
+[
+  {
+    "name": "planAudioRange",
+    "input": [
+      [
+        10,
+        48000,
+        1,
+        2
+      ],
+      [
+        10,
+        48000,
+        -1,
+        20
+      ],
+      [
+        0,
+        48000
+      ]
+    ],
+    "output": [
+      {
+        "start": 1,
+        "end": 2,
+        "frameStart": 48000,
+        "frameEnd": 96000,
+        "length": 48000
+      },
+      {
+        "start": 0,
+        "end": 10,
+        "frameStart": 0,
+        "frameEnd": 480000,
+        "length": 480000
+      },
+      {
+        "start": 0,
+        "end": 0,
+        "frameStart": 0,
+        "frameEnd": 0,
+        "length": 0
+      }
+    ]
+  },
+  {
+    "name": "placeAudioChunk",
+    "input": [
+      [
+        1,
+        100,
+        1000,
+        1000,
+        3000
+      ],
+      [
+        0.9,
+        300,
+        1000,
+        1000,
+        3000
+      ],
+      [
+        1.5,
+        1000,
+        1000,
+        0,
+        2000
+      ],
+      [
+        5,
+        100,
+        1000,
+        0,
+        1000
+      ],
+      [
+        -5,
+        100,
+        1000,
+        1000,
+        2000
+      ],
+      [
+        0,
+        0,
+        1000,
+        0,
+        1000
+      ]
+    ],
+    "output": [
+      {
+        "sourceStart": 0,
+        "sourceEnd": 100,
+        "destinationStart": 0
+      },
+      {
+        "sourceStart": 100,
+        "sourceEnd": 300,
+        "destinationStart": 0
+      },
+      {
+        "sourceStart": 0,
+        "sourceEnd": 500,
+        "destinationStart": 1500
+      },
+      null,
+      null,
+      null
+    ]
+  },
+  {
+    "name": "estimateAudioBytes",
+    "input": [
+      [
+        1,
+        2,
+        48000
+      ],
+      [
+        0,
+        2,
+        48000
+      ]
+    ],
+    "output": [
+      384000,
+      0
+    ]
+  }
+]

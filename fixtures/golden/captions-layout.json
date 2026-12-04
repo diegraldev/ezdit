@@ -1,0 +1,424 @@
+[
+  {
+    "name": "activity",
+    "input": {
+      "times": [
+        0.99,
+        1,
+        2,
+        2.5,
+        3,
+        4
+      ]
+    },
+    "output": {
+      "at": [
+        [],
+        [
+          "a"
+        ],
+        [
+          "b"
+        ],
+        [
+          "b",
+          "c"
+        ],
+        [
+          "c"
+        ],
+        []
+      ],
+      "one": [
+        "b",
+        null
+      ],
+      "words": [
+        0,
+        1,
+        2,
+        2
+      ],
+      "fade": [
+        0,
+        0,
+        0.5,
+        1,
+        0.5,
+        0
+      ],
+      "opacity": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  {
+    "name": "style",
+    "input": {
+      "width": [
+        1920,
+        960,
+        1280
+      ],
+      "scale": 1.5
+    },
+    "output": {
+      "scaled": [
+        {
+          "font": "sans",
+          "size": 42,
+          "position": "bottom",
+          "highlightWord": false,
+          "fontFamily": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+          "fontWeight": 600
+        },
+        {
+          "font": "sans",
+          "size": 21,
+          "position": "bottom",
+          "highlightWord": false,
+          "fontFamily": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+          "fontWeight": 600
+        },
+        {
+          "font": "sans",
+          "size": 28,
+          "position": "bottom",
+          "highlightWord": false,
+          "fontFamily": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+          "fontWeight": 600
+        }
+      ],
+      "defaults": {
+        "font": "sans",
+        "size": 63,
+        "position": "bottom",
+        "highlightWord": false,
+        "fontFamily": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "fontWeight": 600
+      }
+    }
+  },
+  {
+    "name": "lines",
+    "input": {
+      "maxWidth": 260,
+      "maxLines": 3,
+      "measure": "half-em"
+    },
+    "output": {
+      "lines": [
+        {
+          "tokens": [
+            {
+              "text": "Hello",
+              "start": 1,
+              "end": 1.4,
+              "wordIndex": 0,
+              "x": 0,
+              "width": 105
+            },
+            {
+              "text": "world",
+              "start": 1.4,
+              "end": 1.8,
+              "wordIndex": 1,
+              "x": 126,
+              "width": 105
+            }
+          ],
+          "width": 231
+        },
+        {
+          "tokens": [
+            {
+              "text": "again",
+              "start": 1.8,
+              "end": 2.2,
+              "wordIndex": 2,
+              "x": 0,
+              "width": 105
+            }
+          ],
+          "width": 105
+        }
+      ],
+      "hardBreak": [
+        {
+          "tokens": [
+            {
+              "text": "one",
+              "start": 1,
+              "end": 1.4,
+              "wordIndex": 0,
+              "x": 0,
+              "width": 63
+            }
+          ],
+          "width": 63
+        },
+        {
+          "tokens": [
+            {
+              "text": "two",
+              "start": 1.4,
+              "end": 1.8,
+              "wordIndex": 1,
+              "x": 0,
+              "width": 63
+            },
+            {
+              "text": "three",
+              "start": 1.8,
+              "end": 2.2,
+              "wordIndex": 2,
+              "x": 84,
+              "width": 105
+            },
+            {
+              "text": "…",
+              "start": 2.2,
+              "end": 2.2,
+              "wordIndex": -1,
+              "x": 210,
+              "width": 21
+            }
+          ],
+          "width": 231
+        }
+      ]
+    }
+  },
+  {
+    "name": "blocks",
+    "input": {
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    "output": {
+      "blocks": [
+        {
+          "caption": {
+            "id": "a",
+            "start": 1,
+            "end": 2,
+            "text": "Hello world again",
+            "words": [
+              {
+                "text": "Hello",
+                "start": 1,
+                "end": 1.4
+              },
+              {
+                "text": "world",
+                "start": 1.4,
+                "end": 1.8
+              },
+              {
+                "text": "again",
+                "start": 1.8,
+                "end": 2.2
+              }
+            ]
+          },
+          "style": {
+            "font": "sans",
+            "size": 42,
+            "position": "bottom",
+            "highlightWord": false,
+            "fontFamily": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+            "fontWeight": 600
+          },
+          "lines": [
+            {
+              "tokens": [
+                {
+                  "text": "Hello",
+                  "start": 1,
+                  "end": 1.4,
+                  "wordIndex": 0,
+                  "x": 0,
+                  "width": 105
+                },
+                {
+                  "text": "world",
+                  "start": 1.4,
+                  "end": 1.8,
+                  "wordIndex": 1,
+                  "x": 126,
+                  "width": 105
+                },
+                {
+                  "text": "again",
+                  "start": 1.8,
+                  "end": 2.2,
+                  "wordIndex": 2,
+                  "x": 252,
+                  "width": 105
+                }
+              ],
+              "width": 357
+            }
+          ],
+          "x": 758.4,
+          "y": 730.8,
+          "width": 403.2,
+          "height": 78.96000000000001,
+          "paddingX": 23.1,
+          "paddingY": 11.760000000000002,
+          "lineHeight": 55.440000000000005,
+          "radius": 23.1
+        },
+        {
+          "caption": {
+            "id": "b",
+            "start": 2,
+            "end": 3,
+            "text": "Hello world again",
+            "words": [
+              {
+                "text": "Hello",
+                "start": 1,
+                "end": 1.4
+              },
+              {
+                "text": "world",
+                "start": 1.4,
+                "end": 1.8
+              },
+              {
+                "text": "again",
+                "start": 1.8,
+                "end": 2.2
+              }
+            ]
+          },
+          "style": {
+            "font": "sans",
+            "size": 42,
+            "position": "bottom",
+            "highlightWord": false,
+            "fontFamily": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+            "fontWeight": 600
+          },
+          "lines": [
+            {
+              "tokens": [
+                {
+                  "text": "Hello",
+                  "start": 1,
+                  "end": 1.4,
+                  "wordIndex": 0,
+                  "x": 0,
+                  "width": 105
+                },
+                {
+                  "text": "world",
+                  "start": 1.4,
+                  "end": 1.8,
+                  "wordIndex": 1,
+                  "x": 126,
+                  "width": 105
+                },
+                {
+                  "text": "again",
+                  "start": 1.8,
+                  "end": 2.2,
+                  "wordIndex": 2,
+                  "x": 252,
+                  "width": 105
+                }
+              ],
+              "width": 357
+            }
+          ],
+          "x": 758.4,
+          "y": 822.72,
+          "width": 403.2,
+          "height": 78.96000000000001,
+          "paddingX": 23.1,
+          "paddingY": 11.760000000000002,
+          "lineHeight": 55.440000000000005,
+          "radius": 23.1
+        },
+        {
+          "caption": {
+            "id": "c",
+            "start": 2.5,
+            "end": 4,
+            "text": "Hello world again",
+            "words": [
+              {
+                "text": "Hello",
+                "start": 1,
+                "end": 1.4
+              },
+              {
+                "text": "world",
+                "start": 1.4,
+                "end": 1.8
+              },
+              {
+                "text": "again",
+                "start": 1.8,
+                "end": 2.2
+              }
+            ]
+          },
+          "style": {
+            "font": "sans",
+            "size": 42,
+            "position": "bottom",
+            "highlightWord": false,
+            "fontFamily": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+            "fontWeight": 600
+          },
+          "lines": [
+            {
+              "tokens": [
+                {
+                  "text": "Hello",
+                  "start": 1,
+                  "end": 1.4,
+                  "wordIndex": 0,
+                  "x": 0,
+                  "width": 105
+                },
+                {
+                  "text": "world",
+                  "start": 1.4,
+                  "end": 1.8,
+                  "wordIndex": 1,
+                  "x": 126,
+                  "width": 105
+                },
+                {
+                  "text": "again",
+                  "start": 1.8,
+                  "end": 2.2,
+                  "wordIndex": 2,
+                  "x": 252,
+                  "width": 105
+                }
+              ],
+              "width": 357
+            }
+          ],
+          "x": 758.4,
+          "y": 914.6400000000001,
+          "width": 403.2,
+          "height": 78.96000000000001,
+          "paddingX": 23.1,
+          "paddingY": 11.760000000000002,
+          "lineHeight": 55.440000000000005,
+          "radius": 23.1
+        }
+      ],
+      "font": "600 42px \"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
+    }
+  }
+]

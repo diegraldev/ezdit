@@ -1,0 +1,555 @@
+[
+  {
+    "name": "geometry",
+    "input": {
+      "transform": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "second": {
+        "x": 700,
+        "y": 400,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 30,
+        "opacity": 1,
+        "radius": 0
+      }
+    },
+    "output": {
+      "clipCenter": {
+        "x": 300,
+        "y": 200
+      },
+      "effectiveRect": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300
+      },
+      "boundsOf": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300
+      },
+      "union": {
+        "x": 100,
+        "y": 50,
+        "width": 1048.2050807568878,
+        "height": 729.9038105676658
+      },
+      "corners": [
+        {
+          "x": 100,
+          "y": 50
+        },
+        {
+          "x": 500,
+          "y": 50
+        },
+        {
+          "x": 500,
+          "y": 350
+        },
+        {
+          "x": 100,
+          "y": 350
+        }
+      ],
+      "rectCorners": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 10,
+          "y": 0
+        },
+        {
+          "x": 10,
+          "y": 20
+        },
+        {
+          "x": 0,
+          "y": 20
+        }
+      ],
+      "rectFromPoints": {
+        "x": 1,
+        "y": 2,
+        "width": 3,
+        "height": 6
+      },
+      "pointInClip": [
+        true,
+        false
+      ]
+    }
+  },
+  {
+    "name": "hitTest",
+    "input": {
+      "time": 1,
+      "point": {
+        "x": 120,
+        "y": 70
+      }
+    },
+    "output": {
+      "hit": {
+        "id": "a",
+        "transform": {
+          "x": 100,
+          "y": 50,
+          "width": 400,
+          "height": 300,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 0
+        }
+      },
+      "visible": [
+        "clip-webcam",
+        "clip-screen"
+      ]
+    }
+  },
+  {
+    "name": "sanitize",
+    "input": {
+      "transform": {
+        "x": null,
+        "y": null,
+        "width": -4,
+        "height": 0,
+        "scale": -1,
+        "rotation": 730,
+        "opacity": 4,
+        "radius": -2
+      }
+    },
+    "output": {
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "scale": 0.01,
+      "rotation": 10,
+      "opacity": 1,
+      "radius": 0
+    }
+  },
+  {
+    "name": "translateClamp",
+    "input": {
+      "transform": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "dx": 200,
+      "dy": -40,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    "output": {
+      "translated": {
+        "x": 300,
+        "y": 10,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "nonFinite": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "clamped": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "clampedFar": {
+        "x": 1800,
+        "y": 990,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "clampBounds": {
+        "x": 430,
+        "y": 430
+      }
+    }
+  },
+  {
+    "name": "resize",
+    "input": {
+      "transform": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "handle": "se",
+      "delta": {
+        "x": 80,
+        "y": 60
+      }
+    },
+    "output": {
+      "se": {
+        "x": 100,
+        "y": 50,
+        "width": 480,
+        "height": 360,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "nw": {
+        "x": 120,
+        "y": 60,
+        "width": 380,
+        "height": 290,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "eAspect": {
+        "x": 100,
+        "y": 20,
+        "width": 480,
+        "height": 360,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "seCentre": {
+        "x": 20,
+        "y": -10,
+        "width": 560,
+        "height": 420,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "snapped": {
+        "transform": {
+          "x": 100,
+          "y": 50,
+          "width": 478,
+          "height": 360,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 0
+        },
+        "guides": []
+      }
+    }
+  },
+  {
+    "name": "rotate",
+    "input": {
+      "transform": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "start": {
+        "x": 500,
+        "y": 200
+      },
+      "current": {
+        "x": 300,
+        "y": -100
+      }
+    },
+    "output": {
+      "pointerAngle": 90,
+      "rotate": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": -90,
+        "opacity": 1,
+        "radius": 0
+      },
+      "snap": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": -90,
+        "opacity": 1,
+        "radius": 0
+      }
+    }
+  },
+  {
+    "name": "snap",
+    "input": {
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "threshold": 8
+    },
+    "output": {
+      "contentRect": {
+        "x": 192,
+        "y": 108,
+        "width": 1536,
+        "height": 864
+      },
+      "snapBounds": {
+        "dx": -4,
+        "dy": 2,
+        "guides": [
+          {
+            "axis": "x",
+            "position": 0
+          },
+          {
+            "axis": "y",
+            "position": 108
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "marquee",
+    "input": {
+      "transform": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "second": {
+        "x": 700,
+        "y": 400,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 30,
+        "opacity": 1,
+        "radius": 0
+      },
+      "marquee": {
+        "x": 50,
+        "y": 0,
+        "width": 500,
+        "height": 200
+      }
+    },
+    "output": {
+      "intersects": true,
+      "selection": [
+        "a"
+      ],
+      "empty": []
+    }
+  },
+  {
+    "name": "camera",
+    "input": {
+      "time": 3,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    "output": {
+      "previewCamera": {
+        "scale": 1,
+        "centerX": 960,
+        "centerY": 540,
+        "velocityX": 0,
+        "velocityY": 0,
+        "velocityScale": 0
+      },
+      "projectPoint": {
+        "x": -760,
+        "y": -440
+      },
+      "cameraPoint": {
+        "x": 530,
+        "y": 295
+      },
+      "cameraRect": {
+        "x": -760,
+        "y": -440,
+        "width": 400,
+        "height": 200
+      }
+    }
+  },
+  {
+    "name": "zooms",
+    "input": {
+      "zoom": {
+        "id": "zoom-1",
+        "start": 2,
+        "end": 4,
+        "scale": 2,
+        "focus": {
+          "mode": "fixed",
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "time": 3
+    },
+    "output": {
+      "active": {
+        "id": "zoom-1",
+        "start": 2,
+        "end": 4,
+        "scale": 2,
+        "focus": {
+          "mode": "fixed",
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "inactive": null,
+      "area": {
+        "x": 480,
+        "y": 270,
+        "width": 960,
+        "height": 540
+      },
+      "focus": {
+        "x": 0.25,
+        "y": 0.75
+      },
+      "setFocus": {
+        "id": "zoom-1",
+        "start": 2,
+        "end": 4,
+        "scale": 2,
+        "focus": {
+          "mode": "fixed",
+          "x": 0.25,
+          "y": 0.75
+        }
+      },
+      "setScale": {
+        "id": "zoom-1",
+        "start": 2,
+        "end": 4,
+        "scale": 4,
+        "focus": {
+          "mode": "fixed",
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "wheel": [
+        2.32,
+        1.72,
+        4
+      ]
+    }
+  },
+  {
+    "name": "bubble",
+    "input": {
+      "transform": {
+        "x": 100,
+        "y": 50,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "factor": 0.8
+    },
+    "output": {
+      "preset": {
+        "x": 1512,
+        "y": 48,
+        "width": 360,
+        "height": 360
+      },
+      "place": {
+        "x": 48,
+        "y": 732,
+        "width": 400,
+        "height": 300,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      },
+      "resize": {
+        "x": 140,
+        "y": 80,
+        "width": 320,
+        "height": 240,
+        "scale": 1,
+        "rotation": 0,
+        "opacity": 1,
+        "radius": 0
+      }
+    }
+  }
+]
