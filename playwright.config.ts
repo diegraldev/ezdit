@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const previewCommand = 'pnpm preview --port 4173 --strictPort';
+const previewCommand = 'pnpm preview --port 4173';
 
 export default defineConfig({
   testDir: './e2e',

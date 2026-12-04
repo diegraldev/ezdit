@@ -6,6 +6,8 @@
  * Nothing here imports the ML runtimes; safe to use from the settings UI.
  */
 
+import { publicAsset } from '@/app/assetUrl';
+
 export type ModelId = 'matte-selfie-multiclass' | 'whisper-base-timestamped';
 export type ModelKind = 'matte' | 'asr';
 
@@ -34,7 +36,7 @@ export interface ModelInfo {
 export const MODEL_CACHE = 'ezdit-models-v1';
 export const TRANSFORMERS_CACHE = 'transformers-cache';
 
-const MATTE_BASE = '/models/mediapipe';
+const MATTE_BASE = publicAsset('models/mediapipe');
 
 export const MODELS: readonly ModelInfo[] = [
   {

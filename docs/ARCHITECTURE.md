@@ -493,12 +493,19 @@ service-worker route when WS-11 adds one). The service worker skips `public/mode
 
 ## Deployment and security
 
-- Static Vite build on Vercel; SPA rewrite; immutable hashed assets.
-- COOP `same-origin` + COEP `require-corp` on all routes enable cross-origin isolation
-  (SharedArrayBuffer, wasm threads) and are required by ffmpeg.wasm.
-- Consequence: self-host fonts, models and wasm; any cross-origin asset must send CORS/CORP.
+- Vercel builds two static outputs: the landing at `/` and the editor at `/editor/`
+  (`vite base: '/editor/'`, `outDir: 'dist/editor'`).
+- `/editor/(.*)` rewrites to the editor shell; `/editor` redirects to `/editor/`. Landing
+  routes are not rewritten, so missing assets stay 404s.
+- COOP `same-origin` + COEP `require-corp` are scoped to `/editor/(.*)` to enable cross-origin
+  isolation (SharedArrayBuffer, wasm threads) for ffmpeg.wasm and the ML workers. The landing is
+  not isolated.
+- Consequence: self-host fonts, models and wasm under the editor base; any cross-origin asset
+  must send CORS/CORP.
 - Permissions-Policy allows `display-capture`, `camera`, `microphone` for self only.
-- No backend, no telemetry, no media upload. The service worker caches only the app shell.
+- No backend, no telemetry, no media upload. The editor service worker is scoped to `/editor/`
+  and caches only the app shell. A root `/sw.js` migration worker clears the old root-scoped
+  cache and unregisters itself; see `docs/LANDING.md`.
 
 ## Performance checklist
 

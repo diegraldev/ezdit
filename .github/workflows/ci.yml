@@ -142,7 +142,7 @@ jobs:
           set -o pipefail
           {
             echo '```'
-            node .github/scripts/check-bundle-size.mjs dist
+            node .github/scripts/check-bundle-size.mjs dist/editor
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 

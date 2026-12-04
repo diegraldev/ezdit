@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#080807" />
+    <title>ezdit — The editor for software demos</title>
+    <meta
+      name="description"
+      content="Record your screen, auto-zoom the clicks, caption on-device and export a 60 fps MP4. A local-first browser editor for software demos."
+    />
+    <link rel="canonical" href="https://ezdit.gotors.dev/" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ezdit" />
+    <meta property="og:title" content="ezdit — The editor for software demos" />
+    <meta
+      property="og:description"
+      content="Record, auto-zoom, caption, matte and export a 60 fps demo. Local-first, in your browser."
+    />
+    <meta property="og:url" content="https://ezdit.gotors.dev/" />
+    <meta property="og:image" content="https://ezdit.gotors.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ezdit — The editor for software demos" />
+    <meta
+      name="twitter:description"
+      content="Record, auto-zoom, caption, matte and export a 60 fps demo. Local-first, in your browser."
+    />
+    <meta name="twitter:image" content="https://ezdit.gotors.dev/og.png" />
+    <link rel="preload" href="./fonts/geist-var-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./styles.css" />
+    <script>
+      document.documentElement.classList.remove('no-js');
+      document.documentElement.classList.add('js');
+    </script>
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-head">
+      <div class="shell site-head-inner">
+        <a class="brand" href="/" aria-label="ezdit home">
+          <img src="/icon.svg" alt="" width="28" height="28" />
+          <span>ezdit</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary">
+          <a href="#method">Method</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#companion">Companion</a>
+          <a href="https://github.com/diegraldev/ezdit" target="_blank" rel="noreferrer">
+            GitHub <span aria-hidden="true">↗</span>
+          </a>
+        </nav>
+        <a class="nav-cta" href="/editor/">Open editor <span aria-hidden="true">→</span></a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="shell">
+          <div class="hero-meta">
+            <p class="mono">Local-first / browser-native / v0.1</p>
+            <p class="mono hero-meta-right">No account. No upload. No watermark.</p>
+          </div>
+
+          <div class="hero-grid">
+            <div class="hero-copy">
+              <h1 id="hero-title">The editor for <br />software demos.</h1>
+              <p class="lede">
+                Record your screen, cut the dead air, and export a demo that looks deliberate.
+                Every frame stays on your machine.
+              </p>
+              <div class="actions">
+                <a class="button button-primary" href="/editor/">
+                  Open editor <span aria-hidden="true">→</span>
+                </a>
+                <a
+                  class="button button-ghost"
+                  href="https://github.com/diegraldev/ezdit/releases/latest"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Get the companion <span aria-hidden="true">↗</span>
+                </a>
+              </div>
+              <p class="hero-note mono">Chromium · screen + camera + system audio · MP4</p>
+            </div>
+
+            <aside class="spec" aria-label="Editor session summary">
+              <div class="spec-top mono">
+                <span>Session 001</span>
+                <span class="spec-state"><i aria-hidden="true"></i> Ready</span>
+              </div>
+              <dl class="spec-list">
+                <div><dt>Capture</dt><dd>Screen, camera, mic, system audio</dd></div>
+                <div><dt>Move</dt><dd>Click-driven auto-zoom</dd></div>
+                <div><dt>Type</dt><dd>On-device captions</dd></div>
+                <div><dt>Cut</dt><dd>Timeline, fades, redaction</dd></div>
+                <div><dt>Out</dt><dd>MP4 · 1080p60</dd></div>
+              </dl>
+              <div class="spec-bottom mono">
+                <span>27.0 s / 3 clips</span>
+                <span>60 fps</span>
+              </div>
+            </aside>
+          </div>
+
+          <figure class="stage">
+            <div class="browser">
+              <div class="browser-bar">
+                <span class="browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="browser-url mono">ezdit.gotors.dev/editor/</span>
+                <span class="browser-tag mono">Local</span>
+              </div>
+              <img
+                src="./assets/editor.webp"
+                srcset="./assets/editor-1100.webp 1100w, ./assets/editor.webp 2200w"
+                sizes="(max-width: 900px) 100vw, 1280px"
+                width="2200"
+                height="1375"
+                alt="The ezdit editor showing the sample demo: a code walkthrough on the preview canvas, timeline tracks for webcam, screen, microphone and system audio, and the clip inspector."
+                fetchpriority="high"
+              />
+            </div>
+            <figcaption class="stage-caption mono">
+              <span>Fig. 01 — The editor, with the sample project</span>
+              <span>WebGL2 / WebCodecs / OPFS</span>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="capabilities" aria-labelledby="capabilities-title">
+        <div class="shell">
+          <div class="section-head" data-reveal>
+            <h2 id="capabilities-title" class="mono">What it does</h2>
+            <span class="mono section-count">05 capabilities</span>
+          </div>
+          <div class="cap-grid">
+            <article class="cap" data-reveal style="--i: 0">
+              <span class="cap-index mono">01</span>
+              <h3>Record</h3>
+              <p>Screen, tab or window. Camera, mic and system audio. One take, written to disk in chunks.</p>
+            </article>
+            <article class="cap" data-reveal style="--i: 1">
+              <span class="cap-index mono">02</span>
+              <h3>Auto-zoom</h3>
+              <p>Click clusters become editable zoom blocks. The companion adds the whole desktop.</p>
+            </article>
+            <article class="cap" data-reveal style="--i: 2">
+              <span class="cap-index mono">03</span>
+              <h3>Captions</h3>
+              <p>Whisper runs on-device. Word-level timing lands on the timeline as editable text.</p>
+            </article>
+            <article class="cap" data-reveal style="--i: 3">
+              <span class="cap-index mono">04</span>
+              <h3>Webcam matte</h3>
+              <p>A virtual green screen without the fabric. MediaPipe cuts the background on-device.</p>
+            </article>
+            <article class="cap" data-reveal style="--i: 4">
+              <span class="cap-index mono">05</span>
+              <h3>Export</h3>
+              <p>WebCodecs writes H.264/AAC MP4. 16:9, 9:16 or 1:1, up to 60 fps.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="method" id="method" aria-labelledby="method-title">
+        <div class="shell">
+          <div class="section-head" data-reveal>
+            <h2 id="method-title" class="mono">Method</h2>
+            <span class="mono section-count">One take → one file</span>
+          </div>
+
+          <div class="ribbon" data-reveal>
+            <div class="ribbon-meta mono">
+              <span>Fig. 02 — Timeline</span>
+              <span>27.0 s / 60 fps</span>
+            </div>
+            <canvas
+              class="timeline-canvas"
+              data-timeline
+              aria-hidden="true"
+              height="88"
+            ></canvas>
+          </div>
+
+          <div class="steps">
+            <article class="step" data-reveal style="--i: 0">
+              <span class="step-index mono">01</span>
+              <h3>Record</h3>
+              <p>
+                Capture the screen and the camera together. Takes are written to OPFS in chunks,
+                not held in memory.
+              </p>
+              <span class="step-note mono">Screen + cam + system audio</span>
+            </article>
+            <article class="step" data-reveal style="--i: 1">
+              <span class="step-index mono">02</span>
+              <h3>Edit</h3>
+              <p>
+                Trim on the timeline. Auto-zoom the clicks. Captions and mattes are generated
+                locally, then edited like any other clip.
+              </p>
+              <span class="step-note mono">Auto-zoom · captions · matte</span>
+            </article>
+            <article class="step" data-reveal style="--i: 2">
+              <span class="step-index mono">03</span>
+              <h3>Export</h3>
+              <p>
+                Render an MP4 with WebCodecs at up to 60 fps. No upload, no render queue. The file
+                lands in your downloads.
+              </p>
+              <span class="step-note mono">H.264 · AAC · 16:9 / 9:16 / 1:1</span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="privacy" id="privacy" aria-labelledby="privacy-title">
+        <div class="shell privacy-grid">
+          <div class="privacy-copy" data-reveal>
+            <h2 id="privacy-title">The footage never leaves your machine.</h2>
+            <p>
+              ezdit is a local-first PWA. Recordings go to OPFS, projects to IndexedDB, and
+              captions, mattes and export run in the browser. There is no upload button because
+              there is no server.
+            </p>
+          </div>
+          <div class="ledger" data-reveal>
+            <div class="ledger-row"><span class="mono">Uploaded media</span><span>0 bytes</span></div>
+            <div class="ledger-row"><span class="mono">Account</span><span>Not required</span></div>
+            <div class="ledger-row"><span class="mono">Offline</span><span>After first load</span></div>
+            <div class="ledger-row"><span class="mono">Projects</span><span>OPFS + IndexedDB</span></div>
+            <div class="ledger-row"><span class="mono">Export</span><span>On-device</span></div>
+            <p class="ledger-note mono">
+              The service worker caches the editor shell. It never precaches your media.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="companion" id="companion" aria-labelledby="companion-title">
+        <div class="shell companion-grid">
+          <div class="companion-copy" data-reveal>
+            <p class="kicker mono">Companion / optional</p>
+            <h2 id="companion-title">Auto-zoom for the whole desktop.</h2>
+            <p>
+              Browsers only see the pointer inside the tab. The companion runs in the tray, streams
+              global clicks to ezdit, and lets the zoom follow the work.
+            </p>
+            <p>
+              It pairs automatically over loopback. No token to paste. macOS asks for
+              Accessibility once.
+            </p>
+            <a
+              class="button button-primary"
+              href="https://github.com/diegraldev/ezdit/releases/latest"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Download companion <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+
+          <div class="downloads" data-reveal>
+            <div class="downloads-head mono">
+              <span>Platform</span><span>Package</span><span>Get</span>
+            </div>
+            <a
+              class="download mono-row"
+              href="https://github.com/diegraldev/ezdit/releases/latest"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <span class="download-os">macOS</span>
+              <span class="download-pack mono">Universal · menu bar</span>
+              <span class="download-get mono" aria-hidden="true">↗</span>
+            </a>
+            <a
+              class="download mono-row"
+              href="https://github.com/diegraldev/ezdit/releases/latest"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <span class="download-os">Windows</span>
+              <span class="download-pack mono">x86_64 · tray</span>
+              <span class="download-get mono" aria-hidden="true">↗</span>
+            </a>
+            <a
+              class="download mono-row"
+              href="https://github.com/diegraldev/ezdit/releases/latest"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <span class="download-os">Linux</span>
+              <span class="download-pack mono">x86_64 · tray or panel</span>
+              <span class="download-get mono" aria-hidden="true">↗</span>
+            </a>
+            <p class="downloads-note mono">
+              Companion: MIT · under 2 MB · pairs on 127.0.0.1
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="outro" aria-labelledby="outro-title">
+        <div class="shell outro-grid">
+          <div data-reveal>
+            <p class="kicker mono">No sign-up / no upload / no watermark</p>
+            <h2 id="outro-title">Ship the demo. <br />Keep the footage.</h2>
+          </div>
+          <div class="outro-side" data-reveal>
+            <p>
+              A demo is part of the product. Make it look like it was made on purpose.
+            </p>
+            <a class="button button-primary button-wide" href="/editor/">
+              Open the editor <span aria-hidden="true">→</span>
+            </a>
+            <span class="mono outro-path">ezdit.gotors.dev/editor/</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-foot">
+      <div class="shell">
+        <div class="foot-grid">
+          <div class="foot-brand">
+            <a class="brand" href="/" aria-label="ezdit home">
+              <img src="/icon.svg" alt="" width="26" height="26" />
+              <span>ezdit</span>
+            </a>
+            <p>A local-first video editor for software demos.</p>
+          </div>
+          <nav class="foot-col foot-col-product" aria-label="Product">
+            <h2 class="mono">Product</h2>
+            <a href="/editor/">Open editor</a>
+            <a href="#companion">Companion</a>
+            <a href="https://github.com/diegraldev/ezdit/releases" target="_blank" rel="noreferrer">
+              Changelog
+            </a>
+          </nav>
+          <nav class="foot-col foot-col-project" aria-label="Project">
+            <h2 class="mono">Project</h2>
+            <a href="https://github.com/diegraldev/ezdit" target="_blank" rel="noreferrer">GitHub</a>
+            <a href="https://github.com/diegraldev/ezdit/tree/main/docs" target="_blank" rel="noreferrer">
+              Docs
+            </a>
+            <a href="https://github.com/diegraldev/ezdit/blob/main/LICENSE" target="_blank" rel="noreferrer">
+              License
+            </a>
+          </nav>
+          <div class="foot-note">
+            <p class="mono">Built in the browser, <br />not on a server.</p>
+            <p class="mono foot-version">v0.1 / 2026</p>
+          </div>
+        </div>
+        <div class="foot-bottom mono">
+          <span>© 2026 ezdit</span>
+          <span>Chromium-first · COOP/COEP · no tracking</span>
+        </div>
+        <p class="foot-mark" aria-hidden="true">ezdit</p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import { publicAsset } from '@/app/assetUrl';
 import { DEFAULT_MASK_SMOOTHING } from './maskMath';
 import type { MatteWorkerRequest, MatteWorkerResponse } from './messages';
 import type { Mask, MatteOptions, MatteProcessor, MatteSource } from './types';
@@ -84,8 +85,9 @@ export async function createMatteProcessor(options: MatteOptions = {}): Promise<
 
   const init: MatteWorkerRequest = {
     type: 'init',
-    wasmPath: options.wasmPath ?? '/models/mediapipe/wasm',
-    modelPath: options.modelPath ?? '/models/mediapipe/selfie_multiclass_256x256.tflite',
+    wasmPath: options.wasmPath ?? publicAsset('models/mediapipe/wasm'),
+    modelPath:
+      options.modelPath ?? publicAsset('models/mediapipe/selfie_multiclass_256x256.tflite'),
     delegate: options.delegate ?? 'GPU',
     maxInputWidth: options.maxInputWidth ?? DEFAULT_MAX_INPUT_WIDTH,
     smoothing,

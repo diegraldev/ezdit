@@ -11,7 +11,7 @@ const trackErrors = (page: Page): string[] => {
 };
 
 test('editor shell renders with preview and timeline', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect(page).toHaveTitle(/ezdit/);
   await expect(page.getByLabel('Video preview')).toBeVisible();
   await expect(page.getByTestId('timeline')).toBeVisible();
@@ -19,7 +19,7 @@ test('editor shell renders with preview and timeline', async ({ page }) => {
 });
 
 test('space toggles playback and the playhead moves', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
@@ -30,7 +30,7 @@ test('space toggles playback and the playhead moves', async ({ page }) => {
 
 test('app boots with no console errors and a framed preview', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect(page.getByLabel('Video preview')).toBeVisible();
   await expect(page.getByTestId('timeline')).toBeVisible();
   await expect(page.locator('canvas')).toBeVisible();
@@ -39,17 +39,17 @@ test('app boots with no console errors and a framed preview', async ({ page }) =
 });
 
 test('serves COOP/COEP headers and is cross-origin isolated', async ({ page }) => {
-  const response = await page.request.get('/');
+  const response = await page.request.get('/editor/');
   expect(response.status()).toBe(200);
   expect(response.headers()['cross-origin-opener-policy']).toBe('same-origin');
   expect(response.headers()['cross-origin-embedder-policy']).toBe('require-corp');
 
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect.poll(() => page.evaluate(() => crossOriginIsolated)).toBe(true);
 });
 
 test('ships an installable web manifest', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
   const href = await page.locator('link[rel="manifest"]').getAttribute('href');
   expect(href).toBeTruthy();
 
@@ -58,31 +58,45 @@ test('ships an installable web manifest', async ({ page }) => {
   const manifest = (await response.json()) as {
     name?: string;
     display?: string;
+    start_url?: string;
+    scope?: string;
     icons?: unknown[];
   };
   expect(manifest.name).toBe('ezdit');
   expect(manifest.display).toBe('standalone');
+  expect(manifest.start_url).toBe('/editor/');
+  expect(manifest.scope).toBe('/editor/');
   expect(manifest.icons?.length).toBeGreaterThanOrEqual(3);
 });
 
-test('registers the service worker', async ({ page }) => {
-  await page.goto('/');
+test('registers the service worker at the editor scope', async ({ page }) => {
+  await page.goto('/editor/');
   await expect
     .poll(
       () =>
         page.evaluate(async () => {
           if (!('serviceWorker' in navigator)) return 0;
           const registrations = await navigator.serviceWorker.getRegistrations();
-          return registrations.length;
+          return registrations.map((registration) => new URL(registration.scope).pathname);
         }),
       { timeout: 15_000 },
     )
-    .toBeGreaterThan(0);
+    .toContain('/editor/');
+});
+
+test('editor shell survives a deep reload without losing its base', async ({ page }) => {
+  await page.goto('/editor/');
+  await expect(page.getByLabel('Video preview')).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveTitle(/ezdit/);
+  await expect(page.getByLabel('Video preview')).toBeVisible();
+  await expect(page.getByTestId('timeline')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => crossOriginIsolated)).toBe(true);
 });
 
 test('declutters sections behind disclosures and collapses shell panels', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect(page.getByTestId('timeline')).toBeVisible();
 
   // The first paint selects nothing, so the stage has no handles.

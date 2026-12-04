@@ -6,7 +6,9 @@ ezdit is a local-first, in-browser video editor. Keep changes small, scoped and 
 
 ```bash
 pnpm install
-pnpm dev          # http://localhost:5173, COOP/COEP verified on the dev server
+pnpm dev          # editor at http://localhost:5173/editor/, COOP/COEP on the dev server
+pnpm dev:landing  # landing at http://localhost:5173/
+pnpm preview      # combined production build at http://localhost:4173/
 ```
 
 ## Branches
