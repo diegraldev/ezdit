@@ -40,7 +40,7 @@ ezdit-companion --install
 ezdit-companion --uninstall
 ```
 
-Uninstalling removes only those three files and keeps the pairing token. The
+Uninstalling removes only those three files and keeps the pairing token internally. The
 installer does **not** start the companion on login.
 
 From the repo, build and run the app directly:
@@ -57,7 +57,7 @@ Runtime packages for the tray on Linux are GTK3 and
 
 Download `ezdit-companion-macos-universal.zip`, unzip it and double-click
 **ezdit companion.app**. It is a menu-bar app: `LSUIElement`, no Dock icon and
-no window. Open the menu-bar icon to see the status, token and actions. The raw
+no window. Open the menu-bar icon to see the status and actions. The raw
 universal binary is published next to the zip for people who prefer a terminal.
 
 ### Windows
@@ -72,31 +72,30 @@ powershell -ExecutionPolicy Bypass -File .\ezdit-companion-windows-install.ps1 `
 ```
 
 `-Uninstall` removes the shortcut and the copied binary from
-`%LOCALAPPDATA%\ezdit companion`. The pairing token is kept.
+`%LOCALAPPDATA%\ezdit companion`. The pairing token is kept internally.
 
 ## What you see
 
 ### Linux panel
 
-The dark 320×260 panel shows the bone `ezdit` mark, a live status pill
+The dark 320×210 panel shows the bone `ezdit` mark, a live status pill
 (**Starting**, **Listening**, **Connected**, **Error**), **Waiting for ezdit** or
-**Connected to the editor**, the monospace pairing token with **Copy**, the local
-WebSocket URL, **Open ezdit**, **Install app** and **Quit**.
+**Connected to the editor**, **Open ezdit**, **Install app** and **Quit**. The
+pairing token and loopback URL never appear in the panel.
 
-The tray menu has **Show status**, **Copy pairing token**, **Open ezdit** and
-**Quit**. Closing the panel hides it; **Show status**—or opening ezdit companion
-from the app menu again—brings it back. On niri and other Wayland desktops the
-tray icon is only visible while a StatusNotifier host (for example a Waybar tray
-module) is running; without one, the panel itself is the interface, and a second
-launch reopens it. The tray icon never opens a popover by itself on Linux
-because AppIndicator exposes a menu, not a click event.
+The tray menu has **Show status**, **Open ezdit** and **Quit**. Closing the panel
+hides it; **Show status**—or opening ezdit companion from the app menu again—brings
+it back. On niri and other Wayland desktops the tray icon is only visible while a
+StatusNotifier host (for example a Waybar tray module) is running; without one,
+the panel itself is the interface, and a second launch reopens it. The tray icon
+never opens a popover by itself on Linux because AppIndicator exposes a menu, not
+a click event.
 
 ### Windows and macOS tray menu
 
 There is no window at all. Clicking the tray icon opens:
 
-- **Show status** → the live status, the pairing token and the local URL;
-- **Copy pairing token**;
+- **Show status** → the live status only;
 - **Open ezdit**;
 - **Quit**.
 
@@ -108,13 +107,13 @@ the menu leaves the companion running. Quit is the only way to stop it.
 Start the companion first, then open ezdit. The PWA probes the loopback range
 (47823–47832) and reads the token from the companion's `GET /pair` endpoint, so
 there is **nothing to copy or paste**. On the first detection it enables
-**Recorder → Desktop mouse** and the connection pill turns to **Connected** by
-itself; turning the toggle off is remembered. The token field stays editable
-for manual fallback.
+**Recorder → Desktop mouse** and the status turns to **Connected** by itself;
+turning the toggle off is remembered. The token is stored internally and never
+shown in the recorder.
 
-The token is still shown in the panel/tray (and printed in headless mode) for
-manual use and troubleshooting. The port falls back to 47824–47832 if 47823 is
-taken; the PWA probes the same range. The token is persisted in
+If the companion is not running, the recorder says **Companion not running —
+open ezdit companion from your app menu.** The port falls back to 47824–47832 if
+47823 is taken; the PWA probes the same range. The token is persisted in
 `~/.config/ezdit-companion/token` (mode 0600), or pass `--token`.
 
 If the browser asks for **local network access**, allow it: modern Chromium
@@ -122,9 +121,9 @@ blocks a public HTTPS page from reaching `127.0.0.1` until that permission is
 granted. That permission is also required by the companion's WebSocket, so
 granting it once is enough.
 
-If the companion is enabled but no token is set, recording shows an error
-instead of silently losing global clicks. With the toggle off, the recorder
-keeps using in-tab telemetry.
+If the companion is enabled but not running, recording shows the short hint
+instead of silently losing global clicks. With the toggle off, the recorder keeps
+using in-tab telemetry.
 
 ## Headless mode
 
@@ -174,10 +173,11 @@ screen media; clips without one show the action disabled with a hint.
 - Binds `127.0.0.1` only. There is no cloud component or account.
 - WebSocket `Origin` must be `https://ezdit.gotors.dev` or a `http://localhost`
   / `http://127.0.0.1` dev server. Other sites are rejected at the handshake.
-- Pairing requires the token shown in the tray/panel (or terminal in headless
-  mode). Wrong tokens are refused. The `GET /pair` endpoint that lets ezdit
-  auto-detect the token is only available to the same allowed Origins; a random
-  website cannot read it.
+- Pairing uses a token that ezdit reads from the companion's loopback `/pair`
+  endpoint and stores internally; the normal UI never displays it. Wrong tokens
+  are refused. The endpoint is only available to the same allowed Origins, so a
+  random website cannot read it. Headless mode still prints the token for
+  advanced use.
 - Events are streamed **only while a recording session is active**; key events
   are never sent outside one. Closing the PWA stops the stream.
 - The only files written are the pairing token, and—when you install the

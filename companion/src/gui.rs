@@ -1,10 +1,11 @@
 //! Compact status panel and system-tray integration.
 //!
-//! The panel is deliberately small: a logo, one live status line, the pairing
-//! token, and the actions people need. It is not an app shell. Closing the
-//! panel hides it (on Wayland, where a client cannot hide a mapped surface, the
-//! window is closed and recreated on demand) while the bridge keeps serving
-//! from the tray. Quit is the only path that stops the server.
+//! The panel is deliberately small: the logo, one live status line, and the
+//! actions people need. It never displays the pairing token or the loopback URL;
+//! those stay internal. Closing the panel hides it (on Wayland, where a client
+//! cannot hide a mapped surface, the window is closed and recreated on demand)
+//! while the bridge keeps serving from the tray. Quit is the only path that
+//! stops the server.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -38,7 +39,6 @@ const PILL_CONNECTED: egui::Color32 = egui::Color32::from_rgb(0x24, 0x23, 0x1d);
 const PILL_ERROR: egui::Color32 = egui::Color32::from_rgb(0x2c, 0x1e, 0x1a);
 
 const MENU_SHOW: &str = "show";
-const MENU_COPY: &str = "copy";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
 
@@ -167,15 +167,6 @@ impl Controller {
             let _ = self.wake.send(Wake::Quit);
         }
     }
-
-    fn copy_token(&self, token: &str) {
-        if let Some(ctx) = self.context() {
-            ctx.copy_text(token.to_string());
-            ctx.request_repaint();
-        } else if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            let _ = clipboard.set_text(token.to_string());
-        }
-    }
 }
 
 pub fn controller() -> (Arc<Controller>, mpsc::Receiver<Wake>) {
@@ -185,7 +176,6 @@ pub fn controller() -> (Arc<Controller>, mpsc::Receiver<Wake>) {
 
 #[derive(Clone)]
 pub struct Launch {
-    pub token: String,
     pub port: Option<u16>,
     pub hub: Arc<Hub>,
     pub startup_error: Option<String>,
@@ -200,15 +190,15 @@ pub fn run(launch: Launch, wake_rx: mpsc::Receiver<Wake>) -> Result<(), String> 
 
     #[cfg(target_os = "linux")]
     spawn_tray_thread(launch.controller.clone());
-    spawn_event_pump(launch.controller.clone(), launch.token.clone());
+    spawn_event_pump(launch.controller.clone());
 
     loop {
         let app_launch = launch.clone();
         let mut viewport = egui::ViewportBuilder::default()
             .with_title("ezdit companion")
-            .with_inner_size([320.0, 260.0])
-            .with_min_inner_size([320.0, 260.0])
-            .with_max_inner_size([320.0, 260.0])
+            .with_inner_size([320.0, 210.0])
+            .with_min_inner_size([320.0, 210.0])
+            .with_max_inner_size([320.0, 210.0])
             .with_resizable(false);
         if let Some(icon) = &window_icon {
             viewport = viewport.with_icon(icon.clone());
@@ -251,7 +241,6 @@ struct Note {
 struct CompanionApp {
     logo: egui::TextureHandle,
     launch: Launch,
-    copied_at: Option<f64>,
     note: Option<Note>,
     installed: bool,
 }
@@ -272,7 +261,6 @@ impl CompanionApp {
         Self {
             logo,
             launch,
-            copied_at: None,
             note: None,
             installed: crate::install::InstallPaths::from_env()
                 .map(|paths| crate::install::is_installed(&paths))
@@ -313,38 +301,27 @@ impl CompanionApp {
             Some(_) => StatusView {
                 status: Status::Listening,
                 detail: "Waiting for ezdit".into(),
-                hint: Some("Open ezdit and paste the pairing token.".into()),
+                hint: Some("Open ezdit; it connects automatically.".into()),
             },
         }
     }
 
-    fn note(&self) -> Note {
+    fn note(&self) -> Option<Note> {
         if let Some(note) = &self.note {
-            return Note {
+            return Some(Note {
                 text: note.text.clone(),
                 color: note.color,
                 detail: note.detail.clone(),
-            };
+            });
         }
         if let Some(error) = self.launch.controller.tray_error() {
-            return Note {
+            return Some(Note {
                 text: "No tray — closing quits.".into(),
                 color: DANGER,
                 detail: Some(error),
-            };
+            });
         }
-        if !self.launch.controller.tray_ready() {
-            return Note {
-                text: "Starting the tray icon…".into(),
-                color: MUTED,
-                detail: None,
-            };
-        }
-        Note {
-            text: "Stays in the tray while you record.".into(),
-            color: MUTED,
-            detail: None,
-        }
+        None
     }
 
     #[cfg(target_os = "linux")]
@@ -376,48 +353,6 @@ impl CompanionApp {
                 detail: Some(error),
             });
         }
-    }
-
-    fn token_card(&mut self, ui: &mut egui::Ui) {
-        let now = ui.input(|input| input.time);
-        let copied = self.copied_at.is_some_and(|at| now - at < 1.5);
-        let url = self
-            .launch
-            .port
-            .map(|port| format!("ws://127.0.0.1:{port}"))
-            .unwrap_or_else(|| "starting…".into());
-
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("PAIRING TOKEN").size(8.5).color(MUTED));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(url).monospace().size(8.0).color(MUTED));
-                });
-            });
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(&self.launch.token)
-                        .monospace()
-                        .size(15.0)
-                        .color(BONE),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let copy = egui::Button::new(
-                        egui::RichText::new(if copied { "Copied" } else { "Copy" })
-                            .size(9.5)
-                            .color(if copied { STEEL } else { BONE }),
-                    )
-                    .fill(PANEL_ALT)
-                    .stroke(egui::Stroke::new(1.0_f32, BORDER))
-                    .corner_radius(egui::CornerRadius::same(6))
-                    .min_size(egui::vec2(50.0, 22.0));
-                    if ui.add(copy).clicked() {
-                        ui.ctx().copy_text(self.launch.token.clone());
-                        self.copied_at = Some(now);
-                    }
-                });
-            });
-        });
     }
 }
 
@@ -451,29 +386,14 @@ impl eframe::App for CompanionApp {
                     .inner_margin(egui::Margin::same(14)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.vertical_centered(|ui| {
                     ui.add(egui::Image::from_texture(SizedTexture::new(
                         self.logo.id(),
-                        egui::vec2(32.0, 32.0),
+                        egui::vec2(44.0, 44.0),
                     )));
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(
-                            egui::RichText::new("ezdit companion")
-                                .size(14.0)
-                                .strong()
-                                .color(BONE),
-                        );
-                        ui.label(
-                            egui::RichText::new("Global mouse for ezdit")
-                                .size(9.5)
-                                .color(MUTED),
-                        );
-                    });
                 });
 
-                ui.add_space(8.0);
+                ui.add_space(10.0);
 
                 ui.horizontal(|ui| {
                     status_pill(ui, status.status);
@@ -493,21 +413,22 @@ impl eframe::App for CompanionApp {
                     }
                 });
 
-                ui.add_space(7.0);
-                self.token_card(ui);
-                ui.add_space(9.0);
-
+                ui.add_space(16.0);
                 if primary_button(ui, "Open ezdit").clicked() {
                     self.open_editor();
                 }
 
-                ui.add_space(4.0);
-                let response = ui.add(
-                    egui::Label::new(egui::RichText::new(&note.text).size(9.0).color(note.color))
+                if let Some(note) = &note {
+                    ui.add_space(4.0);
+                    let response = ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&note.text).size(9.0).color(note.color),
+                        )
                         .truncate(),
-                );
-                if let Some(detail) = &note.detail {
-                    response.on_hover_text(detail);
+                    );
+                    if let Some(detail) = &note.detail {
+                        response.on_hover_text(detail);
+                    }
                 }
 
                 ui.add_space(3.0);
@@ -593,19 +514,6 @@ fn configure_style(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let width = ui.available_width();
-    egui::Frame::new()
-        .fill(PANEL)
-        .stroke(egui::Stroke::new(1.0_f32, BORDER))
-        .corner_radius(egui::CornerRadius::same(9))
-        .inner_margin(egui::Margin::symmetric(10, 7))
-        .show(ui, |ui| {
-            ui.set_width(width - 20.0);
-            add(ui);
-        });
-}
-
 fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let width = ui.available_width();
     ui.scope(|ui| {
@@ -663,7 +571,7 @@ fn show_panel_ctx(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-fn spawn_event_pump(controller: Arc<Controller>, token: String) {
+fn spawn_event_pump(controller: Arc<Controller>) {
     std::thread::spawn(move || loop {
         if !controller.running() {
             break;
@@ -672,7 +580,6 @@ fn spawn_event_pump(controller: Arc<Controller>, token: String) {
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             match event.id.as_ref() {
                 MENU_SHOW => controller.show(),
-                MENU_COPY => controller.copy_token(&token),
                 MENU_OPEN => {
                     let _ = platform::open_url(EDITOR_URL);
                 }
@@ -704,17 +611,14 @@ fn spawn_event_pump(controller: Arc<Controller>, token: String) {
 fn build_tray_icon() -> Result<tray_icon::TrayIcon, String> {
     let menu = Menu::new();
     let show = MenuItem::with_id(MENU_SHOW, "Show status", true, None);
-    let separator = PredefinedMenuItem::separator();
-    let copy = MenuItem::with_id(MENU_COPY, "Copy pairing token", true, None);
     let open = MenuItem::with_id(MENU_OPEN, "Open ezdit", true, None);
-    let separator_two = PredefinedMenuItem::separator();
+    let separator = PredefinedMenuItem::separator();
     let quit = MenuItem::with_id(MENU_QUIT, "Quit", true, None);
     for item in [
         &show as &dyn tray_icon::menu::IsMenuItem,
         &separator,
-        &copy,
         &open,
-        &separator_two,
+        &separator,
         &quit,
     ] {
         menu.append(item)

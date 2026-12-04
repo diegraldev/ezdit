@@ -1,9 +1,9 @@
 //! Windows and macOS tray-only companion.
 //!
 //! These platforms have a native tray/menu-bar popover, so there is no app
-//! window at all: the tray menu shows the live status, the token and the local
-//! URL, and offers Copy, Open ezdit and Quit. Linux keeps a small panel because
-//! niri/Wayland has no tray popover surface.
+//! window at all: the tray menu shows the live status and offers Open ezdit and
+//! Quit. The pairing token and loopback URL stay internal. Linux keeps a small
+//! panel because niri/Wayland has no tray popover surface.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -21,15 +21,12 @@ use crate::backend;
 use crate::hub::Hub;
 use crate::platform;
 
-const MENU_COPY: &str = "copy";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
 
 const TICK: Duration = Duration::from_millis(200);
-const COPIED_FEEDBACK: Duration = Duration::from_secs(2);
 
 pub struct Config {
-    pub token: String,
     pub port: Option<u16>,
     pub hub: Arc<Hub>,
     pub startup_error: Option<String>,
@@ -119,30 +116,21 @@ impl ApplicationHandler for TrayApp {
 struct TrayUi {
     tray: TrayIcon,
     status: MenuItem,
-    token: MenuItem,
-    url: MenuItem,
     status_text: String,
-    url_text: String,
-    copied_until: Option<Instant>,
 }
 
 impl TrayUi {
     fn build(config: &Config) -> Result<Self, String> {
         let status_text = format!("● {}", status_text(config));
-        let token_text = format!("Token {}", config.token);
-        let url_text = url_text(config);
 
         let status = MenuItem::new(status_text.clone(), false, None);
-        let token = MenuItem::new(token_text.clone(), false, None);
-        let url = MenuItem::new(url_text.clone(), false, None);
-        let status_menu = Submenu::with_items("Show status", true, &[&status, &token, &url])
+        let status_menu = Submenu::with_items("Show status", true, &[&status])
             .map_err(|error| format!("cannot build the status menu: {error}"))?;
 
-        let copy = MenuItem::with_id(MENU_COPY, "Copy pairing token", true, None);
         let open = MenuItem::with_id(MENU_OPEN, "Open ezdit", true, None);
         let quit = MenuItem::with_id(MENU_QUIT, "Quit", true, None);
         let separator = PredefinedMenuItem::separator();
-        let menu = Menu::with_items(&[&status_menu, &copy, &open, &separator, &quit])
+        let menu = Menu::with_items(&[&status_menu, &open, &separator, &quit])
             .map_err(|error| format!("cannot build the tray menu: {error}"))?;
 
         #[cfg(target_os = "macos")]
@@ -168,11 +156,7 @@ impl TrayUi {
         Ok(Self {
             tray,
             status,
-            token,
-            url,
             status_text,
-            url_text,
-            copied_until: None,
         })
     }
 
@@ -180,7 +164,6 @@ impl TrayUi {
     fn tick(&mut self, config: &Config) -> bool {
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             match event.id.as_ref() {
-                MENU_COPY => self.copy_token(config),
                 MENU_OPEN => {
                     if let Err(error) = platform::open_url(platform::EDITOR_URL) {
                         eprintln!("{error}");
@@ -195,40 +178,12 @@ impl TrayUi {
         false
     }
 
-    fn copy_token(&mut self, config: &Config) {
-        match arboard::Clipboard::new().and_then(|mut clipboard| {
-            clipboard.set_text(config.token.clone())?;
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.copied_until = Some(Instant::now() + COPIED_FEEDBACK);
-                self.token
-                    .set_text(format!("Token {} (copied)", config.token));
-            }
-            Err(error) => eprintln!("cannot copy the pairing token: {error}"),
-        }
-    }
-
     fn refresh(&mut self, config: &Config) {
         let text = status_text(config);
         if text != self.status_text {
             self.status_text = text.clone();
             self.status.set_text(format!("● {text}"));
             let _ = self.tray.set_tooltip(Some(tooltip(config)));
-        }
-
-        let url = url_text(config);
-        if url != self.url_text {
-            self.url_text = url.clone();
-            self.url.set_text(url);
-        }
-
-        if self
-            .copied_until
-            .is_some_and(|until| Instant::now() >= until)
-        {
-            self.copied_until = None;
-            self.token.set_text(format!("Token {}", config.token));
         }
     }
 }
@@ -251,13 +206,6 @@ fn status_text(config: &Config) -> String {
         }
         Some(_) => "Listening — waiting for ezdit".into(),
     }
-}
-
-fn url_text(config: &Config) -> String {
-    config
-        .port
-        .map(|port| format!("ws://127.0.0.1:{port}"))
-        .unwrap_or_else(|| "Server unavailable".into())
 }
 
 /// Error detail for the tray tooltip, where the platform supports one.

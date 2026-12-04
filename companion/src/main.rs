@@ -179,7 +179,6 @@ fn run_gui(options: Options) -> ExitCode {
         Err(error) => {
             let hub = Hub::new(token.clone(), platform, options.verbose);
             let launch = gui::Launch {
-                token,
                 port: None,
                 hub,
                 startup_error: Some(format!(
@@ -211,7 +210,7 @@ fn run_gui(options: Options) -> ExitCode {
     };
 
     println!(
-        "ezdit companion {}: ws://127.0.0.1:{port} — pairing token {token}",
+        "ezdit companion {}: listening on ws://127.0.0.1:{port}",
         env!("CARGO_PKG_VERSION")
     );
     if let Some(error) = &backend_error {
@@ -227,7 +226,6 @@ fn run_gui(options: Options) -> ExitCode {
     });
 
     let launch = gui::Launch {
-        token,
         port: Some(port),
         hub,
         startup_error: None,
@@ -303,7 +301,6 @@ fn run_tray_mode(options: Options) -> ExitCode {
         Err(error) => {
             let hub = Hub::new(token.clone(), platform, options.verbose);
             let config = tray::Config {
-                token,
                 port: None,
                 hub,
                 startup_error: Some(format!(
@@ -335,7 +332,7 @@ fn run_tray_mode(options: Options) -> ExitCode {
     };
 
     println!(
-        "ezdit companion {}: ws://127.0.0.1:{port} — pairing token {token}",
+        "ezdit companion {}: listening on ws://127.0.0.1:{port}",
         env!("CARGO_PKG_VERSION")
     );
     if let Some(error) = &backend_error {
@@ -351,7 +348,6 @@ fn run_tray_mode(options: Options) -> ExitCode {
     });
 
     let config = tray::Config {
-        token,
         port: Some(port),
         hub,
         startup_error: None,
@@ -494,8 +490,8 @@ fn print_banner(port: u16, token: &str) {
     println!("  WebSocket   ws://127.0.0.1:{port}");
     println!("  Pair token  {token}");
     println!("  ──────────────────────────────────────────────");
-    println!("  Enter the URL and token once in ezdit → Recorder →");
-    println!("  Desktop companion. This bridge only listens on loopback.");
+    println!("  Open ezdit in your browser; it pairs with this bridge automatically.");
+    println!("  This bridge only listens on loopback.");
 }
 
 fn print_permission_help() {

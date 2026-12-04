@@ -5,6 +5,7 @@ import type { TelemetryTrack } from '@/engine/telemetry/types';
 import {
   AUTO_ZOOM_KEY,
   COMPANION_ENABLED_KEY,
+  COMPANION_NOT_RUNNING_MESSAGE,
   COMPANION_TOKEN_KEY,
   type CompanionProbeClient,
   createCompanionTelemetryProvider,
@@ -49,6 +50,13 @@ describe('companion settings storage', () => {
     const storage = new MemoryStorage();
     expect(loadCompanionSettings(storage)).toEqual({ enabled: false, token: '' });
     expect(isAutoZoomEnabled(storage)).toBe(true);
+  });
+
+  it('keeps the auto-pair hint short and token-free', () => {
+    expect(COMPANION_NOT_RUNNING_MESSAGE).toBe(
+      'Companion not running — open ezdit companion from your app menu.',
+    );
+    expect(COMPANION_NOT_RUNNING_MESSAGE.toLowerCase()).not.toContain('token');
   });
 
   it('persists the enabled flag and trims the token', () => {

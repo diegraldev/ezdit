@@ -21,6 +21,9 @@ import type { TelemetryProvider } from '@/recorder/types';
 
 export const COMPANION_TOKEN_KEY = 'ezdit.companion.token';
 export const COMPANION_ENABLED_KEY = 'ezdit.companion.enabled';
+/** Short user-facing hint when auto-pair cannot find a running companion. */
+export const COMPANION_NOT_RUNNING_MESSAGE =
+  'Companion not running — open ezdit companion from your app menu.';
 /** Per-recording auto-zoom preference, read by the media library when a take lands. */
 export const AUTO_ZOOM_KEY = 'ezdit.recording.autoZoom';
 /** How long a single `/pair` probe may take before moving to the next port. */
@@ -265,7 +268,7 @@ export async function testCompanionConnection(
 ): Promise<CompanionConnectionResult> {
   const token = options.token.trim();
   if (!token) {
-    return { ok: false, message: 'Enter the pairing token shown by ezdit-companion.' };
+    return { ok: false, message: COMPANION_NOT_RUNNING_MESSAGE };
   }
   const create =
     options.createClient ?? ((config: CompanionClientOptions) => new CompanionClient(config));

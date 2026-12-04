@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, Pause, Play, Settings2, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
+  COMPANION_NOT_RUNNING_MESSAGE,
   type CompanionSettings,
   createCompanionTelemetryProvider,
   discoverCompanion,
@@ -10,7 +11,7 @@ import {
   saveCompanionSettings,
   testCompanionConnection,
 } from '@/app/media/companion';
-import { Badge, Button, IconButton, Input, Select, Toggle } from '@/ui';
+import { Badge, Button, IconButton, Select, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { detectRecorderCapabilities, recordingBlockedMessage } from './capabilities';
 import { type DeviceCatalog, listDevices } from './devices';
@@ -30,6 +31,7 @@ type ConnectionState =
   | { phase: 'idle' }
   | { phase: 'connecting' }
   | { phase: 'connected'; message: string }
+  | { phase: 'missing'; message: string }
   | { phase: 'error'; message: string };
 
 function formatBytes(bytes: number): string {
@@ -78,7 +80,6 @@ export function RecordButton() {
   const connectionRef = useRef(connection);
   connectionRef.current = connection;
   const settingsPanelId = `rec-settings-${useId()}`;
-  const companionTokenId = `rec-token-${useId()}`;
 
   const refreshDevices = useCallback(async () => {
     setCatalog(await listDevices());
@@ -175,12 +176,15 @@ export function RecordButton() {
                   : { phase: 'error', message: result.message },
               );
             });
+          } else if (!shouldEnable) {
+            setConnection({ phase: 'idle' });
           }
           schedule(20_000);
         } else {
-          setConnection((previous) =>
-            previous.phase === 'connected' ? { phase: 'idle' } : previous,
-          );
+          setConnection({
+            phase: 'missing',
+            message: COMPANION_NOT_RUNNING_MESSAGE,
+          });
           if (companionRef.current.enabled) schedule(20_000);
         }
       } finally {
@@ -241,32 +245,6 @@ export function RecordButton() {
     saveAutoZoomEnabled(enabled);
   };
 
-  const runConnectionTest = () => {
-    const token = companion.token.trim();
-    if (!token) {
-      setConnection({
-        phase: 'error',
-        message: 'Start ezdit-companion; ezdit pairs with it automatically.',
-      });
-      return;
-    }
-    setConnection({ phase: 'connecting' });
-    void testCompanionConnection({ token })
-      .then((result) => {
-        setConnection(
-          result.ok
-            ? { phase: 'connected', message: result.message }
-            : { phase: 'error', message: result.message },
-        );
-      })
-      .catch((cause: unknown) => {
-        setConnection({
-          phase: 'error',
-          message: cause instanceof Error ? cause.message : 'The companion did not answer.',
-        });
-      });
-  };
-
   const start = async () => {
     if (starting || snapshot) return;
     let companionToken = companion.token.trim();
@@ -281,9 +259,8 @@ export function RecordButton() {
     }
     if (companion.enabled && !companionToken) {
       setSettingsOpen(true);
-      setError(
-        'Desktop mouse is on but ezdit-companion was not detected. Start the companion and try again, or turn Desktop mouse off.',
-      );
+      setConnection({ phase: 'missing', message: COMPANION_NOT_RUNNING_MESSAGE });
+      setError(COMPANION_NOT_RUNNING_MESSAGE);
       return;
     }
     setStarting(true);
@@ -534,32 +511,6 @@ export function RecordButton() {
                 onCheckedChange={(enabled) => updateCompanion({ enabled })}
               />
               <div className="space-y-1">
-                <label
-                  htmlFor={companionTokenId}
-                  className="block text-[10.5px] leading-4 text-muted"
-                >
-                  Pairing token
-                </label>
-                <Input
-                  id={companionTokenId}
-                  inputSize="sm"
-                  value={companion.token}
-                  placeholder="Detecting…"
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => updateCompanion({ token: event.currentTarget.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  loading={connection.phase === 'connecting'}
-                  disabled={!companion.token.trim()}
-                  onClick={runConnectionTest}
-                >
-                  Test connection
-                </Button>
                 {connection.phase === 'connecting' ? (
                   <p role="status" className="text-[10.5px] leading-4 text-muted">
                     Detecting the companion…
@@ -570,6 +521,11 @@ export function RecordButton() {
                     {connection.message}
                   </p>
                 ) : null}
+                {connection.phase === 'missing' ? (
+                  <p role="status" className="text-[10.5px] leading-4 text-muted">
+                    {connection.message}
+                  </p>
+                ) : null}
                 {connection.phase === 'error' ? (
                   <p role="alert" className="text-[10.5px] leading-4 text-danger-ink">
                     {connection.message}
@@ -577,13 +533,13 @@ export function RecordButton() {
                 ) : null}
               </div>
               <p className="text-[10.5px] leading-4 text-faint">
-                Run{' '}
+                Open{' '}
                 <code className="rounded-xs bg-sunken px-1 py-0.5 font-mono text-[10px] text-muted">
                   ezdit-companion
                 </code>{' '}
-                and ezdit will detect it automatically—no token to copy. You can also paste the
-                token shown in its panel or tray. If the browser asks for local network access,
-                allow it so ezdit can reach the loopback companion. On Wayland, add your user to the{' '}
+                from your app menu and ezdit detects it automatically. If the browser asks for local
+                network access, allow it so ezdit can reach the loopback companion. On Wayland, add
+                your user to the{' '}
                 <code className="rounded-xs bg-sunken px-1 py-0.5 font-mono text-[10px] text-muted">
                   input
                 </code>{' '}

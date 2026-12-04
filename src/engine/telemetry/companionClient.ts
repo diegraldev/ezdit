@@ -3,8 +3,8 @@
  * `ExternalTelemetryProvider`.
  *
  * The companion listens on loopback, so the socket is never exposed to the
- * network. The pairing token is auto-detected by the app layer or, as a
- * fallback, supplied by the user; this client does not persist it.
+ * network. The pairing token is auto-detected by the app layer; this client
+ * does not persist or display it.
  */
 
 import {
