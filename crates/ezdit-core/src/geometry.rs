@@ -1,4 +1,4 @@
-//! Small projectile-space geometry values shared by the editor, scene and renderer.
+//! Small project-space geometry values shared by the editor, scene and renderer.
 
 use serde::{Deserialize, Serialize};
 

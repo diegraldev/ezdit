@@ -7,7 +7,6 @@
 
 use ezdit_core::{
     AssetId, BlurBlockId, CaptionId, ClipId, KeyModifiers, KeystrokeId, ProjectId, TrackId, ZoomId,
-    clamp_time,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -984,10 +983,12 @@ impl Project {
 
     /// Returns the clip's source time for a timeline time.
     ///
-    /// This is intentionally the only timeline→source mapping in the workspace.
+    /// This is intentionally the only timeline→source mapping in the workspace. It matches
+    /// `timelineToSource` in `src/engine/media/time.ts` exactly: callers clamp to the clip's
+    /// visible range when they need to.
     #[must_use]
     pub fn timeline_to_source(clip: &Clip, time: f64) -> f64 {
-        (clip.source_in + (clamp_time(time, clip.start + clip.duration) - clip.start)).max(0.0)
+        clip.source_in + (time - clip.start)
     }
 }
 
@@ -1043,5 +1044,41 @@ mod tests {
         assert_eq!(project.duration(), 5.0);
         let clip = project.find_clip(&ClipId::from("c")).expect("clip");
         assert!((Project::timeline_to_source(clip, 3.0) - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn timeline_to_source_matches_typescript_without_clamping() {
+        let mut clip = Clip {
+            id: ClipId::from("c"),
+            name: "Clip".into(),
+            kind: ClipKind::Screen,
+            start: 2.0,
+            duration: 3.0,
+            source_in: 1.0,
+            media_id: None,
+            transform: Transform::default(),
+            keyframes: ClipKeyframes::default(),
+            volume: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            video_fade_in: 0.0,
+            video_fade_out: 0.0,
+            crossfade: None,
+            muted: false,
+            effects: ClipEffects::default(),
+            shadow: None,
+            crop: None,
+            mask: None,
+            frame: None,
+            extra: Extra::new(),
+        };
+        // `timelineToSource(clip, t) = sourceIn + (t - start)` for every `t`, including outside
+        // the clip's visible range; callers clamp when the clip is not active.
+        assert_eq!(Project::timeline_to_source(&clip, 0.0), -1.0);
+        assert_eq!(Project::timeline_to_source(&clip, 2.0), 1.0);
+        assert_eq!(Project::timeline_to_source(&clip, 5.0), 4.0);
+        assert_eq!(Project::timeline_to_source(&clip, 9.0), 8.0);
+        clip.source_in = 0.5;
+        assert_eq!(Project::timeline_to_source(&clip, 4.0), 2.5);
     }
 }

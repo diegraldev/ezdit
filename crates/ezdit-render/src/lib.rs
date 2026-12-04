@@ -189,14 +189,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zero_sized_targets_are_rejected() {
-        // The check runs before any GPU resource is created.
-        assert!(matches!(
-            RenderError::InvalidTarget {
-                width: 0,
-                height: 0
-            },
-            RenderError::InvalidTarget { .. }
-        ));
+    fn invalid_targets_explain_the_problem() {
+        let error = RenderError::InvalidTarget {
+            width: 0,
+            height: 1080,
+        };
+        assert_eq!(
+            error.to_string(),
+            "The render target is 0×1080; both sides must be positive."
+        );
     }
 }
