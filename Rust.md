@@ -901,7 +901,7 @@ PR: <URL>
 | T1.2b | todo  |                 |                                                                                     |
 | T1.3  | todo  |                 |                                                                                     |
 | T1.4  | todo  |                 |                                                                                     |
-| T1.5  | todo  |                 |                                                                                     |
+| T1.5  | done  | #61 (`144f56f`) | Pure audio plan (envelope/schedule/mix/chunks/audio_math), 5 golden @ 1e-6          |
 | T1.6  | todo  |                 |                                                                                     |
 | T1.7  | todo  |                 |                                                                                     |
 | T2.1  | todo  |                 |                                                                                     |
