@@ -157,6 +157,41 @@ export interface Background {
   padding?: number;
 }
 
+/** How a timeline blur block decides where its centre sits. */
+export type BlurFollowMode = 'fixed' | 'cursor' | 'zoom';
+
+/**
+ * A timeline-level blur / redaction region. Coordinates are normalized to the
+ * project canvas so the same block renders identically at preview and export
+ * resolution. `follow` only changes the centre: `'zoom'` tracks the active zoom
+ * focus and `'cursor'` tracks the smoothed pointer a renderer supplies.
+ */
+export interface BlurBlock {
+  id: string;
+  /** Start time on the timeline, in seconds. */
+  start: number;
+  /** Visible duration, in seconds. */
+  duration: number;
+  /** Normalized centre, 0..1 on each canvas axis. */
+  x: number;
+  y: number;
+  /** Normalized size as a fraction of the canvas width/height, up to 2. */
+  width: number;
+  height: number;
+  /** Rotation in degrees around the centre. */
+  rotation: number;
+  /** Blur strength, 0..1. Zero disables the block. */
+  strength: number;
+  /** Edge softness as a fraction of the block's short side, 0..0.5. */
+  feather: number;
+  /** Corner radius as a fraction of the block's short side, 0..0.5. */
+  radius?: number;
+  /** Centre source while the block is active. */
+  follow: BlurFollowMode;
+  /** Fade-in/out duration in seconds (default 0.15). */
+  fade?: number;
+}
+
 export interface CaptionWord {
   text: string;
   start: number;
@@ -184,6 +219,8 @@ export interface Project {
   captions: Caption[];
   /** Auto-edit zoom blocks on the Effects lane. Additive and optional for older projects. */
   zooms?: ZoomSegment[];
+  /** Animated blur / redaction blocks. Additive and optional for older projects. */
+  blurs?: BlurBlock[];
 }
 
 export const DEMO_PROJECT_ID = 'demo';
