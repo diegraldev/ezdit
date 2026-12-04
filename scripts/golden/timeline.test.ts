@@ -357,10 +357,13 @@ describe('editor/timeline/selection golden', () => {
       notifications,
     });
     timelineSelection.set(null);
-    golden('timeline-selection', {
-      input: ['zoom-1', 'zoom-1', 'caption-1', null, null],
-      output: events,
-    });
+    golden('timeline-selection', [
+      {
+        name: 'selection store',
+        input: ['zoom-1', 'zoom-1', 'caption-1', null, null],
+        output: events,
+      },
+    ]);
   });
 });
 

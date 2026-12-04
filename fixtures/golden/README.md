@@ -38,6 +38,8 @@ Comparison rules for the Rust port:
 | `captions-layout.json` | `engine/captions/layout`: active captions, karaoke words, fades, wrapping and block stacking |
 | `editor-keys-generate.json` | `editor/keys/generate`: keystroke overlay blocks and generated SFX clips |
 | `effects-blur.json` | `engine/effects/blur`: block defaults/clamping, weight envelope, follow modes and samples |
+| `keystrokes-layout.json` | `engine/keystrokes`: chip layout, anchors, max chips, scaling and truncation |
+| `keystrokes.json` | `engine/keystrokes`: style resolution/clamping, glyph spacing, active chips and fades |
 | `media-audioMath.json` | `engine/media/audioMath`: frame ranges, chunk placement and byte estimates |
 | `media-filmstripMath.json` | `engine/media/filmstripMath`: thumbnail timings, counts, intervals and caps |
 | `media-frameMath.json` | `engine/media/frameMath`: frame sizes, spans, time clamping, prefetch and keys |

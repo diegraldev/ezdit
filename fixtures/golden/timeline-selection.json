@@ -1,43 +1,46 @@
-{
-  "input": [
-    "zoom-1",
-    "zoom-1",
-    "caption-1",
-    null,
-    null
-  ],
-  "output": [
-    {
-      "action": "subscribe"
-    },
-    {
-      "action": "set zoom",
-      "value": {
-        "type": "zoom",
-        "id": "zoom-1"
+[
+  {
+    "name": "selection store",
+    "input": [
+      "zoom-1",
+      "zoom-1",
+      "caption-1",
+      null,
+      null
+    ],
+    "output": [
+      {
+        "action": "subscribe"
       },
-      "notifications": 1
-    },
-    {
-      "action": "set same",
-      "value": {
-        "type": "zoom",
-        "id": "zoom-1"
+      {
+        "action": "set zoom",
+        "value": {
+          "type": "zoom",
+          "id": "zoom-1"
+        },
+        "notifications": 1
       },
-      "notifications": 1
-    },
-    {
-      "action": "set caption",
-      "value": {
-        "type": "caption",
-        "id": "caption-1"
+      {
+        "action": "set same",
+        "value": {
+          "type": "zoom",
+          "id": "zoom-1"
+        },
+        "notifications": 1
       },
-      "notifications": 2
-    },
-    {
-      "action": "set null after unsubscribe",
-      "value": null,
-      "notifications": 2
-    }
-  ]
-}
+      {
+        "action": "set caption",
+        "value": {
+          "type": "caption",
+          "id": "caption-1"
+        },
+        "notifications": 2
+      },
+      {
+        "action": "set null after unsubscribe",
+        "value": null,
+        "notifications": 2
+      }
+    ]
+  }
+]
