@@ -891,7 +891,7 @@ PR: <URL>
 | T0.1  | done  | #53 (`aa04328`) | 15 crates + xtask, Rust 1.100.1, Rune `c48ab39`, CI green 3 OS                      |
 | T0.2  | todo  |                 |                                                                                     |
 | T0.3  | done  | #54 (`f275033`) | 41 deterministic golden fixtures (`[{input, output}]`), 1e-6 abs tol                |
-| S1    | todo  |                 |                                                                                     |
+| S1    | done  | #59 (`2a23bf2`) | PASS: 1080p60 60fps, scrub p50 29.5ms, HUD ok, headless ok, `RUNE_API.md` (149L)    |
 | S2-L  | done  | #60 (`8e2c426`) | PASS niri/Wayland: +9.7ms drift, SIGKILL ok, nokhwa ok, no scap, keep cursor vision |
 | S2-M  | done  | #55 (`53cd0b5`) | SCK + AVAssetWriter fMP4, aarch64 checked, 32 tests; no scap; hw pending macOS      |
 | S2-W  | done  | #58 (`be523f6`) | WGC + WASAPI + HUD excl + fMP4, msvc checked, 39 tests; no scap; hw pending Win     |
@@ -931,6 +931,8 @@ PR: <URL>
 | T5.2  | todo  |                 |                                                                                     |
 | T5.3  | todo  |                 |                                                                                     |
 
-Gates: G0 ☐ · G1 ☐ · G2 ☐
+Gates: G0 ☑ · G1 ☐ · G2 ☐
 
-Amendments: _(none)_
+Amendments:
+
+- **G0 decisions:** Rune pinned `c48ab3926e9bd93f8ed19b64aca6011b57124dd2` (`RUNE_API.md` ready); `scap` rejected (keep own `CaptureBackend`); `nokhwa` chosen for webcam; cursor vision kept as Wayland fallback (niri emits 0 `SPA_META_Cursor`); T2.1 to use `rsmpeg`/FFI for hwaccel (4K30 HEVC scrub needs hw decode); macOS/Windows S2 hardware 30s drift measurements pending user hardware run.
