@@ -1,70 +1,802 @@
-import { useEffect, useState } from 'react';
+import { AudioLines, Plus } from 'lucide-react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProjectStore } from '@/state/projectStore';
-import { projectDuration } from '@/state/schema';
+import { type Project, projectDuration } from '@/state/schema';
 import { transport } from '@/state/transport';
+import { cn } from '@/ui/cn';
+import { CaptionLane } from './CaptionLane';
+import { commitTimelineProject } from './commit';
+import type { TimelineMediaSource, TimelineProps } from './media';
+import {
+  addCaption,
+  addZoom,
+  type ClipMove,
+  createCaption,
+  createZoomSegment,
+  type FadePatch,
+  mergeCaption,
+  moveCaption,
+  moveClips,
+  moveZoom,
+  readZooms,
+  removeCaption,
+  removeClips,
+  removeZoom,
+  rippleDelete,
+  setClipFades,
+  setTrackExtras,
+  splitCaption,
+  splitClipsAtTime,
+  splittableClipsAtTime,
+  type TrackExtras,
+  trimCaption,
+  trimZoom,
+  updateCaptionText,
+} from './pendingOps';
+import { timelineSelection } from './selection';
 import { Playhead, TimelineRuler, TimelineToolbar } from './TimelineChrome';
 import { TrackRow } from './TrackRow';
-import { LABEL_WIDTH, RULER_HEIGHT, TRACK_HEIGHT, timelineWidth, xToTime } from './timelineMath';
+import {
+  anchoredScrollLeft,
+  BOTTOM_STRIP_HEIGHT,
+  clampPixelsPerSecond,
+  DEFAULT_PIXELS_PER_SECOND,
+  DIVIDER_HEIGHT,
+  isRowVisible,
+  LABEL_WIDTH,
+  layoutTracks,
+  RULER_HEIGHT,
+  TOP_STRIP_HEIGHT,
+  timeAtCursor,
+  timelineWidth,
+  visibleTimeRange,
+  xToTime,
+} from './timelineMath';
+import type { DropTrack, TimelineInteractions } from './types';
+import { ZoomLane } from './ZoomLane';
 
-export function Timeline() {
+interface Viewport {
+  scrollLeft: number;
+  scrollTop: number;
+  width: number;
+  height: number;
+}
+
+function useViewport(ref: RefObject<HTMLDivElement | null>): Viewport {
+  const [viewport, setViewport] = useState<Viewport>({
+    scrollLeft: 0,
+    scrollTop: 0,
+    width: 0,
+    height: 0,
+  });
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      setViewport({
+        scrollLeft: element.scrollLeft,
+        scrollTop: element.scrollTop,
+        width: element.clientWidth,
+        height: element.clientHeight,
+      });
+    };
+    const onScroll = () => {
+      if (frame === 0) frame = requestAnimationFrame(update);
+    };
+    update();
+    element.addEventListener('scroll', onScroll, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+      if (frame !== 0) cancelAnimationFrame(frame);
+    };
+  }, [ref]);
+
+  return viewport;
+}
+
+export function Timeline({
+  media,
+  initialPixelsPerSecond,
+  initialTool = 'select',
+}: TimelineProps = {}) {
   const project = useProjectStore((state) => state.project);
-  const selectedClipId = useProjectStore((state) => state.selectedClipId);
-  const [pixelsPerSecond, setPixelsPerSecond] = useState(70);
+  const storeSelectedId = useProjectStore((state) => state.selectedClipId);
+  const addTrack = useProjectStore((state) => state.addTrack);
 
-  const duration = projectDuration(project);
-  const width = timelineWidth(duration, pixelsPerSecond);
-  const tracksHeight = project.tracks.reduce((total, track) => total + TRACK_HEIGHT[track.kind], 0);
+  const [pixelsPerSecond, setPixelsPerSecond] = useState(() =>
+    clampPixelsPerSecond(initialPixelsPerSecond ?? DEFAULT_PIXELS_PER_SECOND),
+  );
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    storeSelectedId ? [storeSelectedId] : [],
+  );
+  const [selectedZoomId, setSelectedZoomId] = useState<string | null>(null);
+  const [selectedCaptionId, setSelectedCaptionId] = useState<string | null>(null);
+  const [bladeMode, setBladeMode] = useState(initialTool === 'blade');
+  const [snapEnabled, setSnapEnabled] = useState(true);
+
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const guidesRef = useRef<HTMLDivElement>(null);
+  const lanesRef = useRef(new Map<string, HTMLDivElement>());
+
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const selectedZoomRef = useRef(selectedZoomId);
+  selectedZoomRef.current = selectedZoomId;
+  const selectedCaptionRef = useRef(selectedCaptionId);
+  selectedCaptionRef.current = selectedCaptionId;
+  const ppsRef = useRef(pixelsPerSecond);
+  ppsRef.current = pixelsPerSecond;
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const snapRef = useRef(snapEnabled);
+  snapRef.current = snapEnabled;
+
+  const viewport = useViewport(scrollerRef);
+  const zooms = useMemo(() => readZooms(project), [project]);
+  const captions = project.captions;
+  const duration = Math.max(
+    projectDuration(project),
+    ...zooms.map((zoom) => zoom.end),
+    ...captions.map((caption) => caption.end),
+  );
+  const contentWidth = timelineWidth(duration, pixelsPerSecond);
+  const layout = useMemo(() => layoutTracks(project.tracks), [project.tracks]);
+  const trackById = useMemo(
+    () => new Map(project.tracks.map((track) => [track.id, track])),
+    [project.tracks],
+  );
+  const anySolo = useMemo(
+    () => project.tracks.some((track) => (track as typeof track & TrackExtras).solo === true),
+    [project.tracks],
+  );
 
   useEffect(() => {
     transport.setDuration(duration);
   }, [duration]);
 
-  const seek = (clientX: number, element: HTMLElement) => {
+  useEffect(() => {
+    const current = selectedIdsRef.current;
+    if (storeSelectedId === null) {
+      if (current.length > 0) setSelectedIds([]);
+      return;
+    }
+    if (!current.includes(storeSelectedId)) setSelectedIds([storeSelectedId]);
+  }, [storeSelectedId]);
+
+  useEffect(() => {
+    const alive = new Set(project.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+    const current = selectedIdsRef.current;
+    const next = current.filter((id) => alive.has(id));
+    if (next.length === current.length) return;
+    setSelectedIds(next);
+    if (next.length === 0) {
+      useProjectStore.getState().selectClip(null);
+      timelineSelection.set(null);
+    }
+  }, [project]);
+
+  const setSelection = useCallback((ids: string[], primary?: string | null) => {
+    setSelectedIds(ids);
+    setSelectedZoomId(null);
+    setSelectedCaptionId(null);
+    const nextPrimary = primary === undefined ? (ids.at(-1) ?? null) : primary;
+    useProjectStore.getState().selectClip(nextPrimary);
+    timelineSelection.set(nextPrimary ? { type: 'clip', id: nextPrimary } : null);
+  }, []);
+
+  const selectZoom = useCallback((zoomId: string | null) => {
+    setSelectedZoomId(zoomId);
+    setSelectedCaptionId(null);
+    setSelectedIds([]);
+    useProjectStore.getState().selectClip(null);
+    timelineSelection.set(zoomId ? { type: 'zoom', id: zoomId } : null);
+  }, []);
+
+  const selectCaption = useCallback((captionId: string | null) => {
+    setSelectedCaptionId(captionId);
+    setSelectedZoomId(null);
+    setSelectedIds([]);
+    useProjectStore.getState().selectClip(null);
+    timelineSelection.set(captionId ? { type: 'caption', id: captionId } : null);
+  }, []);
+
+  useEffect(() => {
+    if (selectedZoomId && !zooms.some((zoom) => zoom.id === selectedZoomId)) {
+      setSelectedZoomId(null);
+      if (timelineSelection.get()?.type === 'zoom') timelineSelection.set(null);
+    }
+    if (selectedCaptionId && !captions.some((caption) => caption.id === selectedCaptionId)) {
+      setSelectedCaptionId(null);
+      if (timelineSelection.get()?.type === 'caption') timelineSelection.set(null);
+    }
+  }, [zooms, captions, selectedZoomId, selectedCaptionId]);
+
+  const selectClip = useCallback(
+    (clipId: string, additive: boolean) => {
+      const current = selectedIdsRef.current;
+      if (additive) {
+        const has = current.includes(clipId);
+        const ids = has ? current.filter((id) => id !== clipId) : [...current, clipId];
+        setSelection(ids, has ? (ids.at(-1) ?? null) : clipId);
+        return;
+      }
+      if (current.includes(clipId)) {
+        setSelection(current, clipId);
+        return;
+      }
+      setSelection([clipId], clipId);
+    },
+    [setSelection],
+  );
+
+  const selectOnly = useCallback(
+    (clipId: string) => {
+      setSelection([clipId], clipId);
+    },
+    [setSelection],
+  );
+
+  const clearSelection = useCallback(() => {
+    setSelection([], null);
+  }, [setSelection]);
+
+  const apply = useCallback((next: Project) => {
+    commitTimelineProject(next);
+  }, []);
+
+  const moveSelection = useCallback(
+    (moves: ClipMove[]) => {
+      apply(moveClips(useProjectStore.getState().project, moves));
+    },
+    [apply],
+  );
+
+  const trim = useCallback((clipId: string, edge: 'start' | 'end', time: number) => {
+    useProjectStore.getState().trimClip(clipId, edge, time);
+  }, []);
+
+  const setFades = useCallback(
+    (clipId: string, patch: FadePatch) => {
+      apply(setClipFades(useProjectStore.getState().project, clipId, patch));
+    },
+    [apply],
+  );
+
+  const splitClip = useCallback(
+    (clipId: string, time: number) => {
+      apply(splitClipsAtTime(useProjectStore.getState().project, [clipId], time));
+    },
+    [apply],
+  );
+
+  const updateTrackExtras = useCallback(
+    (trackId: string, patch: TrackExtras) => {
+      apply(setTrackExtras(useProjectStore.getState().project, trackId, patch));
+    },
+    [apply],
+  );
+
+  const addZoomAt = useCallback(
+    (time: number) => {
+      const current = useProjectStore.getState().project;
+      const id = crypto.randomUUID();
+      const remaining = projectDuration(current) - time;
+      const zoom = createZoomSegment(id, time, remaining >= 0.5 ? Math.min(2.5, remaining) : 2.5);
+      apply(addZoom(current, zoom));
+      setSelectedZoomId(id);
+      setSelectedCaptionId(null);
+      setSelectedIds([]);
+      useProjectStore.getState().selectClip(null);
+      timelineSelection.set({ type: 'zoom', id });
+    },
+    [apply],
+  );
+
+  const addCaptionAt = useCallback(
+    (time: number) => {
+      const current = useProjectStore.getState().project;
+      const id = crypto.randomUUID();
+      apply(addCaption(current, createCaption(id, time)));
+      setSelectedCaptionId(id);
+      setSelectedZoomId(null);
+      setSelectedIds([]);
+      useProjectStore.getState().selectClip(null);
+      timelineSelection.set({ type: 'caption', id });
+    },
+    [apply],
+  );
+
+  const moveZoomSegment = useCallback(
+    (id: string, start: number) => {
+      apply(moveZoom(useProjectStore.getState().project, id, start));
+    },
+    [apply],
+  );
+
+  const trimZoomSegment = useCallback(
+    (id: string, edge: 'start' | 'end', time: number) => {
+      apply(trimZoom(useProjectStore.getState().project, id, edge, time));
+    },
+    [apply],
+  );
+
+  const moveCaptionSegment = useCallback(
+    (id: string, start: number) => {
+      apply(moveCaption(useProjectStore.getState().project, id, start));
+    },
+    [apply],
+  );
+
+  const trimCaptionSegment = useCallback(
+    (id: string, edge: 'start' | 'end', time: number) => {
+      apply(trimCaption(useProjectStore.getState().project, id, edge, time));
+    },
+    [apply],
+  );
+
+  const updateCaption = useCallback(
+    (id: string, text: string) => {
+      apply(updateCaptionText(useProjectStore.getState().project, id, text));
+    },
+    [apply],
+  );
+
+  const splitCaptionAt = useCallback(
+    (id: string, time: number) => {
+      apply(splitCaption(useProjectStore.getState().project, id, time));
+    },
+    [apply],
+  );
+
+  const mergeCaptionWith = useCallback(
+    (id: string) => {
+      apply(mergeCaption(useProjectStore.getState().project, id));
+    },
+    [apply],
+  );
+
+  const deleteActive = useCallback(() => {
+    const zoomId = selectedZoomRef.current;
+    if (zoomId) {
+      apply(removeZoom(useProjectStore.getState().project, zoomId));
+      selectZoom(null);
+      return;
+    }
+    const captionId = selectedCaptionRef.current;
+    if (captionId) {
+      apply(removeCaption(useProjectStore.getState().project, captionId));
+      selectCaption(null);
+      return;
+    }
+    const ids = selectedIdsRef.current;
+    if (ids.length === 0) return;
+    const current = useProjectStore.getState().project;
+    const next = removeClips(current, ids);
+    if (next === current) return;
+    apply(next);
+    setSelection([], null);
+  }, [apply, selectZoom, selectCaption, setSelection]);
+
+  const resolveDropTrack = useCallback(
+    (sourceTrackId: string, clientY: number): DropTrack | null => {
+      const current = projectRef.current;
+      const source = current.tracks.find((track) => track.id === sourceTrackId);
+      const sourceLane = lanesRef.current.get(sourceTrackId);
+      if (!source || !sourceLane) return null;
+      const sourceRect = sourceLane.getBoundingClientRect();
+      for (const track of current.tracks) {
+        if (track.kind !== source.kind) continue;
+        const lane = lanesRef.current.get(track.id);
+        if (!lane) continue;
+        const rect = lane.getBoundingClientRect();
+        if (clientY >= rect.top && clientY <= rect.bottom) {
+          return { trackId: track.id, kind: track.kind, deltaY: rect.top - sourceRect.top };
+        }
+      }
+      return null;
+    },
+    [],
+  );
+
+  const setDropTarget = useCallback((trackId: string | null) => {
+    for (const [id, element] of lanesRef.current) {
+      element.dataset.dropTarget = id === trackId ? 'true' : 'false';
+    }
+  }, []);
+
+  const showGuides = useCallback((times: number[]) => {
+    const container = guidesRef.current;
+    if (!container) return;
+    const nodes = container.children;
+    for (let index = 0; index < nodes.length; index += 1) {
+      const node = nodes[index];
+      if (!(node instanceof HTMLElement)) continue;
+      const time = times[index];
+      if (time === undefined) {
+        node.style.opacity = '0';
+        continue;
+      }
+      node.style.opacity = '1';
+      node.style.transform = `translate3d(${LABEL_WIDTH + time * ppsRef.current}px, 0, 0)`;
+    }
+  }, []);
+
+  const seekFromPointer = useCallback((clientX: number, element: HTMLElement) => {
     const rect = element.getBoundingClientRect();
-    transport.seek(Math.min(xToTime(clientX - rect.left, pixelsPerSecond), duration));
-  };
+    transport.seek(xToTime(clientX - rect.left, ppsRef.current));
+  }, []);
+
+  const interactions = useMemo<TimelineInteractions>(
+    () => ({
+      selectClip,
+      selectOnly,
+      clearSelection,
+      moveClips: moveSelection,
+      trimClip: trim,
+      setFades,
+      splitClip,
+      resolveDropTrack,
+      setDropTarget,
+      showGuides,
+      seekFromPointer,
+      setTrackExtras: updateTrackExtras,
+      isSnappingEnabled: () => snapRef.current,
+    }),
+    [
+      selectClip,
+      selectOnly,
+      clearSelection,
+      moveSelection,
+      trim,
+      setFades,
+      splitClip,
+      resolveDropTrack,
+      setDropTarget,
+      showGuides,
+      seekFromPointer,
+      updateTrackExtras,
+    ],
+  );
+
+  const deleteSelection = useCallback(
+    (ripple: boolean) => {
+      const ids = selectedIdsRef.current;
+      if (ids.length === 0) return;
+      const current = useProjectStore.getState().project;
+      const next = ripple ? rippleDelete(current, ids) : removeClips(current, ids);
+      if (next === current) return;
+      commitTimelineProject(next);
+      setSelection([], null);
+    },
+    [setSelection],
+  );
+
+  const splitAtPlayhead = useCallback(() => {
+    const current = useProjectStore.getState().project;
+    const selected = selectedIdsRef.current;
+    const ids =
+      selected.length > 0
+        ? selected
+        : current.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
+    const time = transport.time;
+    const splittable = splittableClipsAtTime(current, ids, time);
+    if (splittable.length === 0) return;
+    apply(splitClipsAtTime(current, splittable, time));
+  }, [apply]);
+
+  const splitActive = useCallback(() => {
+    const captionId = selectedCaptionRef.current;
+    if (captionId) {
+      splitCaptionAt(captionId, transport.time);
+      return;
+    }
+    if (selectedZoomRef.current) return;
+    splitAtPlayhead();
+  }, [splitAtPlayhead, splitCaptionAt]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 's') {
+        event.preventDefault();
+        event.stopPropagation();
+        splitActive();
+        return;
+      }
+      if (key === 'm' && selectedCaptionRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        mergeCaptionWith(selectedCaptionRef.current);
+        return;
+      }
+      if (key === 'c') {
+        event.preventDefault();
+        event.stopPropagation();
+        setBladeMode((value) => !value);
+        return;
+      }
+      if (key === 'v') {
+        event.preventDefault();
+        event.stopPropagation();
+        setBladeMode(false);
+        return;
+      }
+      if (
+        (event.key === 'Backspace' || event.key === 'Delete') &&
+        (selectedIdsRef.current.length > 0 ||
+          selectedZoomRef.current !== null ||
+          selectedCaptionRef.current !== null)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.shiftKey && selectedIdsRef.current.length > 0) deleteSelection(true);
+        else deleteActive();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [splitActive, deleteActive, deleteSelection, mergeCaptionWith]);
+
+  useEffect(() => {
+    const element = scrollerRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const rect = element.getBoundingClientRect();
+        const cursorOffset = event.clientX - rect.left;
+        setPixelsPerSecond((previous) => {
+          const next = clampPixelsPerSecond(previous * Math.exp(-event.deltaY * 0.0015));
+          if (next === previous) return previous;
+          const anchor = timeAtCursor(element.scrollLeft, cursorOffset, previous);
+          requestAnimationFrame(() => {
+            element.scrollLeft = anchoredScrollLeft(anchor, next, cursorOffset);
+          });
+          return next;
+        });
+        return;
+      }
+      if (event.shiftKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        event.preventDefault();
+        element.scrollLeft += event.deltaY;
+      }
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const zoomBy = useCallback((factor: number) => {
+    const element = scrollerRef.current;
+    setPixelsPerSecond((previous) => {
+      const next = clampPixelsPerSecond(previous * factor);
+      if (!element || next === previous) return next;
+      const cursorOffset = element.clientWidth / 2;
+      const anchor = timeAtCursor(element.scrollLeft, cursorOffset, previous);
+      requestAnimationFrame(() => {
+        element.scrollLeft = anchoredScrollLeft(anchor, next, cursorOffset);
+      });
+      return next;
+    });
+  }, []);
+
+  const fitTimeline = useCallback(() => {
+    const element = scrollerRef.current;
+    if (!element) return;
+    const available = Math.max(80, element.clientWidth - LABEL_WIDTH - 32);
+    setPixelsPerSecond(clampPixelsPerSecond(available / Math.max(duration, 1)));
+    element.scrollLeft = 0;
+  }, [duration]);
+
+  const registerLane = useCallback((trackId: string, element: HTMLDivElement | null) => {
+    if (element) lanesRef.current.set(trackId, element);
+    else lanesRef.current.delete(trackId);
+  }, []);
+
+  const visibleRange = visibleTimeRange(viewport.scrollLeft, viewport.width, pixelsPerSecond);
+  const viewTop = viewport.scrollTop - RULER_HEIGHT;
+  const viewBottom = viewTop + viewport.height;
+  const visibleRows =
+    viewport.height === 0
+      ? layout.rows
+      : layout.rows.filter((row) => isRowVisible(row.top, row.height, viewTop, viewBottom, 240));
 
   return (
     <section
       className="flex h-full min-h-0 flex-col border-t border-white/5 bg-[#080c12]"
       data-testid="timeline"
     >
-      <TimelineToolbar pixelsPerSecond={pixelsPerSecond} onZoom={setPixelsPerSecond} />
-      <div className="relative min-h-0 flex-1 overflow-auto">
-        <div className="relative" style={{ width: LABEL_WIDTH + width }}>
-          <div className="sticky top-0 z-30 flex h-[30px] border-b border-white/5 bg-[#0a0f16]/95 backdrop-blur">
+      <TimelineToolbar
+        pixelsPerSecond={pixelsPerSecond}
+        onZoom={setPixelsPerSecond}
+        onZoomIn={() => zoomBy(1.3)}
+        onZoomOut={() => zoomBy(1 / 1.3)}
+        onFit={fitTimeline}
+        bladeMode={bladeMode}
+        onToggleBlade={() => setBladeMode((value) => !value)}
+        snapEnabled={snapEnabled}
+        onToggleSnap={() => setSnapEnabled((value) => !value)}
+        selectedCount={selectedIds.length + (selectedZoomId ? 1 : 0) + (selectedCaptionId ? 1 : 0)}
+        clipCount={selectedIds.length}
+        onSplit={splitActive}
+        onDelete={deleteActive}
+        onRippleDelete={() => deleteSelection(true)}
+      />
+
+      <div ref={scrollerRef} className="relative min-h-0 flex-1 overflow-auto">
+        <div
+          data-timeline-content
+          className="relative"
+          style={{ width: LABEL_WIDTH + contentWidth }}
+        >
+          <div
+            className="sticky top-0 z-30 flex border-b border-white/5 bg-[#0a0f16]/95 backdrop-blur"
+            style={{ height: RULER_HEIGHT }}
+          >
             <div
               className="sticky left-0 z-40 flex shrink-0 items-center gap-2 border-r border-white/5 bg-[#0a0f16] px-3"
               style={{ width: LABEL_WIDTH }}
             >
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-600">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-600">
                 Timeline
               </span>
               <span className="rounded bg-white/5 px-1 text-[10px] tabular-nums text-zinc-500">
                 {project.tracks.length}
               </span>
             </div>
-            <TimelineRuler duration={duration} pixelsPerSecond={pixelsPerSecond} onSeek={seek} />
+            <TimelineRuler
+              duration={duration}
+              pixelsPerSecond={pixelsPerSecond}
+              onSeek={seekFromPointer}
+            />
           </div>
 
-          {project.tracks.map((track) => (
-            <TrackRow
-              key={track.id}
-              track={track}
+          <div className="relative" style={{ height: layout.totalHeight }}>
+            <ZoomLane
+              top={layout.effectsTop}
+              height={layout.effectsHeight}
               pixelsPerSecond={pixelsPerSecond}
-              selectedClipId={selectedClipId}
-              onSeek={seek}
+              zooms={zooms}
+              selectedId={selectedZoomId}
+              visibleRange={visibleRange}
+              onSelect={selectZoom}
+              onAdd={addZoomAt}
+              onMove={moveZoomSegment}
+              onTrim={trimZoomSegment}
             />
-          ))}
 
-          <Playhead
-            pixelsPerSecond={pixelsPerSecond}
-            labelWidth={LABEL_WIDTH}
-            top={RULER_HEIGHT}
-            height={tracksHeight}
-          />
+            <div
+              className="absolute left-0 right-0 z-10 flex items-center"
+              style={{ top: layout.videoStripTop, height: TOP_STRIP_HEIGHT }}
+            >
+              <div
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-2 border-r border-white/5 bg-[#080c12] px-2.5"
+                style={{ width: LABEL_WIDTH }}
+              >
+                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-zinc-600">
+                  Video
+                </span>
+                <button
+                  type="button"
+                  onClick={() => addTrack('video')}
+                  className="ml-auto flex items-center gap-1 rounded-md border border-white/5 bg-white/[0.03] px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
+                  title="Add a video track above"
+                >
+                  <Plus className="size-3" />
+                  Track
+                </button>
+              </div>
+              <div className="h-px flex-1 bg-gradient-to-r from-white/10 to-transparent" />
+            </div>
+
+            {visibleRows.map((row) => {
+              const track = trackById.get(row.trackId);
+              if (!track) return null;
+              return (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  top={row.top}
+                  height={row.height}
+                  pixelsPerSecond={pixelsPerSecond}
+                  selectedIds={selectedIds}
+                  anySolo={anySolo}
+                  bladeMode={bladeMode}
+                  media={media}
+                  visibleRange={visibleRange}
+                  interactions={interactions}
+                  registerLane={registerLane}
+                />
+              );
+            })}
+
+            <div
+              className="absolute left-0 right-0 z-10 flex items-center"
+              style={{ top: layout.dividerTop, height: DIVIDER_HEIGHT }}
+            >
+              <div
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-y border-white/5 bg-[#080c12] px-2.5"
+                style={{ width: LABEL_WIDTH }}
+              >
+                <AudioLines className="size-3 text-violet-300/80" />
+                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-zinc-600">
+                  Audio
+                </span>
+              </div>
+              <div className="flex h-full flex-1 items-center">
+                <div className="h-px w-full bg-gradient-to-r from-violet-400/30 via-white/10 to-violet-400/30" />
+              </div>
+            </div>
+
+            <div
+              className="absolute left-0 right-0 z-10 flex items-center"
+              style={{ top: layout.bottomTop, height: BOTTOM_STRIP_HEIGHT }}
+            >
+              <div
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center border-r border-white/5 bg-[#080c12] px-2.5"
+                style={{ width: LABEL_WIDTH }}
+              >
+                <button
+                  type="button"
+                  onClick={() => addTrack('audio')}
+                  className="flex items-center gap-1 rounded-md border border-white/5 bg-white/[0.03] px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
+                  title="Add an audio track below"
+                >
+                  <Plus className="size-3" />
+                  Audio track
+                </button>
+              </div>
+              <div className="h-px flex-1 bg-gradient-to-r from-white/5 to-transparent" />
+            </div>
+
+            <CaptionLane
+              top={layout.captionsTop}
+              height={layout.captionsHeight}
+              pixelsPerSecond={pixelsPerSecond}
+              captions={captions}
+              selectedId={selectedCaptionId}
+              visibleRange={visibleRange}
+              onSelect={selectCaption}
+              onAdd={addCaptionAt}
+              onMove={moveCaptionSegment}
+              onTrim={trimCaptionSegment}
+              onUpdateText={updateCaption}
+              onSplit={splitCaptionAt}
+              onMerge={mergeCaptionWith}
+            />
+
+            <div ref={guidesRef} className="pointer-events-none absolute inset-0 z-40">
+              {[0, 1, 2].map((index) => (
+                <div
+                  key={index}
+                  data-guide
+                  className={cn(
+                    'absolute inset-y-0 left-0 w-px bg-emerald-300/80 shadow-[0_0_8px_rgba(110,231,183,0.7)] transition-opacity duration-75',
+                  )}
+                  style={{ opacity: 0, willChange: 'transform' }}
+                />
+              ))}
+            </div>
+
+            <Playhead
+              pixelsPerSecond={pixelsPerSecond}
+              labelWidth={LABEL_WIDTH}
+              height={layout.totalHeight}
+            />
+          </div>
         </div>
       </div>
     </section>
   );
 }
+
+/** Re-exported so callers can type a media provider without deep imports. */
+export type { TimelineMediaSource };
