@@ -1,0 +1,755 @@
+//! Cursor vision fallback.
+//!
+//! When the screen is recorded with the pointer baked into the frames (Wayland, where niri emits
+//! no cursor metadata) this module finds it: frame differencing proposes candidate regions, then a
+//! small set of arrow/pointer/I-beam silhouettes is matched at several scales with normalized
+//! cross-correlation. The input is a downscaled grayscale frame; the caller runs this on a worker
+//! thread, never on the render thread.
+//!
+//! The detector is deliberately conservative. On unfamiliar cursor themes it returns fewer samples
+//! rather than wrong ones; relative-delta fusion can coast between measurements.
+
+use std::sync::OnceLock;
+
+use ezdit_core::CursorShape;
+
+/// A frame in RGBA8, as delivered by the capture pipeline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// Tightly packed RGBA bytes, `width * height * 4` long.
+    pub data: Vec<u8>,
+    /// Frame width in pixels.
+    pub width: usize,
+    /// Frame height in pixels.
+    pub height: usize,
+}
+
+/// A downscaled grayscale working frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GrayFrame {
+    /// Luma values in `0..=255`.
+    pub data: Vec<f32>,
+    /// Working width in pixels.
+    pub width: usize,
+    /// Working height in pixels.
+    pub height: usize,
+    /// Downscale factor applied to the input frame.
+    pub factor: usize,
+}
+
+/// One cursor hit in a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CursorDetection {
+    /// Normalized `(0..=1)` position of the cursor hotspot in the full frame.
+    pub x: f64,
+    /// Normalized `(0..=1)` position of the cursor hotspot in the full frame.
+    pub y: f64,
+    /// Classified shape.
+    pub shape: CursorShape,
+    /// Template correlation confidence in `0..=1`.
+    pub confidence: f64,
+    /// Matched template scale relative to the 16 px base sprite.
+    pub scale: f64,
+}
+
+/// Detector tuning. Fill the rest with [`Default`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CursorVisionOptions {
+    /// Longest edge of the working grayscale frame.
+    pub max_width: usize,
+    /// Minimum correlation score to accept a detection.
+    pub min_confidence: f64,
+    /// Per-pixel luma change that counts as motion.
+    pub diff_threshold: f32,
+    /// Minimum connected-component area in working pixels.
+    pub min_area: usize,
+    /// Maximum motion candidates scored per frame.
+    pub max_candidates: usize,
+    /// Local search radius around each candidate, in working pixels.
+    pub search_radius: i32,
+}
+
+impl Default for CursorVisionOptions {
+    fn default() -> Self {
+        Self {
+            max_width: DEFAULT_MAX_WIDTH,
+            min_confidence: DEFAULT_MIN_CONFIDENCE,
+            diff_threshold: DEFAULT_DIFF_THRESHOLD,
+            min_area: DEFAULT_MIN_AREA,
+            max_candidates: DEFAULT_MAX_CANDIDATES,
+            search_radius: DEFAULT_SEARCH_RADIUS,
+        }
+    }
+}
+
+const DEFAULT_MAX_WIDTH: usize = 960;
+const DEFAULT_MIN_CONFIDENCE: f64 = 0.55;
+const DEFAULT_DIFF_THRESHOLD: f32 = 14.0;
+const DEFAULT_MIN_AREA: usize = 4;
+const DEFAULT_MAX_CANDIDATES: usize = 4;
+const DEFAULT_SEARCH_RADIUS: i32 = 12;
+
+type BaseShape = &'static str;
+
+const ARROW: [&str; 16] = [
+    "X...............",
+    "XX..............",
+    "X#X.............",
+    "X##X............",
+    "X###X...........",
+    "X####X..........",
+    "X#####X.........",
+    "X######X........",
+    "X#######X.......",
+    "X########X......",
+    "X#########X.....",
+    "X######XXXXX....",
+    "X####X..X.......",
+    "X###X...X.......",
+    "X##X....X.......",
+    "XX......X.......",
+];
+const POINTER: [&str; 16] = [
+    "....XX..........",
+    "...X##X.........",
+    "...X##X.........",
+    "...X##X.........",
+    "...X##X.........",
+    "...X##X.........",
+    "...X##XXXX......",
+    "...X##X##XX.....",
+    "X..X##X####X....",
+    "XX.X#######X....",
+    "X#XX#######X....",
+    ".X##########X...",
+    "..X#########X...",
+    "...X########X...",
+    "....XXXXXXXX....",
+    "................",
+];
+const TEXT: [&str; 16] = [
+    "X..X............",
+    "X..X............",
+    ".XX.............",
+    ".XX.............",
+    "..X.............",
+    "..X.............",
+    "..X.............",
+    "..X.............",
+    "..X.............",
+    "..X.............",
+    "..X.............",
+    ".XX.............",
+    ".XX.............",
+    "X..X............",
+    "X..X............",
+    "................",
+];
+
+fn art(base: BaseShape) -> &'static [&'static str; 16] {
+    match base {
+        "pointer" => &POINTER,
+        "text" => &TEXT,
+        _ => &ARROW,
+    }
+}
+
+fn base_shape(shape: CursorShape) -> Option<BaseShape> {
+    match shape {
+        CursorShape::Arrow => Some("arrow"),
+        CursorShape::Pointer | CursorShape::Grab | CursorShape::Grabbing => Some("pointer"),
+        CursorShape::Text | CursorShape::Crosshair => Some("text"),
+        CursorShape::Other => None,
+    }
+}
+
+fn art_pixel(art: &[&str; 16], x: usize, y: usize) -> i32 {
+    match art[y].as_bytes().get(x) {
+        Some(b'#') => 235,
+        Some(b'X') => 25,
+        _ => -1,
+    }
+}
+
+fn hotspot(base: BaseShape) -> (f64, f64) {
+    match base {
+        "pointer" => (0.3, 0.04),
+        "text" => (0.5, 0.5),
+        _ => (0.04, 0.04),
+    }
+}
+
+struct Template {
+    shape: CursorShape,
+    base: BaseShape,
+    size: usize,
+    scale: f64,
+    values: Vec<f32>,
+    coords: Vec<i32>,
+    sum: f64,
+    sum_sq: f64,
+}
+
+fn build_template(shape: CursorShape, base: BaseShape, scale: f64) -> Template {
+    let size = ((16.0 * scale).round() as usize).max(8);
+    let mut values = vec![0.0_f32; size * size];
+    let mut coords = Vec::new();
+    let mut sum = 0.0_f64;
+    let mut sum_sq = 0.0_f64;
+    let sprite = art(base);
+    for y in 0..size {
+        for x in 0..size {
+            let sx = ((x * 16) / size).min(15);
+            let sy = ((y * 16) / size).min(15);
+            let value = art_pixel(sprite, sx, sy);
+            if value < 0 {
+                continue;
+            }
+            values[y * size + x] = value as f32;
+            coords.push(x as i32);
+            coords.push(y as i32);
+            let value = f64::from(value);
+            sum += value;
+            sum_sq += value * value;
+        }
+    }
+    Template {
+        shape,
+        base,
+        size,
+        scale,
+        values,
+        coords,
+        sum,
+        sum_sq,
+    }
+}
+
+fn templates() -> &'static [Template] {
+    static TEMPLATES: OnceLock<Vec<Template>> = OnceLock::new();
+    TEMPLATES.get_or_init(|| {
+        let mut all = Vec::with_capacity(9);
+        for shape in [CursorShape::Arrow, CursorShape::Pointer, CursorShape::Text] {
+            let Some(base) = base_shape(shape) else {
+                continue;
+            };
+            for scale in [0.75_f64, 1.0, 1.6] {
+                all.push(build_template(shape, base, scale));
+            }
+        }
+        all
+    })
+}
+
+/// Rasterizes a cursor silhouette; useful for tests, tooling and the editor's cursor sprite.
+#[must_use]
+pub fn build_cursor_mask(shape: CursorShape, size: usize) -> Vec<u8> {
+    let base = base_shape(shape).unwrap_or("arrow");
+    let sprite = art(base);
+    let mut out = vec![0_u8; size * size];
+    for y in 0..size {
+        for x in 0..size {
+            let sx = ((x * 16) / size).min(15);
+            let sy = ((y * 16) / size).min(15);
+            out[y * size + x] = art_pixel(sprite, sx, sy).max(0) as u8;
+        }
+    }
+    out
+}
+
+/// Downsamples RGBA to a grayscale working frame.
+#[must_use]
+pub fn to_gray(frame: &Frame, max_width: usize) -> GrayFrame {
+    if frame.width == 0 || frame.height == 0 {
+        return GrayFrame::default();
+    }
+    let factor = frame.width.div_ceil(max_width.max(1)).max(1);
+    let width = frame.width / factor;
+    let height = frame.height / factor;
+    let mut data = vec![0.0_f32; width * height];
+    for y in 0..height {
+        for x in 0..width {
+            let mut total = 0.0_f64;
+            let mut count = 0_u32;
+            for oy in 0..factor {
+                let sy = y * factor + oy;
+                if sy >= frame.height {
+                    break;
+                }
+                for ox in 0..factor {
+                    let sx = x * factor + ox;
+                    if sx >= frame.width {
+                        break;
+                    }
+                    let index = (sy * frame.width + sx) * 4;
+                    let channel = |offset: usize| {
+                        f64::from(frame.data.get(index + offset).copied().unwrap_or(0))
+                    };
+                    total += 0.299 * channel(0) + 0.587 * channel(1) + 0.114 * channel(2);
+                    count += 1;
+                }
+            }
+            data[y * width + x] = if count > 0 {
+                (total / f64::from(count)) as f32
+            } else {
+                0.0
+            };
+        }
+    }
+    GrayFrame {
+        data,
+        width,
+        height,
+        factor,
+    }
+}
+
+fn score_at(gray: &GrayFrame, template: &Template, left: i32, top: i32) -> f64 {
+    let size = template.size as i32;
+    if left < 0 || top < 0 || left + size > gray.width as i32 || top + size > gray.height as i32 {
+        return -1.0;
+    }
+    let count = (template.coords.len() / 2) as f64;
+    let mut frame_sum = 0.0_f64;
+    let mut frame_sum_sq = 0.0_f64;
+    let mut dot = 0.0_f64;
+    let mut index = 0;
+    while index + 1 < template.coords.len() {
+        let tx = template.coords[index];
+        let ty = template.coords[index + 1];
+        index += 2;
+        let value = f64::from(gray.data[(top + ty) as usize * gray.width + (left + tx) as usize]);
+        frame_sum += value;
+        frame_sum_sq += value * value;
+        dot += value * f64::from(template.values[ty as usize * template.size + tx as usize]);
+    }
+    let frame_var = count * frame_sum_sq - frame_sum * frame_sum;
+    let template_var = count * template.sum_sq - template.sum * template.sum;
+    if frame_var <= 1e-6 || template_var <= 1e-6 {
+        return -1.0;
+    }
+    (count * dot - frame_sum * template.sum) / (frame_var * template_var).sqrt()
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Center {
+    x: f64,
+    y: f64,
+}
+
+fn component_centers(
+    previous: &GrayFrame,
+    current: &GrayFrame,
+    threshold: f32,
+    min_area: usize,
+    max_candidates: usize,
+) -> Vec<Center> {
+    if previous.width != current.width || previous.height != current.height {
+        return Vec::new();
+    }
+    let width = current.width;
+    let height = current.height;
+    let mut mask = vec![0_u8; width * height];
+    for (index, slot) in mask.iter_mut().enumerate() {
+        let delta = (current.data[index] - previous.data[index]).abs();
+        *slot = u8::from(delta > threshold);
+    }
+    let mut centers = Vec::new();
+    let mut stack = Vec::new();
+    for start in 0..mask.len() {
+        if mask[start] != 1 {
+            continue;
+        }
+        mask[start] = 2;
+        stack.clear();
+        stack.push(start);
+        let mut area = 0_usize;
+        let mut sum_x = 0_usize;
+        let mut sum_y = 0_usize;
+        while let Some(index) = stack.pop() {
+            let x = index % width;
+            let y = index / width;
+            area += 1;
+            sum_x += x;
+            sum_y += y;
+            if area > width * height / 4 {
+                break;
+            }
+            if x > 0 && mask[index - 1] == 1 {
+                mask[index - 1] = 2;
+                stack.push(index - 1);
+            }
+            if x + 1 < width && mask[index + 1] == 1 {
+                mask[index + 1] = 2;
+                stack.push(index + 1);
+            }
+            if y > 0 && mask[index - width] == 1 {
+                mask[index - width] = 2;
+                stack.push(index - width);
+            }
+            if y + 1 < height && mask[index + width] == 1 {
+                mask[index + width] = 2;
+                stack.push(index + width);
+            }
+        }
+        if area >= min_area {
+            centers.push(Center {
+                x: sum_x as f64 / area as f64,
+                y: sum_y as f64 / area as f64,
+            });
+        }
+    }
+    let center_x = width as f64 / 2.0;
+    let center_y = height as f64 / 2.0;
+    centers.sort_by(|a, b| {
+        let da = (a.x - center_x).powi(2) + (a.y - center_y).powi(2);
+        let db = (b.x - center_x).powi(2) + (b.y - center_y).powi(2);
+        da.total_cmp(&db)
+    });
+    centers.truncate(max_candidates);
+    centers
+}
+
+struct Best {
+    score: f64,
+    template: &'static Template,
+    left: i32,
+    top: i32,
+}
+
+fn search(gray: &GrayFrame, centers: &[Center], radius: i32) -> Option<(CursorDetection, f64)> {
+    let mut best: Option<Best> = None;
+    for center in centers {
+        for template in templates() {
+            let base_left = (center.x - template.size as f64 / 2.0).round() as i32;
+            let base_top = (center.y - template.size as f64 / 2.0).round() as i32;
+            for oy in -radius..=radius {
+                for ox in -radius..=radius {
+                    let left = base_left + ox;
+                    let top = base_top + oy;
+                    let score = score_at(gray, template, left, top);
+                    let better = best.as_ref().is_none_or(|current| score > current.score);
+                    if better {
+                        best = Some(Best {
+                            score,
+                            template,
+                            left,
+                            top,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    let mut best = best?;
+
+    // Refine the winning template at single-pixel resolution.
+    let winner = best.template;
+    let winner_left = best.left;
+    let winner_top = best.top;
+    for oy in -2_i32..=2 {
+        for ox in -2_i32..=2 {
+            let left = winner_left + ox;
+            let top = winner_top + oy;
+            let score = score_at(gray, winner, left, top);
+            if score > best.score {
+                best = Best {
+                    score,
+                    template: winner,
+                    left,
+                    top,
+                };
+            }
+        }
+    }
+
+    let (hotspot_x, hotspot_y) = hotspot(best.template.base);
+    let size = best.template.size as f64;
+    let detection = CursorDetection {
+        x: (f64::from(best.left) + hotspot_x * size) / gray.width as f64,
+        y: (f64::from(best.top) + hotspot_y * size) / gray.height as f64,
+        shape: best.template.shape,
+        confidence: best.score.max(0.0),
+        scale: best.template.scale,
+    };
+    Some((detection, best.score))
+}
+
+/// Cheap whole-frame pass used only when there is no motion to propose candidates.
+fn coarse_centers(gray: &GrayFrame) -> Vec<Center> {
+    let step = 4_i32;
+    let mut centers = Vec::new();
+    for template in templates().iter().filter(|item| item.scale == 1.0) {
+        let mut best = 0.25_f64;
+        let mut best_center: Option<Center> = None;
+        let mut top = 0_i32;
+        while top + template.size as i32 <= gray.height as i32 {
+            let mut left = 0_i32;
+            while left + template.size as i32 <= gray.width as i32 {
+                let score = score_at(gray, template, left, top);
+                if score > best {
+                    best = score;
+                    best_center = Some(Center {
+                        x: f64::from(left) + template.size as f64 / 2.0,
+                        y: f64::from(top) + template.size as f64 / 2.0,
+                    });
+                }
+                left += step;
+            }
+            top += step;
+        }
+        if let Some(center) = best_center {
+            centers.push(center);
+        }
+    }
+    centers
+}
+
+/// Finds the cursor in a frame.
+///
+/// `previous` is only used to propose candidates; pass [`None`] on the first frame.
+#[must_use]
+pub fn detect_cursor(
+    frame: &Frame,
+    previous: Option<&Frame>,
+    options: CursorVisionOptions,
+) -> Option<CursorDetection> {
+    let current = to_gray(frame, options.max_width);
+    if current.width < 32 || current.height < 32 {
+        return None;
+    }
+    let previous_gray = previous.map(|previous| to_gray(previous, options.max_width));
+    let mut centers = previous_gray
+        .as_ref()
+        .map(|previous| {
+            component_centers(
+                previous,
+                &current,
+                options.diff_threshold,
+                options.min_area,
+                options.max_candidates,
+            )
+        })
+        .unwrap_or_default();
+    if centers.is_empty() {
+        centers = coarse_centers(&current);
+    }
+    let (detection, _) = search(&current, &centers, options.search_radius)?;
+    (detection.confidence >= options.min_confidence).then_some(detection)
+}
+
+/// Stateful detector used by the cursor-vision worker.
+#[derive(Clone, Debug, Default)]
+pub struct CursorDetector {
+    previous: Option<GrayFrame>,
+    last: Option<CursorDetection>,
+    max_width: usize,
+    min_confidence: f64,
+}
+
+impl CursorDetector {
+    /// Creates a detector tuned by `options`.
+    #[must_use]
+    pub fn new(options: CursorVisionOptions) -> Self {
+        Self {
+            previous: None,
+            last: None,
+            max_width: options.max_width,
+            min_confidence: options.min_confidence,
+        }
+    }
+
+    /// Runs detection on one frame, reusing the previous frame for motion candidates.
+    pub fn detect(&mut self, frame: &Frame) -> Option<CursorDetection> {
+        let current = to_gray(frame, self.max_width);
+        if current.width < 32 || current.height < 32 {
+            return None;
+        }
+        let mut centers = match &self.previous {
+            Some(previous) if previous.width == current.width => component_centers(
+                previous,
+                &current,
+                DEFAULT_DIFF_THRESHOLD,
+                DEFAULT_MIN_AREA,
+                DEFAULT_MAX_CANDIDATES,
+            ),
+            _ => Vec::new(),
+        };
+        if let Some(last) = self.last {
+            centers.push(Center {
+                x: last.x * current.width as f64,
+                y: last.y * current.height as f64,
+            });
+        }
+        if centers.is_empty() {
+            centers = coarse_centers(&current);
+        }
+        let found = search(&current, &centers, DEFAULT_SEARCH_RADIUS);
+        self.previous = Some(current);
+        match found {
+            Some((detection, _)) if detection.confidence >= self.min_confidence => {
+                self.last = Some(detection);
+                Some(detection)
+            }
+            _ => None,
+        }
+    }
+
+    /// Forgets the previous frame and the last detection.
+    pub fn reset(&mut self) {
+        self.previous = None;
+        self.last = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blank(width: usize, height: usize) -> Frame {
+        Frame {
+            data: vec![128; width * height * 4],
+            width,
+            height,
+        }
+    }
+
+    fn background(width: usize, height: usize) -> Frame {
+        let mut data = vec![0_u8; width * height * 4];
+        for y in 0..height {
+            for x in 0..width {
+                let value = (45 + (x * 13 + y * 7) % 70) as u8;
+                let index = (y * width + x) * 4;
+                data[index] = value;
+                data[index + 1] = value;
+                data[index + 2] = value;
+                data[index + 3] = 255;
+            }
+        }
+        Frame {
+            data,
+            width,
+            height,
+        }
+    }
+
+    fn draw_mask(frame: &mut Frame, mask: &[u8], size: usize, left: usize, top: usize) {
+        for y in 0..size {
+            for x in 0..size {
+                let value = mask[y * size + x];
+                if value == 0 {
+                    continue;
+                }
+                let index = ((top + y) * frame.width + left + x) * 4;
+                frame.data[index] = value;
+                frame.data[index + 1] = value;
+                frame.data[index + 2] = value;
+            }
+        }
+    }
+
+    #[test]
+    fn mask_is_white_for_fill_and_dark_for_outline() {
+        let mask = build_cursor_mask(CursorShape::Arrow, 16);
+        assert_eq!(mask.len(), 256);
+        assert_eq!(mask[0], 25); // outline at the top-left
+        assert_eq!(mask[33], 235); // fill just inside it
+        assert_eq!(mask[249], 0); // transparent tail of the arrow
+    }
+
+    #[test]
+    fn gray_conversion_downscales_to_the_working_width() {
+        let frame = blank(2000, 1000);
+        let gray = to_gray(&frame, 960);
+        assert_eq!(gray.factor, 3);
+        assert_eq!((gray.width, gray.height), (666, 333));
+        assert!(gray.data.iter().all(|value| (*value - 128.0).abs() < 1e-3));
+    }
+
+    #[test]
+    fn gray_conversion_rejects_empty_frames() {
+        let gray = to_gray(
+            &Frame {
+                data: Vec::new(),
+                width: 0,
+                height: 0,
+            },
+            960,
+        );
+        assert_eq!(gray, GrayFrame::default());
+    }
+
+    #[test]
+    fn flat_frames_never_detect_a_cursor() {
+        let frame = blank(320, 240);
+        assert_eq!(
+            detect_cursor(&frame, None, CursorVisionOptions::default()),
+            None
+        );
+        let mut detector = CursorDetector::new(CursorVisionOptions::default());
+        assert_eq!(detector.detect(&frame), None);
+    }
+
+    #[test]
+    fn tiny_frames_are_ignored() {
+        let frame = blank(16, 16);
+        assert_eq!(
+            detect_cursor(&frame, None, CursorVisionOptions::default()),
+            None
+        );
+    }
+
+    #[test]
+    fn detects_an_arrow_that_moved_between_frames() {
+        const SIZE: usize = 16;
+        let mask = build_cursor_mask(CursorShape::Arrow, SIZE);
+        let mut previous = background(320, 180);
+        draw_mask(&mut previous, &mask, SIZE, 90, 60);
+        let mut current = background(320, 180);
+        draw_mask(&mut current, &mask, SIZE, 100, 60);
+
+        let detection = detect_cursor(&current, Some(&previous), CursorVisionOptions::default())
+            .expect("arrow detection");
+        assert_eq!(detection.shape, CursorShape::Arrow);
+        assert!(
+            detection.confidence > 0.8,
+            "confidence {}",
+            detection.confidence
+        );
+        assert!((detection.x * 320.0 - (100.0 + 0.04 * SIZE as f64)).abs() < 1.0);
+        assert!((detection.y * 180.0 - (60.0 + 0.04 * SIZE as f64)).abs() < 1.0);
+    }
+
+    #[test]
+    fn recognises_the_pointer_silhouette() {
+        const SIZE: usize = 16;
+        let mask = build_cursor_mask(CursorShape::Pointer, SIZE);
+        let mut frame = background(320, 180);
+        draw_mask(&mut frame, &mask, SIZE, 150, 40);
+
+        let detection =
+            detect_cursor(&frame, None, CursorVisionOptions::default()).expect("pointer detection");
+        assert_eq!(detection.shape, CursorShape::Pointer);
+        assert!(
+            detection.confidence > 0.7,
+            "confidence {}",
+            detection.confidence
+        );
+    }
+
+    #[test]
+    fn stateful_detector_tracks_across_frames() {
+        const SIZE: usize = 16;
+        let mask = build_cursor_mask(CursorShape::Arrow, SIZE);
+        let mut detector = CursorDetector::new(CursorVisionOptions::default());
+
+        let mut first = background(320, 180);
+        draw_mask(&mut first, &mask, SIZE, 80, 50);
+        assert!(detector.detect(&first).is_some());
+
+        let mut second = background(320, 180);
+        draw_mask(&mut second, &mask, SIZE, 120, 50);
+        let detection = detector.detect(&second).expect("tracked detection");
+        assert!((detection.x * 320.0 - 120.6).abs() < 1.0);
+    }
+}
