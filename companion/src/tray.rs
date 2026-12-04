@@ -18,9 +18,10 @@ use winit::window::WindowId;
 
 use crate::assets;
 use crate::backend;
-use crate::hub::Hub;
+use crate::hub::{ConnectionState, Hub};
 use crate::platform;
 
+const MENU_TOGGLE: &str = "toggle";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
 
@@ -115,8 +116,12 @@ impl ApplicationHandler for TrayApp {
 
 struct TrayUi {
     tray: TrayIcon,
+    menu: Menu,
+    status_menu: Submenu,
     status: MenuItem,
+    toggle: MenuItem,
     status_text: String,
+    status_visible: bool,
 }
 
 impl TrayUi {
@@ -124,13 +129,14 @@ impl TrayUi {
         let status_text = format!("● {}", status_text(config));
 
         let status = MenuItem::new(status_text.clone(), false, None);
-        let status_menu = Submenu::with_items("Show status", true, &[&status])
+        let status_menu = Submenu::with_items("Status", true, &[&status])
             .map_err(|error| format!("cannot build the status menu: {error}"))?;
 
+        let toggle = MenuItem::with_id(MENU_TOGGLE, "Hide status", true, None);
         let open = MenuItem::with_id(MENU_OPEN, "Open ezdit", true, None);
         let quit = MenuItem::with_id(MENU_QUIT, "Quit", true, None);
         let separator = PredefinedMenuItem::separator();
-        let menu = Menu::with_items(&[&status_menu, &open, &separator, &quit])
+        let menu = Menu::with_items(&[&toggle, &status_menu, &open, &separator, &quit])
             .map_err(|error| format!("cannot build the tray menu: {error}"))?;
 
         #[cfg(target_os = "macos")]
@@ -142,7 +148,7 @@ impl TrayUi {
         let tray = TrayIconBuilder::new()
             .with_id(assets::APP_ID)
             .with_tooltip(tooltip(config))
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(true)
             .with_icon(icon);
 
@@ -155,8 +161,12 @@ impl TrayUi {
 
         Ok(Self {
             tray,
+            menu,
+            status_menu,
             status,
+            toggle,
             status_text,
+            status_visible: true,
         })
     }
 
@@ -164,6 +174,7 @@ impl TrayUi {
     fn tick(&mut self, config: &Config) -> bool {
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             match event.id.as_ref() {
+                MENU_TOGGLE => self.toggle_status(),
                 MENU_OPEN => {
                     if let Err(error) = platform::open_url(platform::EDITOR_URL) {
                         eprintln!("{error}");
@@ -176,6 +187,25 @@ impl TrayUi {
 
         self.refresh(config);
         false
+    }
+
+    /// There is no window in the tray-only build, so Show/Hide controls the
+    /// status entry itself. Show always brings back the live status text.
+    fn toggle_status(&mut self) {
+        self.status_visible = !self.status_visible;
+        self.toggle.set_text(if self.status_visible {
+            "Hide status"
+        } else {
+            "Show status"
+        });
+        let result = if self.status_visible {
+            self.menu.insert(&self.status_menu, 1)
+        } else {
+            self.menu.remove(&self.status_menu)
+        };
+        if let Err(error) = result {
+            eprintln!("warning: cannot update the tray status entry: {error}");
+        }
     }
 
     fn refresh(&mut self, config: &Config) {
@@ -197,7 +227,7 @@ fn status_text(config: &Config) -> String {
     }
     match config.port {
         None => "Starting the local bridge…".into(),
-        Some(_) if config.hub.connected_clients() > 0 => {
+        Some(_) if config.hub.connection() == ConnectionState::Connected => {
             if config.hub.session_active() {
                 "Connected to the editor · recording".into()
             } else {
