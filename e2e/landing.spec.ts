@@ -21,7 +21,7 @@ test('landing renders at the root with a real editor frame', async ({ page }) =>
   );
   await expect(page.getByRole('link', { name: /Get the companion/ })).toHaveAttribute(
     'href',
-    /github\.com\/diegraldev\/ezdit\/releases/,
+    /^https:\/\/github\.com\/diegraldev\/ezdit\/releases/,
   );
   await expect(page.getByAltText(/The ezdit editor showing/)).toBeVisible();
   await expect(page.locator('[data-timeline]')).toBeVisible();
