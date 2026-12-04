@@ -900,9 +900,9 @@ PR: <URL>
 | T1.2a | todo  |                 |                                                                                     |
 | T1.2b | todo  |                 |                                                                                     |
 | T1.3  | done  | #62 (`5c2b498`) | Fuse, screen_map, buffer, cursor_vision (G0), 29 tests + 2 golden @ 1e-6            |
-| T1.4  | todo  |                 |                                                                                     |
+| T1.4  | done  | #67 (`d238f88`) | SceneBuilder (0 steady-state allocs), layout, captions/keys/blur, 6 golden @ 1e-6   |
 | T1.5  | done  | #61 (`144f56f`) | Pure audio plan (envelope/schedule/mix/chunks/audio_math), 5 golden @ 1e-6          |
-| T1.6  | todo  |                 |                                                                                     |
+| T1.6  | done  | #68 (`2b5ca01`) | Timeline math, pending ops, selection, gestures, viewport, placement, 8 golden      |
 | T1.7  | todo  |                 |                                                                                     |
 | T2.1  | todo  |                 |                                                                                     |
 | T2.2a | todo  |                 |                                                                                     |
