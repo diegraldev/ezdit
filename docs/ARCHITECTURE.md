@@ -351,6 +351,24 @@ Audio playback/export shares decoded `AudioBuffer`s: range decoding is streamed 
 `AudioBufferSink`, so only the requested window is materialized. `PeakAccumulator` turns those
 chunks into waveform peaks without holding the whole track.
 
+### Preview audio
+
+`src/engine/audio/schedule.ts` is the pure preview planner. `planAudioWindow(project, from,
+horizon)` returns window-clipped segments with their source offset, gain and a piecewise-linear
+envelope. It reuses `envelope.ts` (volume, schema fades, equal-power crossfades, mute/solo), so the
+preview matches the mixdown. A segment that starts inside the window starts at the gain already
+reached, and a crossfade is approximated with enough linear points to stay within 0.3% of the
+equal-power curve.
+
+`src/engine/audio/playback.ts` (`PreviewAudio`) schedules those segments on a lazily created
+`AudioContext`. Playback advances in 10 s chunks with a 2.5 s preload; each chunk is decoded through
+the shared media engine (`decodeAudio`), stored in an LRU keyed by asset + source window, and
+scheduled with a per-clip `GainNode`. Timeline time is anchored to `AudioContext.currentTime`, so a
+slow decode starts the source at the correct offset instead of drifting. Pause/seek stops every
+node and suspends the context; volume/fade edits update live nodes, while timing/mute/solo edits
+restart cleanly. `usePreviewAudio` owns one instance in the shell and subscribes to `transport`
+directly; React never renders at playback rate.
+
 ## Export pipeline
 
 1. Validate capability with `getFirstEncodableVideoCodec(['avc','hevc','vp9','av1'])`.
