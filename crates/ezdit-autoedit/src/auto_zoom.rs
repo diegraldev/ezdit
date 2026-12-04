@@ -679,6 +679,10 @@ fn remove_clip_blocks(blocks: &[ZoomSegment], clip_id: &ClipId) -> Vec<ZoomSegme
 }
 
 /// Applies a zoom plan to a project, returning the project unchanged when nothing moves.
+///
+/// Returns the input unchanged when `clip_id` is missing; use
+/// [`apply_auto_zoom_with_options`] when the caller needs to surface
+/// [`AutoZoomError::UnknownClip`].
 #[must_use]
 pub fn apply_auto_zoom_to_project(
     project: &Project,

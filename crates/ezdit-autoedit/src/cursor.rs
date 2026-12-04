@@ -542,9 +542,8 @@ impl CursorOverlay {
         }
 
         let appearance_size = cursor_appearance_size(self.cursor.shape, self.size);
-        let clip_id = self.clip_id.clone();
-        if self.out.clip_id != clip_id {
-            self.out.clip_id = clip_id;
+        if self.out.clip_id.as_ref() != self.clip_id.as_ref() {
+            self.out.clip_id = self.clip_id.clone();
         }
         self.out.x = self.cursor.x;
         self.out.y = self.cursor.y;
