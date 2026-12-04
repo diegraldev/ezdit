@@ -909,7 +909,7 @@ PR: <URL>
 | T2.2b | todo  |                 |                                                                                     |
 | T2.3  | done  | #70 (`e5569b2`) | cpal playback, realtime no-alloc mixer, atomic clock, offline 48kHz mixdown         |
 | T2.4  | todo  |                 |                                                                                     |
-| T2.5C | todo  |                 |                                                                                     |
+| T2.5C | done  | #78 (`9eac208`) | RecordingSession, state machine, fMP4 writer, cpal mic, telemetry, 32 tests         |
 | T2.5L | todo  |                 |                                                                                     |
 | T2.5M | todo  |                 |                                                                                     |
 | T2.5W | todo  |                 |                                                                                     |
