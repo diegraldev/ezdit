@@ -213,14 +213,40 @@ take does not need to fit in RAM.
 
 ## ML
 
-- **Webcam matte**: MediaPipe `ImageSegmenter` in `VIDEO` mode with GPU delegate. Each frame yields
-  a confidence mask; the compositor samples it as an alpha texture (edge soften + spill suppression
-  in the shader). Runs off the render thread where possible.
-- **Subtitles**: transformers.js `pipeline('automatic-speech-recognition', 'whisper-base')` on
-  WebGPU, WASM fallback. Audio is resampled to 16 kHz, chunked with overlap, and word timestamps are
-  mapped back to timeline seconds. Results are ordinary captions and fully editable.
+Everything under `src/ml` is lazy: runtimes, models and workers are dynamic imports, and no ML
+code sits on the preview or export critical path. Models are self-hosted or cached; media never
+leaves the browser. Assets and licensing are documented in `public/models/README.md`.
 
-Both are lazy-loaded, cache weights in the browser, and never upload media.
+- **Webcam matte** — `createMatteProcessor(options) → { process(frame, time), dispose() }`.
+  MediaPipe `ImageSegmenter` (selfie multiclass) runs in `VIDEO` mode inside a worker. Frames are
+  downscaled to 512 px, the confidence masks become `alpha = 1 - background`, then
+  `MaskSmoother` applies temporal lerp (0.35), an optional soft threshold and a feathered edge.
+  `process` resolves to `Mask { width, height, alpha: Float32Array, timestamp }` at up to
+  `maxFps` (24 default); lower calls return the previous mask. Pass `offline: true` with a fresh
+  processor for export: every frame is segmented in order with no throttle. The worker owns and
+  closes the transferred `VideoFrame`/`ImageBitmap`. The compositor samples the mask as an alpha
+  texture.
+- **Transcription** — `transcribeAudio(audio, sampleRate, options) → Transcript` in a worker.
+  Audio is resampled to 16 kHz mono and split into 30 s chunks with 2 s overlap; words from the
+  overlap are de-duplicated, so timings stay continuous. `whisper-base_timestamped` on WebGPU
+  (`encoder fp16`, `decoder q4`) falls back to WASM (`q8`). `language` forces a language; omit it
+  (or pass `'auto'`) and Whisper detects it per chunk. Progress events report loading and chunk
+  completion; `AbortSignal` cancels and terminates the worker.
+- **Captions** — `layoutCaptions(words, options) → Caption[]` groups `CaptionWord[]` into at most
+  42 chars × 2 lines, 6 s, breaking on pauses and sentence punctuation while keeping every word's
+  timing for karaoke. `editCaptionText`, `splitCaption` and `mergeCaptions` are the pure timeline
+  lane helpers: editing re-spreads word timings proportionally inside the same block range.
+  Results are ordinary `Caption` objects from `src/state/schema.ts`.
+- **Speech activity** — `detectSpeech(audio, sampleRate) → [start, end][]` is a deterministic
+  energy + zero-crossing VAD with an adaptive noise floor, hangover and padding. It needs no model,
+  so auto-edit can compress idle stretches (`detectIdle`) during preview.
+
+Both models are fetched once with progress (`downloadModel`) and cached in Cache Storage — the
+matte model in `ezdit-models-v1`, Whisper in transformers.js' `transformers-cache` — with an OPFS
+fallback for `fetchModelAsset`. The matte worker serves weights and its WASM binary from that
+cache; MediaPipe's ESM loader script is fetched by the library itself (browser HTTP cache, or a
+service-worker route when WS-11 adds one). The service worker skips `public/models/**`; see
+`public/models/README.md` for the self-hosting layout.
 
 ## Persistence
 
