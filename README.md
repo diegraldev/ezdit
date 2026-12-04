@@ -1,10 +1,13 @@
-<img src="assets/icon.png?v=7" width="56" height="56" alt="ezdit icon" />
+<p align="center">
+  <img src="assets/icon.png?v=7" width="200" alt="ezdit" />
+</p>
 
-# ezdit
+<h1 align="center">ezdit</h1>
 
-**https://ezdit.gotors.dev** — a fast, local-first video editor for software demos. Record your
-screen, webcam, mic and system audio; edit with auto-zoom, cursor effects, backgrounds, word-level
-subtitles and webcam background removal; export a hardware-encoded MP4. Nothing is uploaded.
+<p align="center">
+  <strong><a href="https://ezdit.gotors.dev">ezdit.gotors.dev</a></strong> — a fast, local-first video editor for software demos.<br />
+  Record, auto-zoom, caption, matte and export a hardware-encoded MP4. Nothing is uploaded.
+</p>
 
 ## What it does
 
