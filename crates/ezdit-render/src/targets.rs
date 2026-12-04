@@ -117,6 +117,8 @@ impl OffscreenTarget {
 pub(crate) struct TargetSet {
     /// The composited scene at render resolution.
     pub scene: OffscreenTarget,
+    /// The scene after post-processing plus burned-in overlays, before the final present.
+    pub overlay: OffscreenTarget,
     /// Half, quarter and eighth resolution blur levels.
     pub blur: Vec<OffscreenTarget>,
 }
@@ -124,6 +126,7 @@ pub(crate) struct TargetSet {
 impl TargetSet {
     pub(crate) fn new(device: &wgpu::Device, width: u32, height: u32) -> Result<Self, RenderError> {
         let scene = OffscreenTarget::new(device, width, height, wgpu::TextureFormat::Rgba8Unorm)?;
+        let overlay = OffscreenTarget::new(device, width, height, wgpu::TextureFormat::Rgba8Unorm)?;
         let mut blur = Vec::with_capacity(BLUR_LEVELS);
         let mut level_width = (width / 2).max(1);
         let mut level_height = (height / 2).max(1);
@@ -137,7 +140,11 @@ impl TargetSet {
             level_width = (level_width / 2).max(1);
             level_height = (level_height / 2).max(1);
         }
-        Ok(Self { scene, blur })
+        Ok(Self {
+            scene,
+            overlay,
+            blur,
+        })
     }
 
     pub(crate) fn matches(&self, width: u32, height: u32) -> bool {
