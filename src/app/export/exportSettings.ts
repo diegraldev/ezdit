@@ -1,14 +1,38 @@
 /** Export presets and estimates. Pure: the dialog and tests share them. */
 
 export type ResolutionId = '720p' | '1080p' | '4k';
+export type AspectId = '16:9' | '9:16' | '1:1';
 export type ExportFps = 30 | 60;
 export type QualityId = 'draft' | 'balanced' | 'best';
 
 export interface ExportSettings {
   resolution: ResolutionId;
+  /** Delivery frame shape. The short side follows the resolution. */
+  aspect: AspectId;
   fps: ExportFps;
   quality: QualityId;
   filename: string;
+}
+
+export interface AspectOption {
+  id: AspectId;
+  label: string;
+  hint: string;
+  ratio: number;
+}
+
+export const ASPECTS: AspectOption[] = [
+  { id: '16:9', label: '16:9', hint: 'Landscape', ratio: 16 / 9 },
+  { id: '9:16', label: '9:16', hint: 'Vertical', ratio: 9 / 16 },
+  { id: '1:1', label: '1:1', hint: 'Square', ratio: 1 },
+];
+
+/** Pick the closest delivery shape for a project canvas. */
+export function aspectForCanvas(canvas: { width: number; height: number }): AspectId {
+  const ratio = canvas.width / Math.max(1, canvas.height);
+  if (ratio < 0.8) return '9:16';
+  if (ratio < 1.2) return '1:1';
+  return '16:9';
 }
 
 export interface ResolutionOption {
@@ -65,6 +89,24 @@ export function resolutionFor(id: ResolutionId): ResolutionOption {
   return RESOLUTIONS.find((option) => option.id === id) ?? RES_1080;
 }
 
+export interface CanvasSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * Pixel dimensions for a resolution and delivery shape. The resolution keeps its
+ * short side, so 1080p stays 1080 px tall (or wide) in every aspect.
+ */
+export function canvasFor(resolution: ResolutionId, aspect: AspectId): CanvasSize {
+  const base = resolutionFor(resolution);
+  const short = Math.min(base.width, base.height);
+  const long = Math.max(base.width, base.height);
+  if (aspect === '9:16') return { width: short, height: long };
+  if (aspect === '1:1') return { width: short, height: short };
+  return { width: long, height: short };
+}
+
 export function qualityLevelFor(id: QualityId): 'low' | 'high' | 'very-high' {
   if (id === 'draft') return 'low';
   if (id === 'best') return 'very-high';
@@ -73,10 +115,10 @@ export function qualityLevelFor(id: QualityId): 'low' | 'high' | 'very-high' {
 
 /** Estimated MP4 size in bytes. Deliberately conservative; screen content compresses well. */
 export function estimateSizeBytes(
-  settings: Pick<ExportSettings, 'resolution' | 'fps' | 'quality'>,
+  settings: Pick<ExportSettings, 'resolution' | 'fps' | 'quality'> & { aspect?: AspectId },
   durationSeconds: number,
 ): number {
-  const { width, height } = resolutionFor(settings.resolution);
+  const { width, height } = canvasFor(settings.resolution, settings.aspect ?? '16:9');
   const duration = Math.max(0, durationSeconds);
   const bitsPerSecond = width * height * settings.fps * QUALITY_FACTOR[settings.quality];
   return Math.round((bitsPerSecond * duration) / 8);
