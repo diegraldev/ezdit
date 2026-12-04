@@ -1,28 +1,27 @@
 #![forbid(unsafe_code)]
+// A binary crate: every module is internal, so `pub` marks crate-facing API only.
+#![allow(unreachable_pub)]
 
-//! `ezdit` desktop application entry point.
-//!
-//! Scaffold only: the Rune shell lands in T3.1. The pinned `rune` dependency
-//! lives here from day one so the exact git rev resolves and builds on every
-//! CI target before any UI code depends on it.
+//! `ezdit` desktop application entry point: a Rune shell over the ezdit engine.
 
-// Keep the framework in the build graph even before the first element tree.
-use rune as _;
+mod app;
+mod command_palette;
+mod fonts;
+mod icons;
+mod shell;
+mod shortcuts;
+mod theme;
+mod toasts;
+mod ui;
 
-use anyhow::Result;
-use tracing_subscriber::EnvFilter;
-
-fn main() -> Result<()> {
+fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
 
-    tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
-        "ezdit starting (UI scaffold)"
-    );
-
-    Ok(())
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "ezdit starting");
+    app::run();
 }

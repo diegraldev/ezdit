@@ -893,7 +893,9 @@ dependencies = [
 name = "ezdit-app"
 version = "0.1.0"
 dependencies = [
- "anyhow",
+ "ezdit-core",
+ "ezdit-model",
+ "ezdit-render",
  "rune",
  "tracing",
  "tracing-subscriber",
