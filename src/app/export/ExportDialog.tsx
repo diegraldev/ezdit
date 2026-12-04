@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  Cpu,
   Download,
   Film,
   Gauge,
@@ -15,6 +16,10 @@ import { Button, Dialog, Field, Tabs } from '@/ui';
 import { toast } from '@/ui/toast';
 import type { ExportProgress, SceneExportResult } from './exportScene';
 import {
+  ASPECTS,
+  type AspectId,
+  aspectForCanvas,
+  canvasFor,
   defaultFilename,
   type ExportFps,
   type ExportSettings,
@@ -54,6 +59,7 @@ function formatClock(seconds: number): string {
 export function ExportDialog({ open, onOpenChange, project, duration }: ExportDialogProps) {
   const [phase, setPhase] = useState<Phase>('setup');
   const [resolution, setResolution] = useState<ResolutionId>('1080p');
+  const [aspect, setAspect] = useState<AspectId>(() => aspectForCanvas(project.canvas));
   const [fps, setFps] = useState<ExportFps>(project.canvas.fps >= 60 ? 60 : 30);
   const [quality, setQuality] = useState<ExportSettings['quality']>('balanced');
   const [filename, setFilename] = useState(() => defaultFilename(project.name));
@@ -81,9 +87,11 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
     setResult(null);
     setError(null);
     setFilename(defaultFilename(project.name));
-  }, [open, project.name]);
+    setAspect(aspectForCanvas(project.canvas));
+  }, [open, project.name, project.canvas]);
 
-  const estimatedBytes = estimateSizeBytes({ resolution, fps, quality }, duration);
+  const estimatedBytes = estimateSizeBytes({ resolution, aspect, fps, quality }, duration);
+  const outputSize = canvasFor(resolution, aspect);
   const frames = estimateFrameCount(duration, fps);
 
   const start = async () => {
@@ -99,7 +107,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
       const { exportScene } = await import('./exportScene');
       const exported = await exportScene({
         project,
-        settings: { resolution, fps, quality, filename: safeName },
+        settings: { resolution, aspect, fps, quality, filename: safeName },
         duration,
         signal: controller.signal,
         onProgress: (next) => {
@@ -231,11 +239,59 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
         <div className="space-y-5">
           <section>
             <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
+              Shape
+            </h3>
+            <div className="grid grid-cols-3 gap-2">
+              {ASPECTS.map((option) => {
+                const selected = option.id === aspect;
+                const preview =
+                  option.id === '16:9'
+                    ? 'h-3.5 w-6'
+                    : option.id === '9:16'
+                      ? 'h-6 w-3.5'
+                      : 'h-[18px] w-[18px]';
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setAspect(option.id)}
+                    className={
+                      selected
+                        ? 'rounded-lg border border-accent/60 bg-accent-soft px-3 py-2 text-left shadow-[0_0_0_1px_rgba(52,211,153,0.2)]'
+                        : 'rounded-lg border border-line bg-black/20 px-3 py-2 text-left transition-colors hover:border-line-strong hover:bg-white/[0.03]'
+                    }
+                  >
+                    <span className="flex items-center gap-2">
+                      <span
+                        aria-hidden
+                        className={`${preview} shrink-0 rounded-[2px] border ${
+                          selected
+                            ? 'border-accent bg-accent/20'
+                            : 'border-white/25 bg-white/[0.06]'
+                        }`}
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-[11.5px] font-medium text-ink">
+                          {option.label}
+                        </span>
+                        <span className="block text-[9px] text-faint">{option.hint}</span>
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section>
+            <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
               Resolution
             </h3>
             <div className="grid grid-cols-3 gap-2">
               {RESOLUTIONS.map((option) => {
                 const selected = option.id === resolution;
+                const size = canvasFor(option.id, aspect);
                 return (
                   <button
                     key={option.id}
@@ -255,7 +311,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
                       ) : null}
                     </span>
                     <span className="mt-0.5 block font-mono text-[9.5px] tabular-nums text-faint">
-                      {option.width}×{option.height}
+                      {size.width}×{size.height}
                     </span>
                   </button>
                 );
@@ -350,9 +406,19 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
             </div>
           </div>
 
+          <div className="flex items-center justify-between rounded-lg border border-line bg-black/20 px-3 py-2">
+            <span className="flex items-center gap-1 text-[9.5px] uppercase tracking-wider text-faint">
+              <Cpu className="size-2.5" /> Codec
+            </span>
+            <span className="font-mono text-[10px] text-muted">
+              Auto · H.264 → HEVC → VP9 → AV1
+            </span>
+          </div>
+
           <p className="text-[10px] leading-relaxed text-faint">
-            H.264 + AAC MP4, encoded by your GPU. Media never leaves this device. If the browser
-            cannot encode H.264, the export fails with an explanation instead of a broken file.
+            MP4 with AAC audio. The exporter asks the browser for the first encodable codec,
+            preferring hardware H.264. Media never leaves this device; if no encoder exists the
+            export fails with an explanation instead of a broken file.
           </p>
         </div>
       ) : null}
@@ -362,7 +428,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-[12px] font-medium text-ink">
               <span className="size-2 animate-pulse rounded-full bg-accent" />
-              Encoding {resolution} · {fps} fps
+              Encoding {aspect} · {resolution} · {fps} fps
             </span>
             <span className="font-mono text-[13px] tabular-nums text-ink">
               {Math.round(progress.ratio * 100)}%
@@ -407,8 +473,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
             <div className="rounded-lg border border-line bg-black/20 px-3 py-2">
               <span className="text-[9.5px] uppercase tracking-wider text-faint">Resolution</span>
               <p className="mt-0.5 font-mono text-[11.5px] text-zinc-300">
-                {RESOLUTIONS.find((option) => option.id === resolution)?.width}×
-                {RESOLUTIONS.find((option) => option.id === resolution)?.height}
+                {outputSize.width}×{outputSize.height}
               </p>
             </div>
             <div className="rounded-lg border border-line bg-black/20 px-3 py-2">

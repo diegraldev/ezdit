@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aspectForCanvas,
+  canvasFor,
   defaultFilename,
   estimateFrameCount,
   estimateSizeBytes,
@@ -15,6 +17,24 @@ describe('resolutionFor', () => {
   });
 });
 
+describe('canvasFor', () => {
+  it('keeps the short side across delivery shapes', () => {
+    expect(canvasFor('1080p', '16:9')).toEqual({ width: 1920, height: 1080 });
+    expect(canvasFor('1080p', '9:16')).toEqual({ width: 1080, height: 1920 });
+    expect(canvasFor('1080p', '1:1')).toEqual({ width: 1080, height: 1080 });
+    expect(canvasFor('4k', '9:16')).toEqual({ width: 2160, height: 3840 });
+    expect(canvasFor('720p', '1:1')).toEqual({ width: 720, height: 720 });
+  });
+});
+
+describe('aspectForCanvas', () => {
+  it('detects landscape, portrait and square projects', () => {
+    expect(aspectForCanvas({ width: 1920, height: 1080 })).toBe('16:9');
+    expect(aspectForCanvas({ width: 1080, height: 1920 })).toBe('9:16');
+    expect(aspectForCanvas({ width: 1080, height: 1080 })).toBe('1:1');
+  });
+});
+
 describe('qualityLevelFor', () => {
   it('maps to mediabunny quality levels', () => {
     expect(qualityLevelFor('draft')).toBe('low');
@@ -24,7 +44,7 @@ describe('qualityLevelFor', () => {
 });
 
 describe('estimateSizeBytes', () => {
-  const base = { resolution: '1080p', fps: 60, quality: 'balanced' } as const;
+  const base = { resolution: '1080p', aspect: '16:9', fps: 60, quality: 'balanced' } as const;
 
   it('grows with duration, resolution and quality', () => {
     const short = estimateSizeBytes(base, 10);
@@ -33,6 +53,13 @@ describe('estimateSizeBytes', () => {
     expect(estimateSizeBytes({ ...base, resolution: '4k' }, 10)).toBeGreaterThan(short);
     expect(estimateSizeBytes({ ...base, quality: 'best' }, 10)).toBeGreaterThan(short);
     expect(estimateSizeBytes({ ...base, quality: 'draft' }, 10)).toBeLessThan(short);
+  });
+
+  it('follows the delivery shape', () => {
+    expect(estimateSizeBytes({ ...base, aspect: '9:16' }, 10)).toBe(estimateSizeBytes(base, 10));
+    expect(estimateSizeBytes({ ...base, aspect: '1:1' }, 10)).toBeLessThan(
+      estimateSizeBytes(base, 10),
+    );
   });
 
   it('is zero for an empty timeline', () => {
