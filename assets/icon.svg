@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#059669"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">E</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ezdit">
+  <title>ezdit</title>
+  <rect width="64" height="64" rx="15" fill="#0C0C0B"/>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="14.5" fill="none" stroke="#FFFFFF14"/>
+  <path d="M24 17.5 L24 46.5 L47 32 Z" fill="#F2EFE9"/>
+  <path d="M37 11.5 L27 52.5" stroke="#0C0C0B" stroke-width="5" stroke-linecap="round"/>
 </svg>

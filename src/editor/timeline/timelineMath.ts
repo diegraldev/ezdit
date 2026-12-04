@@ -184,6 +184,38 @@ export function timelineVisibleSequenceHeight(panelHeight: number): number {
   return Math.max(0, panelHeight - TIMELINE_TOOLBAR_HEIGHT - RULER_HEIGHT);
 }
 
+/** The timeline panel's default bounds in the shell. */
+export const TIMELINE_PANEL_MIN = 240;
+export const TIMELINE_PANEL_MAX = 480;
+/** A hairline of breathing room under the last lane. */
+const TIMELINE_PANEL_GUTTER = 2;
+/** Height the stage keeps on short viewports when the timeline wants more room. */
+const TIMELINE_STAGE_RESERVE = 260;
+
+/**
+ * Panel height that shows every default lane without a vertical scrollbar:
+ * toolbar + ruler + the stacked tracks and their add strips. Long projects still
+ * scroll once they pass the panel maximum, and the shell caps the panel so the
+ * stage keeps working space on short screens.
+ */
+export function defaultTimelinePanelHeight(
+  tracks: Track[],
+  density: TimelineDensityName = 'normal',
+  visibility: TimelineLaneVisibility = {},
+  viewportHeight = 900,
+): number {
+  const content =
+    TIMELINE_TOOLBAR_HEIGHT +
+    RULER_HEIGHT +
+    layoutTracks(tracks, density, visibility).totalHeight +
+    TIMELINE_PANEL_GUTTER;
+  const safeViewport = Number.isFinite(viewportHeight) ? viewportHeight : 900;
+  const stageFloor = Math.max(TIMELINE_PANEL_MIN, safeViewport - TIMELINE_STAGE_RESERVE);
+  return Math.round(
+    Math.min(TIMELINE_PANEL_MAX, stageFloor, Math.max(TIMELINE_PANEL_MIN, content)),
+  );
+}
+
 export interface TrackLayoutRow {
   trackId: string;
   kind: Track['kind'];

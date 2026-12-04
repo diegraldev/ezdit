@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createTrack } from '@/state/factory';
 import { createDemoProject } from '@/state/schema';
 import {
   ADD_STRIP_HEIGHT,
@@ -12,6 +13,7 @@ import {
   collectSnapTargets,
   DEFAULT_TIMELINE_HEIGHT,
   DIVIDER_HEIGHT,
+  defaultTimelinePanelHeight,
   densityMetrics,
   EFFECTS_LANE_HEIGHT,
   findCrossfades,
@@ -28,6 +30,8 @@ import {
   snapMove,
   snapTime,
   syntheticPeaks,
+  TIMELINE_PANEL_MAX,
+  TIMELINE_PANEL_MIN,
   TIMELINE_TOOLBAR_HEIGHT,
   TOP_STRIP_HEIGHT,
   TRACK_HEIGHT,
@@ -153,6 +157,38 @@ describe('layout', () => {
     expect(isRowVisible(100, 50, 0, 200, 0)).toBe(true);
     expect(isRowVisible(400, 50, 0, 200, 0)).toBe(false);
     expect(isRowVisible(260, 50, 0, 200, 100)).toBe(true);
+  });
+});
+
+describe('default panel height', () => {
+  it('shows the full sample sequence, including the caption strip, at 900px', () => {
+    const project = createDemoProject();
+    const visibility = { effects: false, captions: false } as const;
+    const height = defaultTimelinePanelHeight(project.tracks, 'normal', visibility, 900);
+    const layout = layoutTracks(project.tracks, 'normal', visibility);
+    expect(height).toBe(342);
+    expect(timelineVisibleSequenceHeight(height)).toBeGreaterThanOrEqual(layout.totalHeight);
+  });
+
+  it('uses the compact metrics on shorter screens', () => {
+    const project = createDemoProject();
+    const height = defaultTimelinePanelHeight(
+      project.tracks,
+      'compact',
+      { effects: false, captions: false },
+      800,
+    );
+    expect(height).toBe(318);
+  });
+
+  it('caps the panel so the stage keeps room, and never exceeds its bounds', () => {
+    const project = createDemoProject();
+    expect(defaultTimelinePanelHeight(project.tracks, 'normal', {}, 480)).toBe(240);
+    const many = Array.from({ length: 12 }, (_, index) =>
+      createTrack('video', index + 1, `video-${index}`),
+    );
+    expect(defaultTimelinePanelHeight(many, 'normal', {}, 1200)).toBe(TIMELINE_PANEL_MAX);
+    expect(defaultTimelinePanelHeight(many, 'normal', {}, 400)).toBe(TIMELINE_PANEL_MIN);
   });
 });
 

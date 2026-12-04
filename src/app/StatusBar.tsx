@@ -12,13 +12,14 @@ export function StatusBar({ onOpenCheatsheet }: StatusBarProps) {
   const project = useProjectStore((state) => state.project);
   const clips = allClips(project);
   const clipLabel = `${clips.length} clip${clips.length === 1 ? '' : 's'}`;
+  const duration = clips.length === 0 ? 0 : projectDuration(project);
 
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-panel px-3 text-[10.5px] leading-none text-faint">
       <span className="shrink-0 whitespace-nowrap">Local · {clipLabel}</span>
       <div className="ml-auto flex shrink-0 items-center gap-3">
         <span className="hidden font-mono text-[10.5px] tabular-nums text-muted sm:inline">
-          {formatTimecode(projectDuration(project))}
+          {formatTimecode(duration)}
         </span>
         <button
           type="button"

@@ -137,7 +137,7 @@ export function TimelineToolbar({
   const playing = useTransportPlaying();
 
   return (
-    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
+    <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <IconButton
         variant="solid"
         size="xs"
@@ -228,7 +228,13 @@ export function TimelineToolbar({
       </div>
 
       <div className="ml-auto flex items-center gap-1">
-        <IconButton label="Zoom out" size="xs" onClick={onZoomOut}>
+        <IconButton
+          label="Zoom out"
+          size="xs"
+          variant="ghost"
+          onClick={onZoomOut}
+          className="hidden sm:inline-flex"
+        >
           <ZoomOut />
         </IconButton>
         <input
@@ -238,10 +244,16 @@ export function TimelineToolbar({
           step={2}
           value={pixelsPerSecond}
           onChange={(event) => onZoom(Number(event.target.value))}
-          className="h-0.5 w-24 cursor-pointer accent-accent"
+          className="hidden h-0.5 w-24 cursor-pointer accent-accent md:block"
           aria-label="Timeline zoom"
         />
-        <IconButton label="Zoom in" size="xs" onClick={onZoomIn}>
+        <IconButton
+          label="Zoom in"
+          size="xs"
+          variant="ghost"
+          onClick={onZoomIn}
+          className="hidden sm:inline-flex"
+        >
           <ZoomIn />
         </IconButton>
         <IconButton label="Fit timeline" tooltip="Fit timeline" size="xs" onClick={onFit}>

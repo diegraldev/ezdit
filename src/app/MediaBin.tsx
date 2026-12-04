@@ -155,6 +155,30 @@ function AssetSkeleton() {
   );
 }
 
+/** First-run panel: one obvious target, the formats that work, and the shortcut. */
+function MediaDropZone({ onImport }: { onImport: () => void }) {
+  return (
+    <div className="flex h-full min-h-[248px] flex-col items-center justify-center px-1 py-6">
+      <div className="w-full rounded-md border border-dashed border-line-strong bg-surface/60 px-3 py-7 text-center">
+        <span className="mx-auto grid size-9 place-items-center rounded-sm border border-line-strong bg-panel-raised text-muted">
+          <Upload className="size-4" aria-hidden />
+        </span>
+        <p className="mt-3 text-[12px] font-medium text-ink">Drop a recording</p>
+        <p className="mt-1 text-[10.5px] leading-4 text-faint">Video, image or audio.</p>
+        <Button
+          variant="primary"
+          size="sm"
+          className="mt-3"
+          onClick={onImport}
+          leading={<Upload className="size-3.5" />}
+        >
+          Import media
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** Left rail: import, voiceover capture and the local asset grid. */
 export function MediaBin({
   onInsertAsset,
@@ -318,33 +342,22 @@ export function MediaBin({
         ) : null}
 
         {!showSkeletons && visible.length === 0 ? (
-          <div className="grid h-full min-h-[220px] place-items-center">
-            <EmptyState
-              icon={<Upload />}
-              title={assets.length === 0 ? 'No media yet' : 'Nothing in this filter'}
-              description={
-                assets.length === 0
-                  ? 'Drop a recording or import a file.'
-                  : 'Switch filters or import another file.'
-              }
-              action={
-                assets.length === 0 ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => openPicker()}
-                    leading={<Upload className="size-3.5" />}
-                  >
-                    Import
-                  </Button>
-                ) : (
+          assets.length === 0 ? (
+            <MediaDropZone onImport={() => openPicker()} />
+          ) : (
+            <div className="grid h-full min-h-[220px] place-items-center">
+              <EmptyState
+                icon={<Upload />}
+                title="Nothing in this filter"
+                description="Switch filters or import another file."
+                action={
                   <Button variant="ghost" size="sm" onClick={() => setFilter('all')}>
                     Show all media
                   </Button>
-                )
-              }
-            />
-          </div>
+                }
+              />
+            </div>
+          )
         ) : null}
       </div>
 

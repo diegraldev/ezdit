@@ -144,7 +144,10 @@ export function TrackRow({
         ) : null}
         <div className="flex h-4 min-w-0 items-center gap-1.5">
           <Icon className="size-3.5 shrink-0 text-muted" />
-          <span className="min-w-0 flex-1 truncate text-[11px] font-medium leading-none text-ink">
+          <span
+            className="min-w-0 flex-1 truncate text-[11px] font-medium leading-none text-ink"
+            title={track.name}
+          >
             {track.name}
           </span>
           {extras.solo ? (
@@ -152,7 +155,7 @@ export function TrackRow({
               S
             </span>
           ) : null}
-          <div className="pointer-events-none ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-[140ms] ease-[var(--ease-out)] group-focus-within/track-header:pointer-events-auto group-focus-within/track-header:opacity-100 group-hover/track-header:pointer-events-auto group-hover/track-header:opacity-100">
+          <div className="pointer-events-none invisible absolute right-1 top-1/2 flex shrink-0 -translate-y-1/2 items-center gap-0.5 rounded-xs bg-surface/95 pl-2 opacity-0 transition-opacity duration-[140ms] ease-[var(--ease-out)] group-focus-within/track-header:pointer-events-auto group-focus-within/track-header:visible group-focus-within/track-header:opacity-100 group-hover/track-header:pointer-events-auto group-hover/track-header:visible group-hover/track-header:opacity-100">
             <TrackButton
               compact
               label="Move track up"

@@ -2,6 +2,12 @@ import { FolderOpen, PanelRight, Rows3 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Inspector } from '@/editor/inspector/Inspector';
 import { Timeline } from '@/editor/timeline/Timeline';
+import {
+  defaultTimelinePanelHeight,
+  TIMELINE_PANEL_MAX,
+  TIMELINE_PANEL_MIN,
+  timelineDensity,
+} from '@/editor/timeline/timelineMath';
 import { useProjectStore } from '@/state/projectStore';
 import { projectDuration } from '@/state/schema';
 import { transport } from '@/state/transport';
@@ -83,6 +89,15 @@ export function EditorShell() {
   const desktopMedia = useMediaQuery(`(min-width: ${MEDIA_PANEL_BREAKPOINT}px)`);
   const desktopInspector = useMediaQuery(`(min-width: ${INSPECTOR_PANEL_BREAKPOINT}px)`);
   const viewportHeight = useViewportHeight();
+  const timelineHeight = defaultTimelinePanelHeight(
+    project.tracks,
+    timelineDensity(viewportHeight),
+    {
+      effects: (project.zooms?.length ?? 0) > 0,
+      captions: project.captions.length > 0,
+    },
+    viewportHeight,
+  );
 
   useEffect(() => {
     if (desktopMedia) setMediaOpen(false);
@@ -181,11 +196,12 @@ export function EditorShell() {
       </div>
 
       <ResizablePanel
+        key={project.id}
         side="bottom"
-        defaultSize={viewportHeight < 760 ? 240 : viewportHeight < 860 ? 320 : 344}
-        min={240}
-        max={480}
-        storageKey="ezdit.panel.timeline"
+        defaultSize={timelineHeight}
+        min={TIMELINE_PANEL_MIN}
+        max={TIMELINE_PANEL_MAX}
+        storageKey={`ezdit.panel.timeline.v2.${project.id}`}
         label="timeline"
         className="border-t border-line"
         collapsed={timelineCollapsed}

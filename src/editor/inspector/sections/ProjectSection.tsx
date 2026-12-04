@@ -1,6 +1,6 @@
 import { MonitorCog } from 'lucide-react';
 import { formatTimecode } from '@/editor/timeline/timecode';
-import { type Project, projectDuration } from '@/state/schema';
+import { allClips, type Project, projectDuration } from '@/state/schema';
 import { InspectorSection } from '../InspectorSection';
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -23,6 +23,7 @@ export function ProjectSection({
   project: Project;
   defaultOpen?: boolean;
 }) {
+  const clips = allClips(project);
   const videoTracks = project.tracks.filter((track) => track.kind === 'video').length;
 
   return (
@@ -32,7 +33,11 @@ export function ProjectSection({
         <Stat label="Frame rate" value={`${project.canvas.fps} fps`} />
         <Stat
           label="Duration"
-          value={formatTimecode(projectDuration(project), project.canvas.fps)}
+          value={
+            clips.length === 0
+              ? '00:00:00:00'
+              : formatTimecode(projectDuration(project), project.canvas.fps)
+          }
         />
         <Stat
           label="Tracks"

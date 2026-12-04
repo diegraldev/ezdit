@@ -311,8 +311,8 @@ export function Inspector({
               />
             ) : null}
             <ProjectSection project={project} />
-            <AdvancedGroup key="project-advanced" count={3}>
-              <BackgroundSection project={project} defaultOpen={false} />
+            <BackgroundSection project={project} defaultOpen={false} />
+            <AdvancedGroup key="project-advanced" count={2}>
               <BlurSection
                 project={project}
                 selectedId={selectedBlurId}

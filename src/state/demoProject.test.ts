@@ -6,7 +6,7 @@ describe('demo project', () => {
     const project = createDemoProject();
     const screen = findClip(project, 'clip-screen');
 
-    expect(project.background.type).toBe('color');
+    expect(project.background.type).toBe('gradient');
     expect(project.background.padding).toBe(0);
     expect(project.canvas).toEqual({ width: 1920, height: 1080, fps: 60 });
     expect(screen?.transform).toMatchObject({
