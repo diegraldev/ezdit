@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod plan;
+
 use ezdit_core::AssetId;
 use ezdit_model::Project;
 use thiserror::Error;
@@ -106,8 +108,30 @@ pub struct PlaybackWindow {
 /// Plans the audible segments for a timeline window.
 #[must_use]
 pub fn plan_window(project: &Project, start: f64, end: f64) -> PlaybackWindow {
-    let _ = (project, start, end);
-    unimplemented!("T1.5 implements playback window planning")
+    let placements = plan::collect_audio_placements(project, Some(plan::AudioRange { start, end }));
+    let segments = placements
+        .iter()
+        .filter_map(|placement| {
+            let (source_start, source_end) = plan::placement_source_range(placement, start, end)?;
+            Some(AudioSegment {
+                asset_id: placement.asset_id.clone(),
+                timeline_start: placement.start.max(start),
+                timeline_end: placement.end.min(end),
+                source_start,
+                source_end,
+                gain: placement.volume,
+                fade_in: placement.fade_in,
+                fade_out: placement.fade_out,
+                muted: placement.muted,
+            })
+        })
+        .collect();
+    PlaybackWindow {
+        start,
+        end,
+        segments,
+        master_gain: 1.0,
+    }
 }
 
 /// Plans the whole timeline for offline export mixdown.
