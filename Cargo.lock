@@ -918,6 +918,7 @@ dependencies = [
  "ezdit-core",
  "ezdit-model",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
