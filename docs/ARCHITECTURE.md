@@ -68,6 +68,93 @@ Edits are pure functions in `src/state/ops.ts` (`splitClip`, `trimClip`, `moveCl
 `removeClip`, `addTrack`). The store wraps each in a commit that pushes the previous project onto a
 100-entry undo stack. Structural sharing keeps that cheap.
 
+## State
+
+`src/state` owns the document and its history. It never touches the DOM, WebGL or media APIs;
+dependencies flow `editor → state → storage`.
+
+### Schema and migrations
+
+`src/state/schema.ts` is the versioned contract (`PROJECT_VERSION`). `migrateProject(raw)` in
+`src/state/migrations.ts` upgrades stored or imported JSON step by step: `PROJECT_MIGRATIONS[n]`
+maps version `n` to `n + 1`, then `normalizeProject` fills defaults without dropping unknown fields
+(so newer documents round-trip). Damaged JSON and versions newer than the build throw a
+`ProjectLoadError` with a message that is safe to show; `migrateProjectJson(text)` adds JSON parse
+handling. `createEmptyProject(name)` in `src/state/factory.ts` builds the blank document used by
+"New project".
+
+`Clip.crossfade` (optional) is the overlap in seconds between a clip and the previous clip on its
+track. Crossfaded neighbours overlap by exactly that much; `clip.crossfade` is undefined or `0`
+when there is no transition.
+
+### Ops
+
+`src/state/ops.ts` is pure and synchronous. Every function returns the original project when
+nothing changes, so the store can skip a history entry.
+
+- Properties: `setClipVolume(project, clipId, volume)`, `setClipFades(project, clipId, { fadeIn,
+  fadeOut })`, `setClipTransform(project, clipId, patch)`.
+  `setClipFades` writes `fadeIn`/`fadeOut` on audio clips and `videoFadeIn`/`videoFadeOut` on
+  visual clips (fade from/to black).
+- Timing: `splitClip`, `trimClip`, `rippleDelete` (delete and close the gap on that track),
+  `duplicateClip` (copy directly after the original).
+- Structure: `addTrack(project, kind, position?)` (video tracks stack upward, audio downward;
+  `position` is 0-based within the kind group), `moveClip` (rejects cross-kind targets and locked
+  tracks), `addCrossfade(project, trackId, leftClipId, rightClipId, duration)` and
+  `removeCrossfade(project, rightClipId)`.
+- General: `updateClip`, `updateTrack`, `removeClip`, `sortedClips`.
+
+Crossfades shorten the track: adding one moves the incoming clip (and later clips) earlier by the
+overlap. Moving, trimming, splitting or ripple-deleting a clip drops a crossfade that no longer
+matches its neighbour.
+
+### Store and history
+
+`useProjectStore` (Zustand) is the single document store:
+
+- `project`, `past`, `future`, `selectedClipId`, `transaction`, `saveStatus`, `saveError`.
+- Bound actions for every op above plus `renameProject`, `updateBackground`, `loadProject`,
+  `undo`, `redo`, `reset`.
+- Each mutating action is one commit and one undo entry (history capped at 100). A commit that
+  returns the same project adds nothing.
+- Continuous gestures call `beginTransaction()` once, then their normal actions, then
+  `commitTransaction()`. All edits between them collapse into one undo entry. Transactions nest
+  (only the outermost commits); `cancelTransaction()` restores the starting snapshot. Undo during
+  a transaction cancels the gesture.
+- `loadProject(project)` replaces the document and clears history, selection and transaction.
+  `flushProjectAutosave()` force-writes the current document.
+
+### Autosave and project library
+
+`createAutosave({ save, delayMs, onStatus, describeError })` in `src/state/autosave.ts` debounces
+snapshots (600 ms by default), keeps only the newest one, serialises writes so an old save cannot
+overwrite a new one, and reports `saving | saved | error` without rejecting the caller. The store
+wires it to `saveProject` whenever IndexedDB is available.
+
+`src/state/library.ts` is the project-list API: `listProjects`, `createProject`, `openProject`
+(loads, migrates and replaces the store), `renameProject`, `duplicateProject`, `deleteProject`
+(falls back to the newest project or a blank one) and `saveCurrentProject`. Duplicating a project
+shares media bytes with the source.
+
+### Storage
+
+`src/storage` owns persistence and contains no editing logic.
+
+- IndexedDB database `ezdit` v2 (`src/storage/db.ts`): `projects` (JSON), `thumbnails` (WebP
+  blobs) and `media` (asset metadata).
+- `src/storage/projects.ts`: `saveProject`, `loadProject`, `listProjects`, `renameProject`,
+  `duplicateProject`, `deleteProject`, `saveThumbnail`, `loadThumbnail`.
+- `src/storage/media.ts`: the OPFS-backed registry — `putMediaAsset(blob, meta)`,
+  `getMediaBlob(id)`, `getMediaAsset(id)`, `listMediaAssets`, `deleteMediaAsset`,
+  `createMediaWriter(id, meta)` for streaming recordings, and `mediaStorageEstimate()`.
+- `src/storage/opfs.ts`: bytes live at `media/<assetId>` in the origin private file system.
+  `saveMediaFile`/`readMediaFile` handle whole blobs; `createOpfsWriter` appends chunks without
+  buffering the take in RAM and removes partial files on abort or failure.
+- Failures are wrapped in `StorageError` using `storageErrorMessage`: quota, blocked storage,
+  missing media and aborted writes each get one actionable sentence for the UI.
+- Deleting a project does not delete media because assets can be shared between copies;
+  reference-counted media GC is still a gap.
+
 ## Render loop (preview)
 
 - `transport` owns time, play state and duration as a plain observable (no React state).

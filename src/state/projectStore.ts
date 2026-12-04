@@ -1,31 +1,86 @@
 import { create } from 'zustand';
+import { storageErrorMessage } from '@/storage/errors';
+import { saveProject } from '@/storage/projects';
+import { createAutosave, type SaveStatus } from './autosave';
 import {
+  addCrossfade,
   addTrack,
+  type ClipFades,
+  duplicateClip,
   moveClip,
   removeClip,
+  removeCrossfade,
+  rippleDelete,
+  setClipFades,
+  setClipTransform,
+  setClipVolume,
   splitClip,
   trimClip,
   updateClip,
   updateTrack,
 } from './ops';
-import { type Clip, createDemoProject, type Project, type Track, type TrackKind } from './schema';
+import {
+  type Clip,
+  createDemoProject,
+  type Project,
+  type Track,
+  type TrackKind,
+  type Transform,
+} from './schema';
 
 const HISTORY_LIMIT = 100;
+
+interface Transaction {
+  /** Project at the moment the gesture started; becomes the single undo entry. */
+  base: Project;
+  depth: number;
+}
 
 export interface ProjectStore {
   project: Project;
   past: Project[];
   future: Project[];
   selectedClipId: string | null;
+  transaction: Transaction | null;
+  saveStatus: SaveStatus;
+  saveError: string | null;
+
   selectClip: (clipId: string | null) => void;
-  addTrack: (kind: TrackKind) => void;
+
+  addTrack: (kind: TrackKind, position?: number) => void;
   moveClip: (clipId: string, trackId: string, start: number) => void;
   splitClip: (clipId: string, time: number) => void;
   removeClip: (clipId: string) => void;
+  rippleDelete: (clipId: string) => void;
+  duplicateClip: (clipId: string) => void;
   trimClip: (clipId: string, edge: 'start' | 'end', time: number) => void;
   updateClip: (clipId: string, patch: Partial<Clip>) => void;
+  setClipVolume: (clipId: string, volume: number) => void;
+  setClipFades: (clipId: string, fades: Partial<ClipFades>) => void;
+  setClipTransform: (clipId: string, patch: Partial<Transform>) => void;
+  addCrossfade: (
+    trackId: string,
+    leftClipId: string,
+    rightClipId: string,
+    duration: number,
+  ) => void;
+  removeCrossfade: (clipId: string) => void;
   updateTrack: (trackId: string, patch: Partial<Pick<Track, 'name' | 'muted' | 'locked'>>) => void;
   updateBackground: (patch: Partial<Project['background']>) => void;
+  renameProject: (name: string) => void;
+
+  /** Replace the document (open/create) and drop history. */
+  loadProject: (project: Project) => void;
+
+  /**
+   * Group continuous edits (drag, slider) into one history entry. Call `beginTransaction`
+   * once when the gesture starts and `commitTransaction` when it ends. `cancelTransaction`
+   * restores the project snapshot and leaves history untouched.
+   */
+  beginTransaction: () => void;
+  commitTransaction: () => void;
+  cancelTransaction: () => void;
+
   undo: () => void;
   redo: () => void;
   reset: () => void;
@@ -36,6 +91,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     const state = get();
     const next = recipe(state.project);
     if (next === state.project) return;
+    if (state.transaction) {
+      // Inside a gesture: update the document, push history once on commit.
+      set({ project: next });
+      return;
+    }
     set({
       project: next,
       past: [...state.past, state.project].slice(-HISTORY_LIMIT),
@@ -48,10 +108,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     past: [],
     future: [],
     selectedClipId: 'clip-screen',
+    transaction: null,
+    saveStatus: 'idle',
+    saveError: null,
 
     selectClip: (clipId) => set({ selectedClipId: clipId }),
 
-    addTrack: (kind) => commit((project) => addTrack(project, kind)),
+    addTrack: (kind, position) => commit((project) => addTrack(project, kind, position)),
 
     moveClip: (clipId, trackId, start) =>
       commit((project) => moveClip(project, clipId, trackId, start)),
@@ -63,9 +126,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       if (get().selectedClipId === clipId) set({ selectedClipId: null });
     },
 
+    rippleDelete: (clipId) => {
+      commit((project) => rippleDelete(project, clipId));
+      if (get().selectedClipId === clipId) set({ selectedClipId: null });
+    },
+
+    duplicateClip: (clipId) => commit((project) => duplicateClip(project, clipId)),
+
     trimClip: (clipId, edge, time) => commit((project) => trimClip(project, clipId, edge, time)),
 
     updateClip: (clipId, patch) => commit((project) => updateClip(project, clipId, patch)),
+
+    setClipVolume: (clipId, volume) => commit((project) => setClipVolume(project, clipId, volume)),
+
+    setClipFades: (clipId, fades) => commit((project) => setClipFades(project, clipId, fades)),
+
+    setClipTransform: (clipId, patch) =>
+      commit((project) => setClipTransform(project, clipId, patch)),
+
+    addCrossfade: (trackId, leftClipId, rightClipId, duration) =>
+      commit((project) => addCrossfade(project, trackId, leftClipId, rightClipId, duration)),
+
+    removeCrossfade: (clipId) => commit((project) => removeCrossfade(project, clipId)),
 
     updateTrack: (trackId, patch) => commit((project) => updateTrack(project, trackId, patch)),
 
@@ -76,8 +158,65 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         updatedAt: new Date().toISOString(),
       })),
 
+    renameProject: (name) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      commit((project) => ({ ...project, name: trimmed, updatedAt: new Date().toISOString() }));
+    },
+
+    loadProject: (project) =>
+      set({
+        project,
+        past: [],
+        future: [],
+        selectedClipId: null,
+        transaction: null,
+        saveStatus: 'idle',
+        saveError: null,
+      }),
+
+    beginTransaction: () => {
+      const state = get();
+      if (state.transaction) {
+        set({ transaction: { ...state.transaction, depth: state.transaction.depth + 1 } });
+        return;
+      }
+      set({ transaction: { base: state.project, depth: 1 } });
+    },
+
+    commitTransaction: () => {
+      const state = get();
+      const transaction = state.transaction;
+      if (!transaction) return;
+      if (transaction.depth > 1) {
+        set({ transaction: { ...transaction, depth: transaction.depth - 1 } });
+        return;
+      }
+      const changed = state.project !== transaction.base;
+      set({
+        transaction: null,
+        ...(changed
+          ? {
+              past: [...state.past, transaction.base].slice(-HISTORY_LIMIT),
+              future: [],
+            }
+          : {}),
+      });
+    },
+
+    cancelTransaction: () => {
+      const transaction = get().transaction;
+      if (!transaction) return;
+      set({ project: transaction.base, transaction: null });
+    },
+
     undo: () => {
       const state = get();
+      if (state.transaction) {
+        // An undo during a gesture cancels the gesture instead of unwinding further.
+        set({ project: state.transaction.base, transaction: null });
+        return;
+      }
       const previous = state.past.at(-1);
       if (!previous) return;
       set({
@@ -89,6 +228,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     redo: () => {
       const state = get();
+      if (state.transaction) return;
       const next = state.future[0];
       if (!next) return;
       set({
@@ -98,6 +238,40 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       });
     },
 
-    reset: () => set({ project: createDemoProject(), past: [], future: [] }),
+    reset: () =>
+      set({
+        project: createDemoProject(),
+        past: [],
+        future: [],
+        selectedClipId: 'clip-screen',
+        transaction: null,
+        saveStatus: 'idle',
+        saveError: null,
+      }),
   };
 });
+
+const canAutosave = typeof indexedDB !== 'undefined' && typeof IDBKeyRange !== 'undefined';
+
+const autosave = canAutosave
+  ? createAutosave({
+      save: async (project) => {
+        await saveProject(project);
+      },
+      describeError: storageErrorMessage,
+      onStatus: (status, error) => {
+        useProjectStore.setState({ saveStatus: status, saveError: error ?? null });
+      },
+    })
+  : null;
+
+if (autosave) {
+  useProjectStore.subscribe((state, previous) => {
+    if (state.project !== previous.project) autosave.schedule(state.project);
+  });
+}
+
+/** Force-write the latest edit (journal flush, export, before unload). */
+export async function flushProjectAutosave(): Promise<void> {
+  await autosave?.flush();
+}

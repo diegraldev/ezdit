@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { addTrack, moveClip, splitClip, trimClip, updateTrack } from './ops';
-import { createDemoProject, findClip, projectDuration } from './schema';
+import {
+  addCrossfade,
+  addTrack,
+  duplicateClip,
+  moveClip,
+  removeCrossfade,
+  rippleDelete,
+  setClipFades,
+  setClipTransform,
+  setClipVolume,
+  splitClip,
+  trimClip,
+  updateTrack,
+} from './ops';
+import { createDemoProject, findClip, type Project, projectDuration } from './schema';
+
+function clipsOf(project: Project, trackId: string) {
+  return project.tracks.find((track) => track.id === trackId)?.clips ?? [];
+}
 
 describe('splitClip', () => {
   it('splits a clip into two continuous halves', () => {
@@ -60,6 +77,25 @@ describe('tracks', () => {
     expect(withAudio.tracks.at(-1)?.kind).toBe('audio');
   });
 
+  it('accepts an explicit position inside the kind group', () => {
+    const project = createDemoProject();
+    const withVideo = addTrack(project, 'video', 1);
+    const videoTracks = withVideo.tracks.filter((track) => track.kind === 'video');
+    expect(videoTracks).toHaveLength(3);
+    expect(videoTracks[0]?.id).toBe('track-webcam');
+    expect(videoTracks[1]?.name).toBe('Video 3');
+
+    const withAudio = addTrack(project, 'audio', 0);
+    expect(withAudio.tracks.map((track) => track.kind)).toEqual([
+      'video',
+      'video',
+      'audio',
+      'audio',
+      'audio',
+    ]);
+    expect(withAudio.tracks[2]?.name).toBe('Audio 3');
+  });
+
   it('moves a clip between tracks of the same kind', () => {
     const project = createDemoProject();
     const next = moveClip(project, 'clip-screen', 'track-webcam', 4);
@@ -72,10 +108,145 @@ describe('tracks', () => {
     expect(moveClip(project, 'clip-screen', 'track-mic', 4)).toBe(project);
   });
 
+  it('refuses to move into a locked track', () => {
+    const project = updateTrack(createDemoProject(), 'track-webcam', { locked: true });
+    expect(moveClip(project, 'clip-screen', 'track-webcam', 4)).toBe(project);
+  });
+
   it('toggles mute without touching clips', () => {
     const project = createDemoProject();
     const next = updateTrack(project, 'track-mic', { muted: true });
     expect(next.tracks.find((track) => track.id === 'track-mic')?.muted).toBe(true);
     expect(next.tracks.find((track) => track.id === 'track-mic')?.clips).toHaveLength(1);
+  });
+});
+
+describe('clip properties', () => {
+  it('clamps volume and ignores unchanged values', () => {
+    const project = createDemoProject();
+    expect(findClip(setClipVolume(project, 'clip-mic', 0.35), 'clip-mic')?.volume).toBe(0.35);
+    expect(findClip(setClipVolume(project, 'clip-mic', 3), 'clip-mic')?.volume).toBe(1);
+    expect(findClip(setClipVolume(project, 'clip-mic', -1), 'clip-mic')?.volume).toBe(0);
+    expect(setClipVolume(project, 'clip-mic', 1)).toBe(project);
+  });
+
+  it('writes audio fades to audio fields and video fades to video fields', () => {
+    const project = createDemoProject();
+    const audio = setClipFades(project, 'clip-mic', { fadeIn: 1.5, fadeOut: 0.75 });
+    expect(findClip(audio, 'clip-mic')?.fadeIn).toBe(1.5);
+    expect(findClip(audio, 'clip-mic')?.fadeOut).toBe(0.75);
+
+    const video = setClipFades(project, 'clip-screen', { fadeIn: 0.4, fadeOut: 0.6 });
+    expect(findClip(video, 'clip-screen')?.videoFadeIn).toBe(0.4);
+    expect(findClip(video, 'clip-screen')?.videoFadeOut).toBe(0.6);
+    expect(findClip(video, 'clip-screen')?.fadeIn).toBe(0.15);
+  });
+
+  it('clamps fades to the clip duration', () => {
+    const project = createDemoProject();
+    const next = setClipFades(project, 'clip-mic', { fadeIn: 999 });
+    expect(findClip(next, 'clip-mic')?.fadeIn).toBe(27);
+  });
+
+  it('merges and sanitises transforms', () => {
+    const project = createDemoProject();
+    const next = setClipTransform(project, 'clip-webcam', {
+      opacity: 2,
+      x: 100,
+      width: -5,
+    });
+    const transform = findClip(next, 'clip-webcam')?.transform;
+    expect(transform?.opacity).toBe(1);
+    expect(transform?.x).toBe(100);
+    expect(transform?.width).toBe(1);
+    expect(transform?.y).toBe(648);
+    expect(setClipTransform(project, 'clip-webcam', {})).toBe(project);
+  });
+});
+
+describe('crossfades', () => {
+  function splitProject(): { project: Project; leftId: string; rightId: string } {
+    const project = splitClip(createDemoProject(), 'clip-screen', 10);
+    const [left, right] = clipsOf(project, 'track-screen');
+    if (!left || !right) throw new Error('expected two clips');
+    return { project, leftId: left.id, rightId: right.id };
+  }
+
+  it('overlaps adjacent clips and shortens the timeline', () => {
+    const { project, leftId, rightId } = splitProject();
+    const next = addCrossfade(project, 'track-screen', leftId, rightId, 2);
+    const right = findClip(next, rightId);
+    expect(right?.start).toBe(8);
+    expect(right?.crossfade).toBe(2);
+    expect((right?.start ?? 0) + (right?.duration ?? 0)).toBe(25);
+    expect(clipsOf(next, 'track-screen').at(-1)?.start).toBe(8);
+  });
+
+  it('updates an existing crossfade duration', () => {
+    const { project, leftId, rightId } = splitProject();
+    const first = addCrossfade(project, 'track-screen', leftId, rightId, 1);
+    const second = addCrossfade(first, 'track-screen', leftId, rightId, 3);
+    expect(findClip(second, rightId)?.start).toBe(7);
+    expect(findClip(second, rightId)?.crossfade).toBe(3);
+  });
+
+  it('restores spacing when removed', () => {
+    const { project, leftId, rightId } = splitProject();
+    const withFade = addCrossfade(project, 'track-screen', leftId, rightId, 2);
+    const removed = removeCrossfade(withFade, rightId);
+    expect(findClip(removed, rightId)?.start).toBe(10);
+    expect(findClip(removed, rightId)?.crossfade).toBeUndefined();
+    expect(projectDuration(removed)).toBeCloseTo(projectDuration(project), 5);
+  });
+
+  it('only joins adjacent clips on the same track', () => {
+    const project = createDemoProject();
+    expect(addCrossfade(project, 'track-screen', 'clip-screen', 'clip-webcam', 1)).toBe(project);
+    const reversed = splitProject();
+    expect(
+      addCrossfade(reversed.project, 'track-screen', reversed.rightId, reversed.leftId, 1),
+    ).toBe(reversed.project);
+  });
+
+  it('drops a stale crossfade when a clip moves away', () => {
+    const { project, leftId, rightId } = splitProject();
+    const withFade = addCrossfade(project, 'track-screen', leftId, rightId, 2);
+    const moved = moveClip(withFade, rightId, 'track-webcam', 4);
+    expect(findClip(moved, rightId)?.crossfade).toBeUndefined();
+  });
+});
+
+describe('rippleDelete', () => {
+  it('closes the gap on the same track', () => {
+    const split = splitClip(createDemoProject(), 'clip-screen', 10);
+    const rightId = clipsOf(split, 'track-screen')[1]?.id;
+    if (!rightId) throw new Error('expected a right half');
+    const twice = splitClip(split, rightId, 12);
+    const middle = clipsOf(twice, 'track-screen')[1];
+    if (!middle) throw new Error('expected a middle clip');
+
+    const next = rippleDelete(twice, middle.id);
+    const clips = clipsOf(next, 'track-screen');
+    expect(clips.map((clip) => clip.start)).toEqual([0, 10]);
+    expect(clips[1]?.duration).toBe(15);
+  });
+
+  it('leaves other tracks untouched', () => {
+    const project = createDemoProject();
+    const next = rippleDelete(project, 'clip-screen');
+    expect(clipsOf(next, 'track-screen')).toHaveLength(0);
+    expect(findClip(next, 'clip-mic')).toBeDefined();
+  });
+});
+
+describe('duplicateClip', () => {
+  it('places a copy right after the original', () => {
+    const project = createDemoProject();
+    const next = duplicateClip(project, 'clip-screen');
+    const clips = clipsOf(next, 'track-screen');
+    expect(clips).toHaveLength(2);
+    expect(clips[1]?.start).toBe(27);
+    expect(clips[1]?.name).toBe('Screen recording copy');
+    expect(clips[1]?.id).not.toBe(clips[0]?.id);
   });
 });
