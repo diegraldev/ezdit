@@ -1,26 +1,32 @@
-import { Blend, Focus, Plus, Trash } from 'lucide-react';
+import { Blend, Focus, Plus, Trash2 } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
+import { formatTimecode } from '@/editor/timeline/timecode';
 import { createBlurBlock } from '@/engine/effects/blur';
 import type { BlurBlock, BlurFollowMode } from '@/state/schema';
 import { transport } from '@/state/transport';
+import { Button, IconButton, NumberScrub, Slider, Tabs } from '@/ui';
+import { EmptyHint, InspectorSection, SectionNote } from './InspectorSection';
 
 export interface BlurPanelProps {
   blocks: readonly BlurBlock[];
-  /** Receives the whole list after every edit; host decides how to commit it. */
+  /** Receives the whole list after every edit; the host commits it. */
   onChange: (blocks: BlurBlock[]) => void;
   /** Timeline length in seconds; keeps starts and durations inside the cut. */
   duration: number;
   /**
-   * Optional gesture hooks so a host can group a slider drag into one undo
+   * Optional gesture hooks so the host can group a slider drag into one undo
    * entry with `beginTransaction` / `commitTransaction`.
    */
   onGestureStart?: () => void;
   onGestureEnd?: () => void;
   /** Canvas aspect used by the positioning pad (defaults to 16:9). */
   aspect?: number;
+  /** Controlled selection; falls back to local state and the first block. */
+  selectedId?: string | null;
+  onSelect?: (id: string | null) => void;
 }
 
-const FOLLOW_OPTIONS: Array<{ value: BlurFollowMode; label: string }> = [
+const FOLLOW_ITEMS: Array<{ value: BlurFollowMode; label: string }> = [
   { value: 'fixed', label: 'Fixed' },
   { value: 'cursor', label: 'Cursor' },
   { value: 'zoom', label: 'Zoom' },
@@ -30,86 +36,9 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function formatTime(seconds: number): string {
-  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-  const minutes = Math.floor(safe / 60);
-  const secs = safe - minutes * 60;
-  return `${minutes}:${secs.toFixed(1).padStart(4, '0')}`;
-}
-
-function Control({
-  label,
-  value,
-  min,
-  max,
-  step,
-  suffix,
-  onChange,
-  onGestureStart,
-  onGestureEnd,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  suffix?: string;
-  onChange: (value: number) => void;
-  onGestureStart?: () => void;
-  onGestureEnd?: () => void;
-}) {
-  const precision = step < 0.005 ? 3 : step < 0.05 ? 2 : step < 1 ? 1 : 0;
-  return (
-    <label className="block">
-      <span className="mb-1.5 flex items-center justify-between text-[11px] text-zinc-500">
-        {label}
-        <span className="font-mono tabular-nums text-zinc-400">
-          {value.toFixed(precision)}
-          {suffix}
-        </span>
-      </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        onPointerDown={onGestureStart}
-        onPointerUp={onGestureEnd}
-        onPointerCancel={onGestureEnd}
-        className="h-1 w-full cursor-pointer accent-emerald-400"
-      />
-    </label>
-  );
-}
-
-function sectionTitle(title: string) {
-  return (
-    <h3 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-600">{title}</h3>
-  );
-}
-
 /**
- * Self-contained inspector panel for timeline blur / redaction blocks.
- *
- * The shell does not expose a section registry yet, so this component is
- * controlled by props. Wire it into `Inspector` and a store action:
- *
- * ```tsx
- * <BlurPanel
- *   blocks={project.blurs ?? []}
- *   duration={projectDuration(project)}
- *   aspect={project.canvas.width / project.canvas.height}
- *   onChange={(blurs) => updateBlurs(blurs)}
- *   onGestureStart={beginTransaction}
- *   onGestureEnd={commitTransaction}
- * />
- * ```
- *
- * `updateBlurs` is one store action backed by `setBlurBlocks` from
- * `@/engine/effects/blurOps`; preview drag needs a blur selection id in the
- * store and is intentionally left to the shell workstream.
+ * Controlled blur / redaction inspector section. `BlurSection` binds the
+ * project store; the component stays usable on its own for tests and previews.
  */
 export function BlurPanel({
   blocks,
@@ -118,15 +47,23 @@ export function BlurPanel({
   onGestureStart,
   onGestureEnd,
   aspect = 16 / 9,
+  selectedId,
+  onSelect,
 }: BlurPanelProps) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
   const dragging = useRef(false);
   const dragOrigin = useRef<{ x: number; y: number; pointerX: number; pointerY: number } | null>(
     null,
   );
   const timeline = Math.max(0.1, Number.isFinite(duration) ? duration : 30);
-  const selected = blocks.find((block) => block.id === selectedId) ?? blocks[0] ?? null;
+  const activeId = selectedId === undefined ? localSelectedId : selectedId;
+  const selected = blocks.find((block) => block.id === activeId) ?? blocks[0] ?? null;
   const maxStart = Math.max(0, timeline - 0.1);
+
+  const select = (id: string | null) => {
+    setLocalSelectedId(id);
+    onSelect?.(id);
+  };
 
   const commit = (next: BlurBlock[]) => {
     onChange([...next].sort((a, b) => a.start - b.start));
@@ -160,11 +97,12 @@ export function BlurPanel({
       height: 0.22,
     });
     onChange([...blocks, block]);
-    setSelectedId(block.id);
+    select(block.id);
   };
 
   const remove = (id: string) => {
     onChange(blocks.filter((block) => block.id !== id));
+    if (selected?.id === id) select(null);
   };
 
   const updateFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -188,7 +126,6 @@ export function BlurPanel({
       pointerX: event.clientX,
       pointerY: event.clientY,
     };
-    onGestureStart?.();
   };
 
   const movePad = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -199,67 +136,69 @@ export function BlurPanel({
     if (!dragging.current) return;
     dragging.current = false;
     dragOrigin.current = null;
-    onGestureEnd?.();
   };
 
   return (
-    <section className="border-b border-white/5 px-4 py-4">
-      <div className="mb-3 flex items-center justify-between">
-        {sectionTitle('Blur / Redaction')}
-        <button
-          type="button"
-          aria-label="Add blur block"
-          onClick={add}
-          className="flex items-center gap-1 rounded-md border border-white/5 bg-white/[0.03] px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-200"
-        >
-          <Plus className="size-3" />
-          Add
-        </button>
-      </div>
-
-      <div className="space-y-3">
+    <InspectorSection
+      title="Blur / Redaction"
+      icon={Blend}
+      badge={
+        blocks.length > 0 ? (
+          <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[9px] text-accent">
+            {blocks.length}
+          </span>
+        ) : null
+      }
+      actions={
+        <IconButton label="Add blur block" tooltip="Add block at playhead" size="xs" onClick={add}>
+          <Plus />
+        </IconButton>
+      }
+    >
+      <div
+        className="space-y-3"
+        onPointerDown={onGestureStart}
+        onPointerUp={onGestureEnd}
+        onPointerCancel={onGestureEnd}
+      >
         {blocks.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-white/10 px-3 py-4 text-center text-[11px] leading-relaxed text-zinc-600">
+          <EmptyHint>
             No blur blocks yet. Add one to hide a password, token or customer detail.
-          </p>
+          </EmptyHint>
         ) : (
           <div className="space-y-1">
             {blocks.map((block, index) => {
               const active = block.id === selected?.id;
               return (
-                <div
-                  key={block.id}
-                  className={`flex items-center gap-1 rounded-lg border px-1.5 py-1.5 transition-colors ${
-                    active
-                      ? 'border-emerald-400/25 bg-emerald-400/[0.07]'
-                      : 'border-white/5 bg-white/[0.02] hover:bg-white/[0.04]'
-                  }`}
-                >
+                <div key={block.id} className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setSelectedId(block.id)}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    onClick={() => select(block.id)}
+                    className={`flex min-w-0 flex-1 items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors ${
+                      active
+                        ? 'border-accent/60 bg-accent-soft'
+                        : 'border-line bg-black/20 hover:border-line-strong'
+                    }`}
                   >
-                    <Blend
-                      className={`size-3.5 shrink-0 ${active ? 'text-emerald-400' : 'text-zinc-500'}`}
-                    />
+                    <Blend className={`size-3 shrink-0 ${active ? 'text-accent' : 'text-ghost'}`} />
                     <span
-                      className={`truncate text-[11px] ${active ? 'text-zinc-200' : 'text-zinc-400'}`}
+                      className={`truncate text-[10.5px] ${active ? 'text-ink' : 'text-muted'}`}
                     >
                       Blur {index + 1}
                     </span>
-                    <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-zinc-600">
-                      {formatTime(block.start)} · {block.duration.toFixed(1)}s
+                    <span className="ml-auto shrink-0 font-mono text-[9.5px] tabular-nums text-faint">
+                      {formatTimecode(block.start, true)} · {block.duration.toFixed(1)}s
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove blur ${index + 1}`}
+                  <IconButton
+                    label={`Remove blur ${index + 1}`}
+                    tooltip={false}
+                    size="xs"
+                    className="text-ghost hover:text-danger"
                     onClick={() => remove(block.id)}
-                    className="rounded p-1 text-zinc-600 transition-colors hover:bg-white/[0.05] hover:text-red-400"
                   >
-                    <Trash className="size-3" />
-                  </button>
+                    <Trash2 />
+                  </IconButton>
                 </div>
               );
             })}
@@ -269,7 +208,7 @@ export function BlurPanel({
         {selected ? (
           <>
             <div
-              className={`relative w-full overflow-hidden rounded-lg border border-white/10 bg-[#05080c] ${
+              className={`relative w-full overflow-hidden rounded-lg border border-line bg-black/30 ${
                 selected.follow === 'fixed' ? 'cursor-crosshair' : 'cursor-default'
               }`}
               style={{ aspectRatio: `${aspect}` }}
@@ -278,16 +217,9 @@ export function BlurPanel({
               onPointerUp={endPad}
               onPointerCancel={endPad}
             >
+              <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:20px_20px]" />
               <div
-                className="pointer-events-none absolute inset-0 opacity-40"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px)',
-                  backgroundSize: '20px 20px',
-                }}
-              />
-              <div
-                className="pointer-events-none absolute border-2 border-emerald-400/90 bg-emerald-400/15"
+                className="pointer-events-none absolute border-2 border-accent/90 bg-accent/15"
                 style={{
                   left: `${selected.x * 100}%`,
                   top: `${selected.y * 100}%`,
@@ -297,136 +229,150 @@ export function BlurPanel({
                   borderRadius: `${Math.min(selected.radius ?? 0.22, 0.5) * 100}%`,
                 }}
               />
-              <span className="pointer-events-none absolute bottom-1.5 right-2 flex items-center gap-1 rounded bg-black/50 px-1.5 py-0.5 text-[9px] text-zinc-500 backdrop-blur">
+              <span className="pointer-events-none absolute bottom-1.5 right-2 flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-faint backdrop-blur">
                 <Focus className="size-2.5" />
                 {selected.follow === 'fixed' ? 'drag to position' : `follows ${selected.follow}`}
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-white/5 bg-white/[0.02] p-1">
-              {FOLLOW_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => patchSelected({ follow: option.value })}
-                  className={`rounded-md px-1 py-1 text-[10px] font-medium transition-colors ${
-                    selected.follow === option.value
-                      ? 'bg-emerald-400/15 text-emerald-300'
-                      : 'text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[10px] leading-relaxed text-zinc-600">
-              Zoom tracks the active zoom focus. Cursor uses the smoothed pointer supplied by the
-              host.
-            </p>
+            <Tabs
+              aria-label="Blur follow mode"
+              value={selected.follow}
+              onValueChange={(value) => patchSelected({ follow: value as BlurFollowMode })}
+              items={FOLLOW_ITEMS}
+            />
+            <SectionNote>
+              Fixed keeps the authored centre. Zoom tracks the active zoom focus; cursor uses the
+              smoothed pointer supplied by the host.
+            </SectionNote>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <Control
-                label="Width"
-                value={selected.width}
-                min={0.01}
-                max={1.5}
-                step={0.01}
-                onChange={(width) => patchSelected({ width })}
-                onGestureStart={onGestureStart}
-                onGestureEnd={onGestureEnd}
+            <div className="grid grid-cols-2 gap-2">
+              <NumberScrub
+                label="Center X"
+                value={Math.round(selected.x * 100)}
+                min={0}
+                max={100}
+                step={1}
+                suffix="%"
+                onValueChange={(value) => patchSelected({ x: value / 100 })}
               />
-              <Control
-                label="Height"
-                value={selected.height}
-                min={0.01}
-                max={1.5}
-                step={0.01}
-                onChange={(height) => patchSelected({ height })}
-                onGestureStart={onGestureStart}
-                onGestureEnd={onGestureEnd}
+              <NumberScrub
+                label="Center Y"
+                value={Math.round(selected.y * 100)}
+                min={0}
+                max={100}
+                step={1}
+                suffix="%"
+                onValueChange={(value) => patchSelected({ y: value / 100 })}
               />
             </div>
-            <Control
+
+            <Slider
+              label="Width"
+              value={Math.round(selected.width * 100)}
+              min={1}
+              max={150}
+              step={1}
+              suffix="%"
+              onValueChange={(value) => patchSelected({ width: value / 100 })}
+            />
+            <Slider
+              label="Height"
+              value={Math.round(selected.height * 100)}
+              min={1}
+              max={150}
+              step={1}
+              suffix="%"
+              onValueChange={(value) => patchSelected({ height: value / 100 })}
+            />
+            <Slider
               label="Rotation"
-              value={selected.rotation}
+              value={Math.round(selected.rotation)}
               min={-180}
               max={180}
               step={1}
               suffix="°"
-              onChange={(rotation) => patchSelected({ rotation })}
-              onGestureStart={onGestureStart}
-              onGestureEnd={onGestureEnd}
+              onValueChange={(rotation) => patchSelected({ rotation })}
             />
-            <Control
+            <Slider
               label="Strength"
-              value={selected.strength}
+              value={Math.round(selected.strength * 100)}
               min={0}
-              max={1}
-              step={0.01}
-              onChange={(strength) => patchSelected({ strength })}
-              onGestureStart={onGestureStart}
-              onGestureEnd={onGestureEnd}
+              max={100}
+              step={1}
+              suffix="%"
+              onValueChange={(value) => patchSelected({ strength: value / 100 })}
             />
-            <Control
+            <Slider
               label="Feather"
-              value={selected.feather}
+              value={Math.round(selected.feather * 100)}
               min={0}
-              max={0.5}
-              step={0.005}
-              onChange={(feather) => patchSelected({ feather })}
-              onGestureStart={onGestureStart}
-              onGestureEnd={onGestureEnd}
+              max={50}
+              step={1}
+              suffix="%"
+              onValueChange={(value) => patchSelected({ feather: value / 100 })}
             />
-            <Control
+            <Slider
               label="Corner"
-              value={selected.radius ?? 0.22}
+              value={Math.round((selected.radius ?? 0.22) * 100)}
               min={0}
-              max={0.5}
-              step={0.005}
-              onChange={(radius) => patchSelected({ radius })}
-              onGestureStart={onGestureStart}
-              onGestureEnd={onGestureEnd}
+              max={50}
+              step={1}
+              suffix="%"
+              onValueChange={(value) => patchSelected({ radius: value / 100 })}
             />
 
-            <div className="border-t border-white/5 pt-3">{sectionTitle('Timing')}</div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Control
-                label="Start"
-                value={selected.start}
+            <div className="border-t border-line/70 pt-3">
+              <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-muted">
+                Timing
+                <span className="font-mono text-[9px] text-faint">
+                  {formatTimecode(selected.start, true)} →{' '}
+                  {formatTimecode(selected.start + selected.duration, true)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <NumberScrub
+                  label="Start"
+                  value={selected.start}
+                  min={0}
+                  max={maxStart}
+                  step={0.05}
+                  suffix="s"
+                  onValueChange={(start) => patchSelected({ start })}
+                />
+                <NumberScrub
+                  label="Duration"
+                  value={selected.duration}
+                  min={0.1}
+                  max={Math.max(0.1, timeline - selected.start)}
+                  step={0.05}
+                  suffix="s"
+                  onValueChange={(value) => patchSelected({ duration: value })}
+                />
+              </div>
+              <Slider
+                label="Fade"
+                value={selected.fade ?? 0}
                 min={0}
-                max={maxStart}
-                step={0.05}
+                max={0.6}
+                step={0.01}
                 suffix="s"
-                onChange={(start) => patchSelected({ start })}
-                onGestureStart={onGestureStart}
-                onGestureEnd={onGestureEnd}
-              />
-              <Control
-                label="Duration"
-                value={selected.duration}
-                min={0.1}
-                max={Math.max(0.1, timeline - selected.start)}
-                step={0.05}
-                suffix="s"
-                onChange={(durationValue) => patchSelected({ duration: durationValue })}
-                onGestureStart={onGestureStart}
-                onGestureEnd={onGestureEnd}
+                onValueChange={(fade) => patchSelected({ fade })}
               />
             </div>
-            <Control
-              label="Fade"
-              value={selected.fade ?? 0.15}
-              min={0}
-              max={0.6}
-              step={0.01}
-              suffix="s"
-              onChange={(fade) => patchSelected({ fade })}
-              onGestureStart={onGestureStart}
-              onGestureEnd={onGestureEnd}
-            />
+
+            <Button
+              variant="danger"
+              size="sm"
+              className="w-full"
+              onClick={() => remove(selected.id)}
+              leading={<Trash2 className="size-3.5" />}
+            >
+              Remove block
+            </Button>
           </>
         ) : null}
       </div>
-    </section>
+    </InspectorSection>
   );
 }

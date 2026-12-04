@@ -4,7 +4,7 @@ import type { BlurBlock } from '@/state/schema';
 export const MAX_BLUR_BLOCKS = 8;
 export const DEFAULT_BLUR_FEATHER = 0.08;
 export const DEFAULT_BLUR_RADIUS = 0.22;
-export const DEFAULT_BLUR_FADE = 0.15;
+export const DEFAULT_BLUR_FADE = 0;
 export const MIN_BLUR_SIZE = 0.005;
 export const MAX_BLUR_SIZE = 2;
 

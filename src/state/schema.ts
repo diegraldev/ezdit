@@ -194,7 +194,7 @@ export interface BlurBlock {
   radius?: number;
   /** Centre source while the block is active. */
   follow: BlurFollowMode;
-  /** Fade-in/out duration in seconds (default 0.15). */
+  /** Fade-in/out duration in seconds (default 0; raise it for a soft entrance). */
   fade?: number;
 }
 

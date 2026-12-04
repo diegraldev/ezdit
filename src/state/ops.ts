@@ -1,4 +1,5 @@
 import type {
+  BlurBlock,
   Caption,
   Clip,
   Keyframe,
@@ -470,6 +471,11 @@ export function duplicateClip(project: Project, clipId: string): Project {
 /** Replace the Effects-lane zoom blocks. Additive op for the shell inspector. */
 export function setProjectZooms(project: Project, zooms: ZoomSegment[]): Project {
   return { ...project, zooms, updatedAt: new Date().toISOString() };
+}
+
+/** Replace the timeline blur/redaction blocks. Additive op for the shell inspector. */
+export function setProjectBlurs(project: Project, blurs: BlurBlock[]): Project {
+  return { ...project, blurs, updatedAt: new Date().toISOString() };
 }
 
 /** Patch one caption in place, preserving word timings supplied by the editor. */

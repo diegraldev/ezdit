@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { setProjectZooms, updateCaption } from '@/state/ops';
+import { createBlurBlock } from '@/engine/effects/blur';
+import { setProjectBlurs, setProjectZooms, updateCaption } from '@/state/ops';
 import { createDemoProject } from '@/state/schema';
 import { createZoomSegment } from './zoomSegments';
 
@@ -9,6 +10,17 @@ describe('setProjectZooms', () => {
     const segment = createZoomSegment(2);
     const next = setProjectZooms(project, [segment]);
     expect(next.zooms).toEqual([segment]);
+    expect(next).not.toBe(project);
+  });
+});
+
+describe('setProjectBlurs', () => {
+  it('replaces the timeline redaction blocks', () => {
+    const project = createDemoProject();
+    const block = createBlurBlock({ id: 'b1', start: 2 });
+    const next = setProjectBlurs(project, [block]);
+    expect(next.blurs).toEqual([block]);
+    expect(next.version).toBe(project.version);
     expect(next).not.toBe(project);
   });
 });
