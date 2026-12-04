@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.png?v=7" width="200" alt="ezdit" />
+  <img src="assets/icon.svg?v=7" width="200" alt="ezdit" />
 </p>
 
 <h1 align="center">ezdit</h1>
