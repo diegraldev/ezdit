@@ -12,6 +12,9 @@ export interface FloatingPanelOptions {
   height: number;
   collapsedWidth: number;
   collapsedHeight: number;
+  /** Smallest "dot" size while capturing a full monitor. Default 64x64. */
+  dotWidth?: number;
+  dotHeight?: number;
   /** The user closed the Document PiP window. */
   onClose?: () => void;
 }
@@ -20,7 +23,10 @@ export interface FloatingPanel {
   readonly mode: Extract<PanelMode, 'pip' | 'overlay'>;
   readonly window: Window | null;
   readonly collapsed: boolean;
+  readonly compact: boolean;
   setCollapsed(value: boolean): void;
+  /** Collapse to a dot-sized control for full-screen captures. */
+  setCompact(value: boolean): void;
   /** Position/size of the panel in virtual-desktop CSS pixels. */
   screenRect(): ScreenRect | null;
   /** Position/size in client coordinates (overlay only). */
@@ -81,6 +87,7 @@ class Panel implements FloatingPanel {
   readonly element: HTMLElement;
   readonly options: FloatingPanelOptions;
   collapsed = false;
+  compact = false;
   private closing = false;
 
   constructor(
@@ -94,6 +101,7 @@ class Panel implements FloatingPanel {
     this.window = pipWindow;
     this.options = options;
     element.dataset.mode = mode;
+    element.dataset.compact = 'false';
     if (mode === 'overlay') {
       document.body.append(element);
     } else if (pipWindow) {
@@ -107,15 +115,36 @@ class Panel implements FloatingPanel {
     if (this.collapsed === value) return;
     this.collapsed = value;
     this.element.dataset.collapsed = String(value);
-    if (this.mode === 'pip' && this.window) {
-      try {
-        this.window.resizeTo(
-          value ? this.options.collapsedWidth : this.options.width,
-          value ? this.options.collapsedHeight : this.options.height,
-        );
-      } catch {
-        // Some platforms refuse programmatic PiP resizing; the panel still works.
-      }
+    this.applySize();
+  }
+
+  setCompact(value: boolean): void {
+    if (this.compact === value) return;
+    this.compact = value;
+    this.element.dataset.compact = String(value);
+    this.applySize();
+  }
+
+  /**
+   * Document PiP windows have a platform minimum size, so a true 12 px dot is not always possible.
+   * Ask for the dot size anyway; Chromium clamps it and the HUD rect reports what really happened.
+   */
+  private applySize(): void {
+    if (this.mode !== 'pip' || !this.window) return;
+    const width = this.compact
+      ? (this.options.dotWidth ?? 64)
+      : this.collapsed
+        ? this.options.collapsedWidth
+        : this.options.width;
+    const height = this.compact
+      ? (this.options.dotHeight ?? 64)
+      : this.collapsed
+        ? this.options.collapsedHeight
+        : this.options.height;
+    try {
+      this.window.resizeTo(width, height);
+    } catch {
+      // Some platforms refuse programmatic PiP resizing; the panel still works.
     }
   }
 

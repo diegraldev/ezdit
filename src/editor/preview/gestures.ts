@@ -4,14 +4,9 @@
  * Every function here is framework-free and unit-tested. Coordinates are project pixels
  * (1920x1080 by default) unless a `Viewport` conversion is done by the caller.
  */
-import type { ZoomFocus, ZoomSegment } from '@/engine/autoedit/types';
+import type { CameraState, ZoomFocus, ZoomSegment } from '@/engine/autoedit/types';
 import { selectCameraClip } from '@/engine/render/layout';
-import {
-  type CameraKeyframes,
-  cameraAt,
-  writeZoomState,
-  type ZoomState,
-} from '@/engine/render/math';
+import { type CameraKeyframes, cameraFromKeyframes, writeZoomCamera } from '@/engine/render/math';
 import { type Camera, identityCamera } from '@/engine/render/types';
 import type { Clip, Project, Transform } from '@/state/schema';
 
@@ -556,23 +551,20 @@ export function previewCamera(project: Project, time: number): Camera {
   const height = Math.max(1, project.canvas.height);
   const zooms = readZooms(project);
   if (zooms.length > 0) {
-    const state: ZoomState = {
+    const current: CameraState = {
       scale: 1,
-      focusX: width / 2,
-      focusY: height / 2,
-      weight: 0,
-      spotlight: null,
+      cx: 0.5,
+      cy: 0.5,
+      velocity: 0,
+      spotlight: { intensity: 0, radius: 0, feather: 0 },
     };
-    writeZoomState(state, zooms, time, width, height);
-    return {
-      ...identityCamera(width / 2, height / 2),
-      scale: Math.max(state.scale, 1e-4),
-      centerX: state.focusX,
-      centerY: state.focusY,
-    };
+    const previous: CameraState = { ...current, spotlight: { ...current.spotlight } };
+    const camera = identityCamera(width / 2, height / 2);
+    writeZoomCamera(camera, current, previous, zooms, time, width, height);
+    return camera;
   }
   const keyframes: CameraKeyframes | undefined = selectCameraClip(project, time)?.keyframes;
-  return cameraAt(keyframes, time, width, height);
+  return cameraFromKeyframes(keyframes, time, width, height);
 }
 
 function cameraScale(camera: Camera): number {
