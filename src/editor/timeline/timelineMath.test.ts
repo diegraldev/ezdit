@@ -12,10 +12,15 @@ import {
   DIVIDER_HEIGHT,
   EFFECTS_LANE_HEIGHT,
   findCrossfades,
+  hitTestSegment,
+  hitTestSegmentAtX,
   isRowVisible,
   LABEL_WIDTH,
   layoutTracks,
   majorTickInterval,
+  nearestGridTime,
+  peaksFromMinMax,
+  snapEdge,
   snapMove,
   snapTime,
   syntheticPeaks,
@@ -24,6 +29,7 @@ import {
   timeAtCursor,
   timelineWidth,
   timeToX,
+  viewportNeedsRefresh,
   visibleTimeRange,
   xToTime,
 } from './timelineMath';
@@ -64,6 +70,15 @@ describe('ruler ticks', () => {
     expect(ticks.filter((tick) => !tick.major).every((tick) => tick.label === undefined)).toBe(
       true,
     );
+  });
+
+  it('only builds ticks inside the visible window plus overscan', () => {
+    const windowed = buildTicks(600, 480, { start: 120, end: 124 });
+    expect(windowed.length).toBeGreaterThan(0);
+    expect(windowed.length).toBeLessThan(120);
+    expect(windowed[0]?.time).toBeLessThanOrEqual(120);
+    expect(windowed.at(-1)?.time).toBeGreaterThanOrEqual(124);
+    expect(buildTicks(10, 70).length).toBeLessThanOrEqual(50);
   });
 });
 
@@ -111,6 +126,34 @@ describe('virtualization', () => {
     expect(clipIntersectsRange(1, 3, range)).toBe(false);
     expect(clipIntersectsRange(20, 5, range)).toBe(true);
   });
+
+  it('only asks React to refresh once scrolling exposes the overscan', () => {
+    const base = { scrollLeft: 0, scrollTop: 0, width: 1000, height: 400 };
+    expect(viewportNeedsRefresh(base, { ...base, scrollLeft: 20 })).toBe(false);
+    expect(viewportNeedsRefresh(base, { ...base, scrollLeft: 200 })).toBe(true);
+    expect(viewportNeedsRefresh(base, { ...base, scrollTop: 200 })).toBe(true);
+    expect(viewportNeedsRefresh(base, { ...base, width: 900 })).toBe(true);
+  });
+});
+
+describe('lane hit testing', () => {
+  const segments = [
+    { id: 'first', start: 0, end: 2 },
+    { id: 'second', start: 2, end: 4 },
+  ];
+
+  it('finds captions and zooms under a time or an x offset', () => {
+    expect(hitTestSegment(segments, 0.5)).toBe('first');
+    expect(hitTestSegment(segments, 2)).toBe('second');
+    expect(hitTestSegment(segments, 4)).toBeNull();
+    expect(hitTestSegment(segments, -1)).toBeNull();
+    expect(hitTestSegmentAtX(segments, 2.5 * 70, 70)).toBe('second');
+  });
+
+  it('prefers the last painted block when ranges overlap', () => {
+    const overlapping = [...segments, { id: 'top', start: 1, end: 3 }];
+    expect(hitTestSegment(overlapping, 1.5)).toBe('top');
+  });
 });
 
 describe('snapping', () => {
@@ -136,6 +179,21 @@ describe('snapping', () => {
 
   it('never snaps a clip to a negative start', () => {
     expect(snapMove(-0.02, 3, [{ time: 0, kind: 'timeline-start' }], 0.1).start).toBe(0);
+  });
+
+  it('snaps to the background grid without a clip target', () => {
+    expect(nearestGridTime(4.94, 1)).toBe(5);
+    expect(nearestGridTime(4.2, 0)).toBeNull();
+    expect(snapTime(4.94, [], 0.1, 1)).toEqual({ time: 5, target: { time: 5, kind: 'grid' } });
+    expect(snapEdge(4.94, [], 0.1, 1).target?.kind).toBe('grid');
+
+    const snapped = snapMove(4.96, 2.2, [], 0.1, 1);
+    expect(snapped.start).toBe(5);
+    expect(snapped.guide).toBe(5);
+
+    const byEnd = snapMove(6.7, 2.2, [], 0.1, 1);
+    expect(byEnd.start).toBeCloseTo(6.8);
+    expect(byEnd.guide).toBe(9);
   });
 
   it('collects clip edges and the playhead but skips dragged clips', () => {
@@ -204,5 +262,14 @@ describe('synthetic peaks', () => {
     expect(a).toHaveLength(32);
     expect(a.every((value) => value >= 0 && value <= 1)).toBe(true);
     expect(syntheticPeaks('clip-mic', 32)).not.toEqual(syntheticPeaks('clip-other', 32));
+  });
+
+  it('converts WS-2 min/max pairs into positive amplitudes', () => {
+    const peaks = peaksFromMinMax(new Float32Array([-0.2, 0.4, -0.9, 0.1, 0, 0]));
+    expect(peaks).toHaveLength(3);
+    expect(peaks[0]).toBeCloseTo(0.4);
+    expect(peaks[1]).toBeCloseTo(0.9);
+    expect(peaks[2]).toBe(0);
+    expect(peaksFromMinMax([])).toEqual([]);
   });
 });

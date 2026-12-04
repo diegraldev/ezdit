@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { trimClip } from '@/state/ops';
 import { createDemoProject, findClip } from '@/state/schema';
 import {
   addCaption,
@@ -8,11 +9,13 @@ import {
   mergeCaption,
   moveCaption,
   moveClips,
+  moveTrack,
   moveZoom,
   readTrackExtras,
   readZooms,
   removeCaption,
   removeClips,
+  removeTrack,
   removeZoom,
   rippleDelete,
   setTrackExtras,
@@ -43,6 +46,75 @@ describe('setTrackExtras', () => {
     expect(readTrackExtras(mic).volume).toBe(2);
     expect(setTrackExtras(project, 'track-mic', {})).toBe(project);
     expect(setTrackExtras(project, 'missing', { solo: true })).toBe(project);
+  });
+});
+
+describe('track structure', () => {
+  it('removes a track together with its clips', () => {
+    const project = createDemoProject();
+    const next = removeTrack(project, 'track-webcam');
+    expect(next.tracks.map((track) => track.id)).not.toContain('track-webcam');
+    expect(findClip(next, 'clip-webcam')).toBeUndefined();
+    expect(removeTrack(project, 'missing')).toBe(project);
+  });
+
+  it('protects locked tracks from removal', () => {
+    const project = createDemoProject();
+    const locked = {
+      ...project,
+      tracks: project.tracks.map((track) =>
+        track.id === 'track-screen' ? { ...track, locked: true } : track,
+      ),
+    };
+    expect(removeTrack(locked, 'track-screen')).toBe(locked);
+  });
+
+  it('reorders tracks only inside their own kind group', () => {
+    const project = createDemoProject();
+    const videoDown = moveTrack(project, 'track-webcam', 1);
+    expect(videoDown.tracks.map((track) => track.id).slice(0, 2)).toEqual([
+      'track-screen',
+      'track-webcam',
+    ]);
+    expect(videoDown.tracks.map((track) => track.kind)).toEqual([
+      'video',
+      'video',
+      'audio',
+      'audio',
+    ]);
+
+    const audioUp = moveTrack(project, 'track-system', -1);
+    expect(audioUp.tracks.map((track) => track.id).slice(2)).toEqual(['track-system', 'track-mic']);
+
+    expect(moveTrack(project, 'track-screen', 1)).toBe(project);
+    expect(moveTrack(project, 'track-mic', -1)).toBe(project);
+    expect(moveTrack(project, 'missing', 1)).toBe(project);
+  });
+});
+
+describe('clip trim clamping', () => {
+  it('never trims past zero or beyond the clip end', () => {
+    const project = createDemoProject();
+    const atZero = trimClip(project, 'clip-screen', 'start', -5);
+    expect(findClip(atZero, 'clip-screen')?.start).toBe(0);
+    expect(findClip(atZero, 'clip-screen')?.sourceIn).toBe(0);
+
+    const pastEnd = trimClip(project, 'clip-screen', 'start', 40);
+    expect(findClip(pastEnd, 'clip-screen')?.duration).toBeGreaterThanOrEqual(0.05);
+
+    const shortened = trimClip(project, 'clip-screen', 'end', 5);
+    expect(findClip(shortened, 'clip-screen')?.duration).toBeCloseTo(5);
+    const belowMin = trimClip(project, 'clip-screen', 'end', -3);
+    expect(findClip(belowMin, 'clip-screen')?.duration).toBeGreaterThanOrEqual(0.05);
+  });
+
+  it('moves sourceIn as the start edge is trimmed', () => {
+    const project = createDemoProject();
+    const next = trimClip(project, 'clip-screen', 'start', 4);
+    const clip = findClip(next, 'clip-screen');
+    expect(clip?.start).toBe(4);
+    expect(clip?.sourceIn).toBe(4);
+    expect(clip?.duration).toBeCloseTo(23);
   });
 });
 
@@ -134,6 +206,13 @@ describe('splitting', () => {
     const project = createDemoProject();
     expect(splittableClipsAtTime(project, ['clip-screen'], 12)).toEqual(['clip-screen']);
     expect(splittableClipsAtTime(project, ['clip-screen'], 40)).toEqual([]);
+  });
+
+  it('is a no-op exactly at an edge or outside the clip', () => {
+    const project = createDemoProject();
+    expect(splitClipsAtTime(project, ['clip-screen'], 0)).toBe(project);
+    expect(splitClipsAtTime(project, ['clip-screen'], 27)).toBe(project);
+    expect(splitClipsAtTime(project, ['clip-screen'], 40)).toBe(project);
   });
 });
 
