@@ -1,5 +1,5 @@
 import { FolderOpen, PanelRight, Rows3 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Inspector } from '@/editor/inspector/Inspector';
 import { timelineSelection } from '@/editor/timeline';
 import { Timeline } from '@/editor/timeline/Timeline';
@@ -15,7 +15,6 @@ import { transport } from '@/state/transport';
 import { ResizablePanel } from '@/ui';
 import { toast } from '@/ui/toast';
 import { CheatsheetDialog } from './CheatsheetDialog';
-import { GenerateCaptionsDialog } from './captions/GenerateCaptionsDialog';
 import { ExportDialog } from './export/ExportDialog';
 import { Header } from './Header';
 import { MediaBin } from './MediaBin';
@@ -35,6 +34,13 @@ import {
 import { usePanelCollapse } from './usePanelCollapse';
 import { usePreviewAudio } from './usePreviewAudio';
 import { useShortcuts } from './useShortcuts';
+
+/** Whisper and its model registry stay out of the entry chunk until the user asks for captions. */
+const GenerateCaptionsDialog = lazy(() =>
+  import('./captions/GenerateCaptionsDialog').then((module) => ({
+    default: module.GenerateCaptionsDialog,
+  })),
+);
 
 /**
  * The editor shell: 48px header, media rail, stage, inspector and timeline.
@@ -281,12 +287,16 @@ export function EditorShell() {
         project={project}
         duration={projectDuration(project)}
       />
-      <GenerateCaptionsDialog
-        open={captionsOpen}
-        onOpenChange={setCaptionsOpen}
-        project={project}
-        onGenerated={adoptCaptions}
-      />
+      {captionsOpen ? (
+        <Suspense fallback={null}>
+          <GenerateCaptionsDialog
+            open={captionsOpen}
+            onOpenChange={setCaptionsOpen}
+            project={project}
+            onGenerated={adoptCaptions}
+          />
+        </Suspense>
+      ) : null}
       <CheatsheetDialog open={cheatsheetOpen} onOpenChange={setCheatsheetOpen} />
     </div>
   );
