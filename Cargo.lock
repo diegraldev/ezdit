@@ -902,58 +902,134 @@ dependencies = [
 [[package]]
 name = "ezdit-audio"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-media",
+ "ezdit-model",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-autoedit"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-model",
+ "serde",
+]
 
 [[package]]
 name = "ezdit-capture"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-editor"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-model",
+ "serde",
+]
 
 [[package]]
 name = "ezdit-export"
 version = "0.1.0"
+dependencies = [
+ "ezdit-autoedit",
+ "ezdit-core",
+ "ezdit-media",
+ "ezdit-model",
+ "ezdit-scene",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-input"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-media"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-model",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-ml"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-model",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-model"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "ezdit-render"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-scene",
+ "thiserror 2.0.21",
+ "wgpu",
+]
 
 [[package]]
 name = "ezdit-scene"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-model",
+]
 
 [[package]]
 name = "ezdit-storage"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+ "ezdit-model",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "ezdit-telemetry"
 version = "0.1.0"
+dependencies = [
+ "ezdit-core",
+]
 
 [[package]]
 name = "fastrand"

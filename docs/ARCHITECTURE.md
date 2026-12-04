@@ -608,3 +608,91 @@ cache buckets above, not in the app-shell precache.
 - One texture upload per changed frame; close `VideoFrame`s deterministically.
 - Keep the initial bundle < 150 kB gzip; ML/export/ffmpeg are separate chunks.
 - Measure with the Performance panel and `performance.mark` around compositor and decode.
+
+## Rust architecture
+
+The desktop build is a Cargo workspace under `crates/`. The TS implementation above stays the
+behavioural reference until T5.2 deletes it; the Rust crates port behaviour, not browser
+workarounds.
+
+### Crate map
+
+| Crate             | Owns                                                                               | Purity              |
+| ----------------- | ---------------------------------------------------------------------------------- | ------------------- |
+| `ezdit-core`      | ids, timeline time helpers, geometry, `Transport`, `UserError`, telemetry contract | pure                |
+| `ezdit-model`     | project schema, ids, `Store` (commands, history, transactions, subscriptions)      | pure                |
+| `ezdit-scene`     | scene builder, camera, masks, placement, render math                               | pure                |
+| `ezdit-autoedit`  | zoom/camera planning, cursor path, speed map, keystrokes, SFX, reframe             | pure                |
+| `ezdit-telemetry` | telemetry fusion and screen mapping                                                | pure                |
+| `ezdit-editor`    | timeline math, selection, snapping, pending gestures, timecode, shortcuts          | pure                |
+| `ezdit-storage`   | bundle folders, library index, autosave, media registry                            | I/O                 |
+| `ezdit-media`     | FFmpeg probe/decode/seek, frame cache, filmstrips, waveforms, audio decode         | worker threads      |
+| `ezdit-render`    | wgpu compositor and WGSL passes over `ezdit-scene`                                 | GPU                 |
+| `ezdit-audio`     | envelope/schedule planning, cpal playback, offline mixdown                         | pure + audio thread |
+| `ezdit-export`    | offscreen render, NV12 conversion, encoders, MP4 mux                               | worker threads      |
+| `ezdit-capture`   | platform capture backends and the recording session                                | threads             |
+| `ezdit-input`     | global mouse/keyboard hooks and permission probes                                  | threads             |
+| `ezdit-ml`        | whisper captions, webcam matte, VAD, model manager                                 | worker threads      |
+| `ezdit-app`       | Rune shell, timeline, preview, inspector, dialogs, HUD                             | UI thread           |
+
+Dependency direction: `app → editor → {model, scene, autoedit, telemetry} ← engines → {storage,
+core}`. Engines never depend on Rune. Pure crates forbid `unsafe` and do no I/O.
+
+### Runtime model
+
+The UI thread owns the document [`Store`] and reads a cloneable [`Transport`] backed by atomics.
+The playhead updates at display rate without rebuilding a widget tree. Decode, encode, capture and
+ML run on worker threads and communicate through channels. Preview and export consume the same
+`Scene`, preserving the WYSIWYG invariant.
+
+### Project format
+
+`PROJECT_VERSION` is `2`. Version 2 adds `Project.assets: [ProjectAsset]` (id, name,
+`relPath`/`absPath`, fingerprint, metadata). Every additive field is optional and unknown keys are
+preserved through `#[serde(flatten)] extra`, so version 1 documents round-trip unchanged. JSON uses
+camelCase keys; time is `f64` seconds on the timeline and `f32` only on the GPU.
+
+A project is a bundle folder:
+
+```text
+<Name>.ezdit/
+  project.json
+  media/<assetId>.<ext>
+  telemetry/<assetId>.json
+  cache/
+```
+
+`<app data>/library.json` holds recent bundles and the last opened project. Writes are atomic
+(temp file + rename). Autosave debounces 600 ms, keeps only the newest snapshot and reports
+`saving | saved | error`.
+
+### Seams
+
+Cross-crate contracts are traits so engines and UI can be developed in parallel:
+
+| Seam                    | Defined in      | Implemented by                             |
+| ----------------------- | --------------- | ------------------------------------------ |
+| `Store` + `EditCommand` | `ezdit-model`   | model ops (T1.1)                           |
+| `Transport`             | `ezdit-core`    | UI, audio clock                            |
+| `FrameSource`           | `ezdit-render`  | render texture cache fed by `ezdit-media`  |
+| `MediaProvider`         | `ezdit-media`   | FFmpeg engine; `demo` feature for fixtures |
+| `AudioSource`           | `ezdit-audio`   | `ezdit-media` decode                       |
+| `MatteSource`           | `ezdit-scene`   | `ezdit-ml` matte cache                     |
+| `CaptureBackend`        | `ezdit-capture` | per-OS backends (T2.5L/M/W)                |
+| `InputBackend`          | `ezdit-input`   | rdev / evdev backends                      |
+| `Encoder`               | `ezdit-export`  | hardware and software encoders             |
+| `ExportMedia`           | `ezdit-export`  | `ezdit-media` adapter                      |
+
+The `ezdit-media` `demo` feature (enabled by default) renders procedural screen and webcam frames
+from the ported `demoScene.ts`, so preview, render and UI work without FFmpeg.
+
+### Conventions
+
+- Pure crates use `#![forbid(unsafe_code)]`; `unsafe` is limited to FFI modules with `// SAFETY:`.
+- No `unwrap`/`expect`/`panic!` outside tests. Every `UserError`/`StorageError` `Display` is one
+  actionable sentence.
+- Edits are pure functions returning the input unchanged when nothing moves; one gesture is one
+  undo entry through `Store::begin_transaction` / `commit_transaction` / `cancel_transaction`.
+- `timeline_to_source(clip, t)` is the only timeline→source mapping; the speed map is the only
+  output↔source mapping.
+- Golden fixtures in `fixtures/golden/` are the parity oracle for ported logic.

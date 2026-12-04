@@ -13,3 +13,6 @@ publish = false
 workspace = true
 
 [dependencies]
+ezdit-core.workspace = true
+ezdit-model.workspace = true
+serde.workspace = true
