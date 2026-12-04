@@ -1,3 +1,4 @@
+import { hudPosition, isCompactHudSize, isTiledHudSize, type ScreenGeometry } from './pipRects';
 import type { PanelMode } from './types';
 
 export interface ScreenRect {
@@ -19,11 +20,15 @@ export interface FloatingPanelOptions {
   onClose?: () => void;
 }
 
+export type PanelFallbackReason = 'unsupported' | 'refused' | 'tiled' | null;
+
 export interface FloatingPanel {
   readonly mode: Extract<PanelMode, 'pip' | 'overlay'>;
   readonly window: Window | null;
   readonly collapsed: boolean;
   readonly compact: boolean;
+  /** Why the floating PiP window was replaced by the in-page overlay. */
+  readonly fallbackReason: PanelFallbackReason;
   setCollapsed(value: boolean): void;
   /** Collapse to a dot-sized control for full-screen captures. */
   setCompact(value: boolean): void;
@@ -81,25 +86,74 @@ function rectOf(element: HTMLElement): ScreenRect {
   return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
 }
 
+function screenGeometry(): ScreenGeometry {
+  const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
+  return {
+    x: screen.availLeft ?? 0,
+    y: screen.availTop ?? 0,
+    width: screen.width || window.innerWidth || 1,
+    height: screen.height || window.innerHeight || 1,
+  };
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, milliseconds);
+  });
+}
+
+function sizeWindow(pipWindow: Window, width: number, height: number): void {
+  try {
+    pipWindow.resizeTo(width, height);
+  } catch {
+    // Wayland and some compositors refuse programmatic resizing; the caller detects and falls back.
+  }
+}
+
+/**
+ * Ask the compositor for the compact window a few times. niri/Hyprland may tile the window on the
+ * first frame, so re-check after the compositor settles instead of trusting `resizeTo`.
+ */
+async function confineWindow(pipWindow: Window, options: FloatingPanelOptions): Promise<boolean> {
+  const geometry = screenGeometry();
+  const position = hudPosition({ width: options.width, height: options.height }, geometry);
+  try {
+    pipWindow.moveTo(position.x, position.y);
+  } catch {
+    // Wayland ignores move requests; an always-on-top HUD still works without a fixed position.
+  }
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    sizeWindow(pipWindow, options.width, options.height);
+    await delay(attempt === 0 ? 40 : 80);
+    const size = { width: pipWindow.innerWidth, height: pipWindow.innerHeight };
+    if (!isTiledHudSize(size) && isCompactHudSize(size)) return true;
+  }
+  return false;
+}
+
 class Panel implements FloatingPanel {
   readonly mode: 'pip' | 'overlay';
   readonly window: Window | null;
   readonly element: HTMLElement;
   readonly options: FloatingPanelOptions;
+  readonly fallbackReason: PanelFallbackReason;
   collapsed = false;
   compact = false;
   private closing = false;
+  private resizeTimer: number | null = null;
 
   constructor(
     mode: 'pip' | 'overlay',
     element: HTMLElement,
     pipWindow: Window | null,
     options: FloatingPanelOptions,
+    fallbackReason: PanelFallbackReason = null,
   ) {
     this.mode = mode;
     this.element = element;
     this.window = pipWindow;
     this.options = options;
+    this.fallbackReason = fallbackReason;
     element.dataset.mode = mode;
     element.dataset.compact = 'false';
     if (mode === 'overlay') {
@@ -108,8 +162,21 @@ class Panel implements FloatingPanel {
       pipWindow.addEventListener('pagehide', () => {
         if (!this.closing) options.onClose?.();
       });
+      // A compositor can tile the window after it opens. Correct it once it settles, but never
+      // fight a compositor that keeps forcing a large size.
+      pipWindow.addEventListener('resize', this.onResize);
     }
   }
+
+  private readonly onResize = (): void => {
+    if (this.closing || this.mode !== 'pip') return;
+    if (this.resizeTimer !== null) window.clearTimeout(this.resizeTimer);
+    this.resizeTimer = window.setTimeout(() => {
+      this.resizeTimer = null;
+      const size = { width: this.window?.innerWidth ?? 0, height: this.window?.innerHeight ?? 0 };
+      if (isTiledHudSize(size)) this.applySize();
+    }, 120);
+  };
 
   setCollapsed(value: boolean): void {
     if (this.collapsed === value) return;
@@ -141,11 +208,7 @@ class Panel implements FloatingPanel {
       : this.collapsed
         ? this.options.collapsedHeight
         : this.options.height;
-    try {
-      this.window.resizeTo(width, height);
-    } catch {
-      // Some platforms refuse programmatic PiP resizing; the panel still works.
-    }
+    sizeWindow(this.window, width, height);
   }
 
   screenRect(): ScreenRect | null {
@@ -175,40 +238,69 @@ class Panel implements FloatingPanel {
   close(): void {
     if (this.closing) return;
     this.closing = true;
-    if (this.mode === 'pip') this.window?.close();
+    if (this.resizeTimer !== null) {
+      window.clearTimeout(this.resizeTimer);
+      this.resizeTimer = null;
+    }
+    if (this.mode === 'pip') {
+      this.window?.removeEventListener('resize', this.onResize);
+      this.window?.close();
+    }
     this.element.remove();
   }
 }
 
+function stylePipDocument(pipWindow: Window): void {
+  copyStyles(pipWindow.document);
+  const root = pipWindow.document.documentElement;
+  root.style.colorScheme = 'dark';
+  root.style.cssText =
+    'margin:0;width:100%;height:100%;overflow:hidden;background:#10100f;color-scheme:dark;';
+  pipWindow.document.title = 'ezdit recorder';
+  // A Document PiP window has its own stylesheet, so Graphite & Bone values are repeated here.
+  // Keep them in sync with src/app/styles.css.
+  pipWindow.document.body.style.cssText =
+    'margin:0;width:100%;height:100%;background:#10100f;color:#f2efe9;overflow:hidden;';
+}
+
 /**
- * Float the control panel in a Document PiP window, which sits above other apps. Chromium keeps
- * that window out of screen capture on Windows, so the panel stays out of the take. When Document
- * PiP is missing or refused, the same panel renders as a fixed in-app overlay and `mode` says so.
+ * Float the control panel in a compact Document PiP window. The window is requested at the exact
+ * HUD size, moved to the bottom-right when the platform allows it, and measured afterwards: a
+ * compositor that tiles it (niri, Hyprland and some Chrome builds) gets the in-page overlay instead,
+ * so the HUD never becomes a large tiled window.
  */
 export async function mountFloatingPanel(
   element: HTMLElement,
   options: FloatingPanelOptions,
 ): Promise<FloatingPanel> {
   const api = pipApi();
-  if (api) {
-    try {
-      const pipWindow = await api.requestWindow({
-        width: options.width,
-        height: options.height,
-        disallowReturnToOpener: true,
-      });
-      copyStyles(pipWindow.document);
-      pipWindow.document.documentElement.style.colorScheme = 'dark';
-      pipWindow.document.title = 'ezdit recorder';
-      // A Document PiP window has its own stylesheet, so Graphite & Bone values
-      // are repeated here. Keep them in sync with src/app/styles.css.
-      pipWindow.document.body.style.cssText =
-        'margin:0;background:#10100f;color:#f2efe9;overflow:hidden;';
-      pipWindow.document.body.append(element);
-      return new Panel('pip', element, pipWindow, options);
-    } catch {
-      // Fall through to the overlay.
+  if (!api) return new Panel('overlay', element, null, options, 'unsupported');
+
+  let pipWindow: Window | null = null;
+  try {
+    pipWindow = await api.requestWindow({
+      width: options.width,
+      height: options.height,
+      disallowReturnToOpener: true,
+    });
+    stylePipDocument(pipWindow);
+    pipWindow.document.body.append(element);
+    const compact = await confineWindow(pipWindow, options);
+    if (compact) return new Panel('pip', element, pipWindow, options);
+    const tiled = pipWindow;
+    pipWindow = null;
+    element.remove();
+    tiled.close();
+    return new Panel('overlay', element, null, options, 'tiled');
+  } catch {
+    if (pipWindow) {
+      element.remove();
+      try {
+        pipWindow.close();
+      } catch {
+        // The window was already closed by the user.
+      }
     }
+    return new Panel('overlay', element, null, options, 'refused');
   }
-  return new Panel('overlay', element, null, options);
 }

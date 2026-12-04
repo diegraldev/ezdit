@@ -415,13 +415,27 @@ dynamically imported, requires cross-origin isolation, and is labelled slower in
 ## Recording
 
 `startDisplayCapture` requests `getDisplayMedia` with `selfBrowserSurface: 'exclude'`,
-`surfaceSwitching: 'exclude'`, `preferCurrentTab: false`, system audio included when available, and
-60 fps ideal. The returned stream keeps video and system audio tracks separate.
+`surfaceSwitching: 'exclude'`, `preferCurrentTab: false`, a 60 fps ideal video track, and an audio
+track constrained with `echoCancellation`, `noiseSuppression` and `autoGainControl` off so desktop
+sound is not treated as a voice call. `systemAudio: 'include'` and, on builds that support it,
+`windowAudio: 'system'` ask the picker for sound. The returned stream keeps video and system audio
+tracks separate.
 
-The floating panel is an HTML element moved into a Document PiP window, which floats above other
-apps. Chromium excludes that PiP window from capture; this is currently Windows-only. Elsewhere the
-panel renders as a compact in-app overlay and the recorded frame is cropped/inset after the take.
-The UI states which mode is active rather than silently shipping a panel in the video.
+Display audio is platform-dependent: Chromium returns it for Windows/ChromeOS screens, tab audio on
+every desktop platform, and nothing from Linux/macOS screens or windows. `src/recorder/systemAudio.ts`
+owns that capability matrix and the warning copy. When the shared surface returns no audio, the
+session opens the selected monitor/loopback input through `getUserMedia`, or auto-selects the first
+one, and reports which source was used. If no loopback exists the take still records, but a precise
+pre-recording warning explains the platform limit and how to create a loopback (see
+`docs/RECORDER.md`). A system-audio track that ends mid-take is reported without stopping the video.
+
+The floating panel is an HTML element moved into a Document PiP window requested at 300×44 (288×40
+collapsed, 64×64 dot). The window is moved to the bottom-right and measured after the compositor
+settles; if niri/Hyprland tiles it into a large window, the PiP is closed and the same HUD renders as
+an in-page overlay instead. Tab and window captures do not include the separate PiP window; a
+full-screen capture can, so the HUD collapses to a dot and its rect is sampled into
+`telemetry.hudRects` for masking. The UI states which mode is active rather than silently shipping a
+panel in the video.
 
 Recording writes encoded chunks incrementally to OPFS (MediaRecorder/WebCodecs), so a 30-minute
 take does not need to fit in RAM.

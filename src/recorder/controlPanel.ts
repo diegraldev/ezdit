@@ -18,6 +18,8 @@ export interface PanelState {
   hasMic: boolean;
   hasWebcam: boolean;
   surface: CaptureSurface;
+  /** Set when the take has no system audio; shown as a compact warning in the HUD. */
+  audioWarning: string | null;
 }
 
 export interface ControlPanelView {
@@ -143,11 +145,11 @@ const STYLE = `
   right: 24px;
   bottom: 24px;
   z-index: 80;
-  width: 280px;
-  height: 40px;
+  width: 300px;
+  height: 44px;
 }
 .ezrec[data-collapsed="true"] { padding: 0 8px; }
-.ezrec[data-mode="overlay"][data-collapsed="true"] { width: 208px; height: 36px; }
+.ezrec[data-mode="overlay"][data-collapsed="true"] { width: 288px; height: 40px; }
 .ezrec[data-mode="overlay"][data-compact="true"][data-collapsed="true"] {
   width: 64px;
   height: 64px;
@@ -268,6 +270,21 @@ const STYLE = `
   min-width: 36px;
   white-space: nowrap;
 }
+.ezrec__audioWarn {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ez-warning);
+  color: var(--ez-warning);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+.ezrec[data-audio-warning="true"] .ezrec__audioWarn { display: inline-grid; }
+.ezrec[data-compact="true"] .ezrec__audioWarn { display: none; }
 .ezrec[data-countdown="true"] .ezrec__timer { color: var(--ez-steel); }
 .ezrec[data-phase="paused"] .ezrec__timer { color: var(--ez-warning); }
 .ezrec__meter {
@@ -400,6 +417,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
   element.dataset.hasMic = 'false';
   element.dataset.hasCam = 'false';
   element.dataset.surface = 'unknown';
+  element.dataset.audioWarning = 'false';
   element.dataset.idle = 'false';
   element.setAttribute('role', 'region');
   element.setAttribute('aria-label', 'Recorder controls');
@@ -436,9 +454,15 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
   const surface = document.createElement('span');
   surface.className = 'ezrec__surface';
 
+  const audioWarn = document.createElement('span');
+  audioWarn.className = 'ezrec__audioWarn';
+  audioWarn.textContent = '!';
+  audioWarn.setAttribute('role', 'img');
+  audioWarn.setAttribute('aria-label', 'System audio notice');
+
   const meta = document.createElement('div');
   meta.className = 'ezrec__meta';
-  meta.append(dot, status, surface);
+  meta.append(dot, status, audioWarn, surface);
 
   const timer = document.createElement('div');
   timer.className = 'ezrec__timer';
@@ -540,6 +564,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
   let lastHasMic: boolean | null = null;
   let lastHasCam: boolean | null = null;
   let lastCountdown: boolean | null = null;
+  let lastAudioWarning: string | null = null;
   let currentWebcam: MediaStream | null = null;
   let idleTimer: number | null = null;
 
@@ -644,6 +669,12 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
       lastSurface = label;
       surface.textContent = label;
       element.dataset.surface = state.surface;
+    }
+
+    if (state.audioWarning !== lastAudioWarning) {
+      lastAudioWarning = state.audioWarning;
+      element.dataset.audioWarning = String(state.audioWarning !== null);
+      audioWarn.title = state.audioWarning ?? '';
     }
   };
 

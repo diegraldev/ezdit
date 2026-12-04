@@ -8,14 +8,18 @@ const device = (
 ): { kind: MediaDeviceKind; deviceId: string; label: string } => ({ kind, deviceId, label });
 
 describe('toDeviceCatalog', () => {
-  it('splits cameras and microphones and keeps stable ids', () => {
+  it('splits cameras, microphones and loopback inputs and keeps stable ids', () => {
     const catalog = toDeviceCatalog([
       device('videoinput', 'cam-1', 'FaceTime HD'),
       device('audioinput', 'mic-1', 'MacBook Pro Mic'),
+      device('audioinput', 'mon-1', 'Monitor of Built-in Audio Analog Stereo'),
       device('audiooutput', 'speaker-1', 'Speakers'),
     ]);
     expect(catalog.cameras).toEqual([{ id: 'cam-1', label: 'FaceTime HD' }]);
     expect(catalog.microphones).toEqual([{ id: 'mic-1', label: 'MacBook Pro Mic' }]);
+    expect(catalog.systemAudio).toEqual([
+      { id: 'mon-1', label: 'Monitor of Built-in Audio Analog Stereo' },
+    ]);
   });
 
   it('de-duplicates and falls back when labels are hidden', () => {
@@ -26,6 +30,7 @@ describe('toDeviceCatalog', () => {
     ]);
     expect(catalog.cameras).toEqual([{ id: 'cam-1', label: 'Camera 1' }]);
     expect(catalog.microphones).toEqual([{ id: '', label: 'Microphone 1' }]);
+    expect(catalog.systemAudio).toEqual([]);
   });
 });
 

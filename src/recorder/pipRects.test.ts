@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { type HudRect, HudRectTracker, normalizeHudRects, pipRectsFromSamples } from './pipRects';
+import {
+  HUD_DOT_HEIGHT,
+  HUD_DOT_WIDTH,
+  HUD_HEIGHT,
+  HUD_MAX_WIDTH,
+  HUD_WIDTH,
+  type HudRect,
+  HudRectTracker,
+  hudPosition,
+  isCompactHudSize,
+  isPlausibleHudRect,
+  isTiledHudSize,
+  normalizeHudRects,
+  pipRectsFromSamples,
+  type ScreenGeometry,
+} from './pipRects';
 
 function rect(overrides: Partial<HudRect> = {}): HudRect {
   return { t: 0, x: 100, y: 100, w: 340, h: 120, space: 'screen', collapsed: false, ...overrides };
@@ -61,5 +76,46 @@ describe('pipRectsFromSamples', () => {
     expect(samples).toEqual([
       { t: 1, screenX: 20, screenY: 30, width: 340, height: 120, collapsed: false },
     ]);
+  });
+});
+
+describe('HUD window geometry', () => {
+  const screen: ScreenGeometry = { x: 0, y: 0, width: 1_920, height: 1_080 };
+
+  it('keeps the requested HUD inside the 280–320 px band', () => {
+    expect(HUD_WIDTH).toBeGreaterThanOrEqual(280);
+    expect(HUD_WIDTH).toBeLessThanOrEqual(320);
+    expect(isCompactHudSize({ width: HUD_WIDTH, height: HUD_HEIGHT })).toBe(true);
+    expect(isCompactHudSize({ width: 200, height: 40 })).toBe(false);
+    expect(isCompactHudSize({ width: 400, height: 40 })).toBe(false);
+  });
+
+  it('treats the 64 px dot as compact but a tiled window as not', () => {
+    expect(isCompactHudSize({ width: HUD_DOT_WIDTH, height: HUD_DOT_HEIGHT })).toBe(true);
+    expect(isTiledHudSize({ width: HUD_DOT_WIDTH, height: HUD_DOT_HEIGHT })).toBe(false);
+    expect(isTiledHudSize({ width: HUD_MAX_WIDTH + 41, height: 60 })).toBe(true);
+    expect(isTiledHudSize({ width: 1_200, height: 800 })).toBe(true);
+  });
+
+  it('places the HUD at the bottom-right with a margin', () => {
+    expect(hudPosition({ width: HUD_WIDTH, height: HUD_HEIGHT }, screen, 24)).toEqual({
+      x: 1_920 - HUD_WIDTH - 24,
+      y: 1_080 - HUD_HEIGHT - 24,
+    });
+    expect(
+      hudPosition(
+        { width: HUD_WIDTH, height: HUD_HEIGHT },
+        { x: -1_920, y: 0, width: 1_920, height: 1_080 },
+      ),
+    ).toEqual({ x: -HUD_WIDTH - 24, y: 1_080 - HUD_HEIGHT - 24 });
+  });
+
+  it('rejects a full-screen fake HUD rect but keeps a real one', () => {
+    expect(isPlausibleHudRect({ width: 300, height: 44 }, screen)).toBe(true);
+    expect(isPlausibleHudRect({ width: 1_920, height: 1_080 }, screen)).toBe(false);
+    expect(isPlausibleHudRect({ width: 0, height: 44 }, screen)).toBe(false);
+    expect(
+      isPlausibleHudRect({ width: 300, height: 44 }, { x: 0, y: 0, width: 0, height: 0 }),
+    ).toBe(true);
   });
 });

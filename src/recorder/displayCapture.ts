@@ -1,4 +1,12 @@
 import { describeCaptureError, RecorderError } from './errors';
+import {
+  buildDisplayAudioRequest,
+  type DisplayAudioRequest,
+  describeSystemAudio,
+  readSystemAudioEnvironment,
+  type SystemAudioCapability,
+  systemAudioResultMessage,
+} from './systemAudio';
 import type { CaptureSurface } from './types';
 
 export interface DisplayCaptureOptions {
@@ -22,11 +30,16 @@ export interface DisplayCapture {
   /** Captured surface size in physical pixels. */
   width: number;
   height: number;
+  /** What this platform/browser can do with system audio. */
+  audioCapability: SystemAudioCapability;
+  /** Explain a missing audio track before the user starts recording. */
+  audioWarning: string | null;
 }
 
 interface ExtendedDisplayMediaOptions extends DisplayMediaStreamOptions {
   selfBrowserSurface?: 'include' | 'exclude';
   systemAudio?: 'include' | 'exclude';
+  windowAudio?: 'system' | 'window' | 'exclude';
   surfaceSwitching?: 'include' | 'exclude';
   monitorTypeSurfaces?: 'include' | 'exclude';
   preferCurrentTab?: boolean;
@@ -52,6 +65,9 @@ function toSurface(value: string | undefined): CaptureSurface {
  * Screen/window/tab capture with system audio when the OS and browser allow it. The calling tab is
  * excluded so the recorder UI never ends up in the take. Video and system audio stay on separate
  * tracks; the caller splits them into separate files.
+ *
+ * On Linux and macOS, Chromium returns audio only for tabs. The request still asks for audio (a
+ * tab may be picked), and the caller falls back to a loopback input or reports the precise reason.
  */
 export async function startDisplayCapture(
   options: DisplayCaptureOptions = {},
@@ -69,16 +85,20 @@ export async function startDisplayCapture(
     frameRate = 60,
     includeSelfTab = false,
   } = options;
+  const env = readSystemAudioEnvironment();
+  const audioRequest: DisplayAudioRequest = buildDisplayAudioRequest(env, {
+    includeSystemAudio,
+    ...(preferSurface ? { preferSurface } : {}),
+  });
   const displayOptions: ExtendedDisplayMediaOptions = {
     video: {
       frameRate: { ideal: frameRate, max: frameRate },
       ...(preferSurface ? { displaySurface: preferSurface } : {}),
     },
-    audio: includeSystemAudio
-      ? ({ suppressLocalAudioPlayback: false } as MediaTrackConstraints)
-      : false,
+    audio: audioRequest.audio,
     selfBrowserSurface: includeSelfTab ? 'include' : 'exclude',
-    systemAudio: includeSystemAudio ? 'include' : 'exclude',
+    systemAudio: audioRequest.systemAudio,
+    windowAudio: audioRequest.windowAudio,
     surfaceSwitching: 'exclude',
     monitorTypeSurfaces: 'include',
     preferCurrentTab: false,
@@ -100,16 +120,26 @@ export async function startDisplayCapture(
   videoTrack.contentHint = 'detail';
 
   const settings = videoTrack.getSettings() as ExtendedTrackSettings;
+  const surface = toSurface(settings.displaySurface);
   const systemAudioTrack = stream.getAudioTracks()[0] ?? null;
+  if (systemAudioTrack) {
+    // Music and game audio must not be run through speech processing.
+    systemAudioTrack.contentHint = 'music';
+  }
 
   return {
     stream,
     videoTrack,
     systemAudioTrack,
     hasSystemAudio: systemAudioTrack !== null,
-    surface: toSurface(settings.displaySurface),
+    surface,
     width: Math.max(1, Math.round(settings.width ?? 1)),
     height: Math.max(1, Math.round(settings.height ?? 1)),
+    audioCapability: describeSystemAudio(env),
+    audioWarning:
+      !includeSystemAudio || systemAudioTrack
+        ? null
+        : (systemAudioResultMessage(env, surface, true, false) ?? audioRequest.warning),
   };
 }
 

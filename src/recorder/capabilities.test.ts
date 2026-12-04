@@ -17,6 +17,7 @@ describe('detectRecorderCapabilities', () => {
     expect(capabilities.panel).toBe('pip');
     expect(capabilities.errors).toEqual([]);
     expect(capabilities.notices).toEqual([]);
+    expect(capabilities.systemAudio.fallback).toBe('none');
   });
 
   it('blocks recording outside a secure context', () => {
@@ -46,5 +47,30 @@ describe('detectRecorderCapabilities', () => {
   it('warns about memory-only storage when OPFS is missing', () => {
     const capabilities = detectRecorderCapabilities({ ...fullEnvironment, opfs: false });
     expect(capabilities.notices.join(' ')).toMatch(/memory/);
+  });
+
+  it('explains tab-only system audio on Linux', () => {
+    const capabilities = detectRecorderCapabilities({
+      ...fullEnvironment,
+      platform: 'linux',
+      browser: 'chromium',
+    });
+    expect(capabilities.systemAudio.fallback).toBe('tab-only');
+    expect(capabilities.systemAudio.screen).toBe(false);
+    expect(capabilities.systemAudio.tab).toBe(true);
+    expect(capabilities.systemAudio.message).toMatch(/Linux/);
+    expect(capabilities.notices.join(' ')).toMatch(/browser tabs/);
+  });
+
+  it('offers the loopback path when a monitor input exists', () => {
+    const capabilities = detectRecorderCapabilities({
+      ...fullEnvironment,
+      platform: 'linux',
+      browser: 'chromium',
+      loopbackInputs: 1,
+    });
+    expect(capabilities.systemAudio.fallback).toBe('loopback');
+    expect(capabilities.systemAudio.loopback).toBe(true);
+    expect(capabilities.systemAudio.message).toMatch(/loopback input/);
   });
 });
