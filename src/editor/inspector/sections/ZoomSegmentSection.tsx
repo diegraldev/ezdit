@@ -3,7 +3,7 @@ import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
 import type { Project, ZoomSegment } from '@/state/schema';
 import { Button, IconButton, NumberScrub, Slider, Tabs, Toggle } from '@/ui';
-import { InspectorSection, SectionNote } from '../InspectorSection';
+import { InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
 import {
   DEFAULT_SPOTLIGHT,
   updateZoomSegment,
@@ -47,7 +47,7 @@ export function ZoomSegmentSection({
       title="Zoom segment"
       icon={ZoomIn}
       badge={
-        <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[9px] text-accent">
+        <span className="rounded-xs bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] leading-none text-accent">
           ×{segment.scale.toFixed(2)}
         </span>
       }
@@ -56,14 +56,14 @@ export function ZoomSegmentSection({
           label="Delete zoom segment"
           tooltip="Delete segment"
           size="xs"
-          className="text-ghost hover:text-danger"
+          className="text-ghost hover:text-danger-ink"
           onClick={remove}
         >
           <Trash2 />
         </IconButton>
       }
     >
-      <div className="flex items-center justify-between rounded-md border border-line bg-black/20 px-2 py-1.5 text-[10px]">
+      <div className="flex h-7 items-center justify-between rounded-sm border border-line bg-sunken px-2 text-[10.5px]">
         <span className="text-faint">Range</span>
         <span className="font-mono tabular-nums text-muted">
           {formatTimecode(segment.start, true)} → {formatTimecode(segment.end, true)}
@@ -80,8 +80,8 @@ export function ZoomSegmentSection({
         onValueChange={(value) => patch({ scale: value / 100 })}
       />
 
-      <div>
-        <span className="mb-1.5 block text-[11px] text-muted">Focus</span>
+      <div className="space-y-1.5">
+        <InspectorLabel>Focus</InspectorLabel>
         <Tabs
           aria-label="Zoom focus mode"
           value={segment.focus.mode}
@@ -107,10 +107,15 @@ export function ZoomSegmentSection({
         </SectionNote>
       ) : (
         <div className="space-y-2">
-          <div className="relative h-16 overflow-hidden rounded-lg border border-line bg-gradient-to-br from-[#122028] to-black/50">
-            <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.05)_1px,transparent_1px)] bg-[size:16px_16px]" />
+          <div className="relative h-16 overflow-hidden rounded-sm border border-line bg-sunken">
+            <span className="absolute inset-y-0 left-1/2 w-px bg-line" />
+            <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
+            <span className="absolute inset-y-2 left-2 w-px bg-line" />
+            <span className="absolute inset-y-2 right-2 w-px bg-line" />
+            <span className="absolute inset-x-2 top-2 h-px bg-line" />
+            <span className="absolute inset-x-2 bottom-2 h-px bg-line" />
             <span
-              className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent-bright bg-accent/70 shadow-[0_0_0_4px_rgba(52,211,153,0.18)]"
+              className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent bg-accent-soft"
               style={{
                 left: `${segment.focus.x * 100}%`,
                 top: `${segment.focus.y * 100}%`,
@@ -162,8 +167,8 @@ export function ZoomSegmentSection({
         </div>
       )}
 
-      <div>
-        <span className="mb-1.5 block text-[11px] text-muted">Ease</span>
+      <div className="space-y-1.5">
+        <InspectorLabel>Ease</InspectorLabel>
         <Tabs
           aria-label="Zoom easing"
           value={segment.ease ?? 'spring'}
@@ -172,7 +177,7 @@ export function ZoomSegmentSection({
         />
       </div>
 
-      <div className="border-t border-line/70 pt-3">
+      <div className="space-y-2.5 border-t border-line pt-3">
         <Toggle
           label="Spotlight"
           description="Dim the rest of the frame while zoomed."

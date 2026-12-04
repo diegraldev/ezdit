@@ -7,9 +7,18 @@ import { InspectorSection, SectionNote } from '../InspectorSection';
 export function CursorSection({ clip }: { clip: Clip }) {
   const updateClip = useProjectStore((state) => state.updateClip);
   const effects = clip.effects;
+  const defaultCursor = clip.kind === 'screen';
 
   return (
-    <InspectorSection title="Cursor" icon={MousePointer2}>
+    <InspectorSection
+      title="Cursor"
+      icon={MousePointer2}
+      dirty={effects.cursor !== defaultCursor || effects.motionBlur !== 0}
+      onReset={() =>
+        updateClip(clip.id, { effects: { ...effects, cursor: defaultCursor, motionBlur: 0 } })
+      }
+      resetLabel="Reset cursor effects"
+    >
       <Toggle
         label="Styled cursor overlay"
         description="Redraw the pointer from telemetry instead of the captured pixels."

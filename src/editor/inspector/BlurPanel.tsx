@@ -5,7 +5,8 @@ import { createBlurBlock } from '@/engine/effects/blur';
 import type { BlurBlock, BlurFollowMode } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { Button, IconButton, NumberScrub, Slider, Tabs } from '@/ui';
-import { EmptyHint, InspectorSection, SectionNote } from './InspectorSection';
+import { cn } from '@/ui/cn';
+import { EmptyHint, InspectorLabel, InspectorSection, SectionNote } from './InspectorSection';
 
 export interface BlurPanelProps {
   blocks: readonly BlurBlock[];
@@ -31,6 +32,8 @@ const FOLLOW_ITEMS: Array<{ value: BlurFollowMode; label: string }> = [
   { value: 'cursor', label: 'Cursor' },
   { value: 'zoom', label: 'Zoom' },
 ];
+
+const GRID_LINES = [25, 50, 75];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -144,7 +147,7 @@ export function BlurPanel({
       icon={Blend}
       badge={
         blocks.length > 0 ? (
-          <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[9px] text-accent">
+          <span className="rounded-xs bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] leading-none text-accent">
             {blocks.length}
           </span>
         ) : null
@@ -170,23 +173,30 @@ export function BlurPanel({
             {blocks.map((block, index) => {
               const active = block.id === selected?.id;
               return (
-                <div key={block.id} className="flex items-center gap-1">
+                <div key={block.id} className="flex h-7 items-center gap-1">
                   <button
                     type="button"
+                    aria-pressed={active}
                     onClick={() => select(block.id)}
-                    className={`flex min-w-0 flex-1 items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors ${
+                    className={cn(
+                      'flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm border px-2 text-left outline-none transition-colors duration-[140ms] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
                       active
-                        ? 'border-accent/60 bg-accent-soft'
-                        : 'border-line bg-black/20 hover:border-line-strong'
-                    }`}
+                        ? 'border-accent/50 bg-accent-soft'
+                        : 'border-line bg-sunken hover:border-line-strong',
+                    )}
                   >
-                    <Blend className={`size-3 shrink-0 ${active ? 'text-accent' : 'text-ghost'}`} />
+                    <Blend
+                      className={cn('size-3 shrink-0', active ? 'text-accent' : 'text-ghost')}
+                    />
                     <span
-                      className={`truncate text-[10.5px] ${active ? 'text-ink' : 'text-muted'}`}
+                      className={cn(
+                        'truncate text-[11px] leading-4',
+                        active ? 'text-ink' : 'text-muted',
+                      )}
                     >
                       Blur {index + 1}
                     </span>
-                    <span className="ml-auto shrink-0 font-mono text-[9.5px] tabular-nums text-faint">
+                    <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-faint">
                       {formatTimecode(block.start, true)} · {block.duration.toFixed(1)}s
                     </span>
                   </button>
@@ -194,7 +204,7 @@ export function BlurPanel({
                     label={`Remove blur ${index + 1}`}
                     tooltip={false}
                     size="xs"
-                    className="text-ghost hover:text-danger"
+                    className="size-7 text-ghost hover:text-danger-ink"
                     onClick={() => remove(block.id)}
                   >
                     <Trash2 />
@@ -208,18 +218,32 @@ export function BlurPanel({
         {selected ? (
           <>
             <div
-              className={`relative w-full overflow-hidden rounded-lg border border-line bg-black/30 ${
-                selected.follow === 'fixed' ? 'cursor-crosshair' : 'cursor-default'
-              }`}
+              className={cn(
+                'relative w-full overflow-hidden rounded-sm border border-line bg-sunken',
+                selected.follow === 'fixed' ? 'cursor-crosshair' : 'cursor-default',
+              )}
               style={{ aspectRatio: `${aspect}` }}
               onPointerDown={beginPad}
               onPointerMove={movePad}
               onPointerUp={endPad}
               onPointerCancel={endPad}
             >
-              <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:20px_20px]" />
+              {GRID_LINES.map((position) => (
+                <span
+                  key={`x-${position}`}
+                  className="pointer-events-none absolute inset-y-0 w-px bg-line"
+                  style={{ left: `${position}%` }}
+                />
+              ))}
+              {GRID_LINES.map((position) => (
+                <span
+                  key={`y-${position}`}
+                  className="pointer-events-none absolute inset-x-0 h-px bg-line"
+                  style={{ top: `${position}%` }}
+                />
+              ))}
               <div
-                className="pointer-events-none absolute border-2 border-accent/90 bg-accent/15"
+                className="pointer-events-none absolute border border-accent bg-accent/15"
                 style={{
                   left: `${selected.x * 100}%`,
                   top: `${selected.y * 100}%`,
@@ -229,7 +253,7 @@ export function BlurPanel({
                   borderRadius: `${Math.min(selected.radius ?? 0.22, 0.5) * 100}%`,
                 }}
               />
-              <span className="pointer-events-none absolute bottom-1.5 right-2 flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-faint backdrop-blur">
+              <span className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-1 rounded-xs border border-line bg-panel-raised px-1.5 py-0.5 text-[10px] text-faint">
                 <Focus className="size-2.5" />
                 {selected.follow === 'fixed' ? 'drag to position' : `follows ${selected.follow}`}
               </span>
@@ -265,35 +289,43 @@ export function BlurPanel({
                 suffix="%"
                 onValueChange={(value) => patchSelected({ y: value / 100 })}
               />
+              <NumberScrub
+                label="Width"
+                value={Math.round(selected.width * 100)}
+                min={1}
+                max={150}
+                step={1}
+                suffix="%"
+                onValueChange={(value) => patchSelected({ width: value / 100 })}
+              />
+              <NumberScrub
+                label="Height"
+                value={Math.round(selected.height * 100)}
+                min={1}
+                max={150}
+                step={1}
+                suffix="%"
+                onValueChange={(value) => patchSelected({ height: value / 100 })}
+              />
+              <NumberScrub
+                label="Rotation"
+                value={Math.round(selected.rotation)}
+                min={-180}
+                max={180}
+                step={1}
+                suffix="°"
+                onValueChange={(rotation) => patchSelected({ rotation })}
+              />
+              <NumberScrub
+                label="Corner"
+                value={Math.round((selected.radius ?? 0.22) * 100)}
+                min={0}
+                max={50}
+                step={1}
+                suffix="%"
+                onValueChange={(value) => patchSelected({ radius: value / 100 })}
+              />
             </div>
-
-            <Slider
-              label="Width"
-              value={Math.round(selected.width * 100)}
-              min={1}
-              max={150}
-              step={1}
-              suffix="%"
-              onValueChange={(value) => patchSelected({ width: value / 100 })}
-            />
-            <Slider
-              label="Height"
-              value={Math.round(selected.height * 100)}
-              min={1}
-              max={150}
-              step={1}
-              suffix="%"
-              onValueChange={(value) => patchSelected({ height: value / 100 })}
-            />
-            <Slider
-              label="Rotation"
-              value={Math.round(selected.rotation)}
-              min={-180}
-              max={180}
-              step={1}
-              suffix="°"
-              onValueChange={(rotation) => patchSelected({ rotation })}
-            />
             <Slider
               label="Strength"
               value={Math.round(selected.strength * 100)}
@@ -312,20 +344,11 @@ export function BlurPanel({
               suffix="%"
               onValueChange={(value) => patchSelected({ feather: value / 100 })}
             />
-            <Slider
-              label="Corner"
-              value={Math.round((selected.radius ?? 0.22) * 100)}
-              min={0}
-              max={50}
-              step={1}
-              suffix="%"
-              onValueChange={(value) => patchSelected({ radius: value / 100 })}
-            />
 
-            <div className="border-t border-line/70 pt-3">
-              <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-muted">
-                Timing
-                <span className="font-mono text-[9px] text-faint">
+            <div className="border-t border-line pt-3">
+              <div className="mb-1.5 flex h-7 items-center justify-between">
+                <InspectorLabel>Timing</InspectorLabel>
+                <span className="font-mono text-[10px] tabular-nums text-faint">
                   {formatTimecode(selected.start, true)} →{' '}
                   {formatTimecode(selected.start + selected.duration, true)}
                 </span>

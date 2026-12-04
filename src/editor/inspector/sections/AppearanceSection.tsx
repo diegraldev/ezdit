@@ -3,7 +3,8 @@ import { useProjectStore } from '@/state/projectStore';
 import type { Clip, DeviceFrameKind } from '@/state/schema';
 import { Slider } from '@/ui';
 import { cn } from '@/ui/cn';
-import { InspectorSection, SectionNote } from '../InspectorSection';
+import { DEFAULT_LAYER_RADIUS } from '../defaults';
+import { InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
 
 type FrameOption = DeviceFrameKind | 'none';
 
@@ -19,8 +20,27 @@ export function AppearanceSection({ clip }: { clip: Clip }) {
   const shadow = clip.shadow?.opacity ?? 0.35;
   const deviceFrame = clip.frame?.type ?? 'none';
 
+  const reset = () => {
+    updateClip(clip.id, {
+      transform: { ...clip.transform, radius: DEFAULT_LAYER_RADIUS },
+      shadow: undefined,
+      frame: undefined,
+    });
+  };
+
+  const dirty =
+    clip.transform.radius !== DEFAULT_LAYER_RADIUS ||
+    clip.shadow !== undefined ||
+    clip.frame !== undefined;
+
   return (
-    <InspectorSection title="Appearance" icon={Palette}>
+    <InspectorSection
+      title="Appearance"
+      icon={Palette}
+      dirty={dirty}
+      onReset={reset}
+      resetLabel="Reset appearance"
+    >
       <Slider
         label="Corner radius"
         value={clip.transform.radius}
@@ -44,8 +64,8 @@ export function AppearanceSection({ clip }: { clip: Clip }) {
         }
       />
 
-      <div>
-        <span className="mb-1.5 block text-[11px] text-muted">Device frame</span>
+      <div className="space-y-1.5">
+        <InspectorLabel>Device frame</InspectorLabel>
         <div className="grid grid-cols-4 gap-1.5">
           {DEVICE_FRAMES.map((option) => {
             const Icon = option.icon;
@@ -65,14 +85,14 @@ export function AppearanceSection({ clip }: { clip: Clip }) {
                   })
                 }
                 className={cn(
-                  'flex flex-col items-center gap-1 rounded-lg border px-1 py-1.5 transition-colors',
+                  'flex h-[52px] flex-col items-center justify-center gap-1 rounded-sm border outline-none transition-colors duration-[140ms] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
                   selected
-                    ? 'border-accent/60 bg-accent-soft text-accent'
-                    : 'border-line bg-black/20 text-faint hover:border-line-strong hover:text-muted',
+                    ? 'border-accent/50 bg-accent-soft text-ink'
+                    : 'border-line bg-sunken text-faint hover:border-line-strong hover:text-muted',
                 )}
               >
                 <Icon className="size-4" />
-                <span className="text-[9px]">{option.label}</span>
+                <span className="text-[10.5px] leading-3">{option.label}</span>
               </button>
             );
           })}

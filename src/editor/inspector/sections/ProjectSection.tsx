@@ -5,9 +5,11 @@ import { InspectorSection, SectionNote } from '../InspectorSection';
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border border-line bg-black/20 px-2 py-1.5">
-      <span className="block text-[9px] uppercase tracking-wider text-faint">{label}</span>
-      <span className="mt-0.5 block truncate font-mono text-[10.5px] tabular-nums text-zinc-300">
+    <div className="min-w-0 rounded-sm border border-line bg-sunken px-2 py-1.5">
+      <span className="block text-[10px] font-semibold uppercase leading-3 tracking-[0.08em] text-faint">
+        {label}
+      </span>
+      <span className="mt-1 block truncate font-mono text-[10.5px] leading-3 tabular-nums text-ink">
         {value}
       </span>
     </div>
@@ -20,7 +22,7 @@ export function ProjectSection({ project }: { project: Project }) {
 
   return (
     <InspectorSection title="Canvas" icon={MonitorCog}>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Resolution" value={`${project.canvas.width}×${project.canvas.height}`} />
         <Stat label="Frame rate" value={`${project.canvas.fps} fps`} />
         <Stat label="Duration" value={formatTimecode(projectDuration(project))} />
