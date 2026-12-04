@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 import { cn } from './cn';
 
 export interface ToggleProps {
@@ -23,6 +23,9 @@ export function Toggle({
   className,
   id,
 }: ToggleProps) {
+  const generatedId = useId();
+  const labelId = `${id ?? generatedId}-label`;
+  const descriptionId = `${id ?? generatedId}-description`;
   const track = size === 'sm' ? 'h-[18px] w-[30px]' : 'h-5 w-9';
   const knob = size === 'sm' ? 'size-3' : 'size-3.5';
   const travel = size === 'sm' ? 'translate-x-3' : 'translate-x-4';
@@ -34,6 +37,8 @@ export function Toggle({
       role="switch"
       aria-checked={checked}
       aria-label={label ? undefined : 'Toggle'}
+      aria-labelledby={label ? labelId : undefined}
+      aria-describedby={description ? descriptionId : undefined}
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
@@ -60,9 +65,15 @@ export function Toggle({
   return (
     <div className={cn('flex items-start justify-between gap-3', className)}>
       <div className="min-w-0">
-        {label ? <div className="text-[11.5px] font-medium leading-5 text-ink">{label}</div> : null}
+        {label ? (
+          <div id={labelId} className="text-[11.5px] font-medium leading-5 text-ink">
+            {label}
+          </div>
+        ) : null}
         {description ? (
-          <div className="text-[10.5px] leading-relaxed text-faint">{description}</div>
+          <div id={descriptionId} className="text-[10.5px] leading-relaxed text-faint">
+            {description}
+          </div>
         ) : null}
       </div>
       {button}

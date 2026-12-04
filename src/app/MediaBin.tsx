@@ -249,13 +249,7 @@ export function MediaBin({
             aria-label="Filter media"
             value={filter}
             onValueChange={(value) => setFilter(value as Filter)}
-            items={FILTERS.map((item) => ({
-              ...item,
-              label:
-                item.value === 'all'
-                  ? 'All'
-                  : `${item.label} ${assets.filter((asset) => asset.kind === item.value).length}`,
-            }))}
+            items={FILTERS}
           />
         </div>
       ) : null}
@@ -329,7 +323,7 @@ export function MediaBin({
             </span>
           </div>
           <Button variant="secondary" size="sm" className="w-full" onClick={() => insert(selected)}>
-            Add at playhead
+            Insert asset
           </Button>
         </footer>
       ) : null}

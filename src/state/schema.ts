@@ -1,6 +1,8 @@
 import { produce } from 'immer';
 import type { ZoomSegment } from '@/engine/autoedit/types';
 
+export type { ZoomEase, ZoomFocusMode, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
+
 export const PROJECT_VERSION = 1;
 
 export type TrackKind = 'video' | 'audio';
@@ -8,36 +10,6 @@ export type ClipKind = 'screen' | 'webcam' | 'video' | 'image' | 'audio';
 export type Easing = 'linear' | 'easeInOut';
 export type DeviceFrame = 'none' | 'browser' | 'laptop' | 'phone';
 export type WebcamShape = 'circle' | 'rounded' | 'rectangle' | 'full';
-export type ZoomFocusMode = 'cursor' | 'point';
-export type ZoomEase = 'smooth' | 'snappy' | 'linear';
-
-export interface ZoomSpotlight {
-  enabled: boolean;
-  /** 0..1 darkening outside the spotlight. */
-  dim: number;
-  /** Normalized radius of the lit area. */
-  radius: number;
-  /** 0..1 edge feather. */
-  feather: number;
-}
-
-export interface ZoomSegment {
-  id: string;
-  /** Timeline seconds. */
-  start: number;
-  end: number;
-  /** 1 = 100%. */
-  scale: number;
-  focus: {
-    mode: ZoomFocusMode;
-    /** Normalized focus point in the project frame (0..1). */
-    x: number;
-    y: number;
-  };
-  ease: ZoomEase;
-  spotlight: ZoomSpotlight;
-}
-
 export interface Keyframe<T = number> {
   /** Seconds on the timeline. */
   time: number;
@@ -56,8 +28,6 @@ export interface Transform {
   rotation: number;
   opacity: number;
   radius: number;
-  /** 0..1 drop-shadow strength around the layer. Optional; renderer defaults to 0. */
-  shadow?: number;
 }
 
 export interface ClipEffects {
@@ -77,6 +47,8 @@ export interface ClipEffects {
   webcamShadow?: number;
   /** Optional device chrome drawn around screen recordings. Defaults to 'none'. */
   deviceFrame?: DeviceFrame;
+  /** 0..1 layer drop-shadow strength. Optional; renderer defaults to 0. */
+  shadow?: number;
 }
 
 export interface Clip {
@@ -97,8 +69,6 @@ export interface Clip {
     x?: Keyframe[];
     y?: Keyframe[];
   };
-  /** Editable zoom blocks; the timeline Effects lane renders these. */
-  zoomSegments?: ZoomSegment[];
   volume: number;
   /** Seconds of audio ramp at each end. */
   fadeIn: number;

@@ -1,10 +1,16 @@
 import { Crosshair, Trash2, ZoomIn } from 'lucide-react';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
-import type { Clip, ZoomSegment } from '@/state/schema';
+import type { Project, ZoomSegment } from '@/state/schema';
 import { Button, IconButton, NumberScrub, Slider, Tabs, Toggle } from '@/ui';
 import { InspectorSection, SectionNote } from '../InspectorSection';
-import { updateZoomSegment, ZOOM_EASES, ZOOM_MAX, ZOOM_MIN } from '../zoomSegments';
+import {
+  DEFAULT_SPOTLIGHT,
+  updateZoomSegment,
+  ZOOM_EASES,
+  ZOOM_MAX,
+  ZOOM_MIN,
+} from '../zoomSegments';
 
 export interface FocusPointRequest {
   clipId: string;
@@ -15,27 +21,26 @@ export interface FocusPointRequest {
 }
 
 interface ZoomSegmentSectionProps {
-  clip: Clip;
+  project: Project;
+  clipId: string;
   segment: ZoomSegment;
   onRequestFocusPoint?: (request: FocusPointRequest) => void;
 }
 
 export function ZoomSegmentSection({
-  clip,
+  project,
+  clipId,
   segment,
   onRequestFocusPoint,
 }: ZoomSegmentSectionProps) {
-  const updateClip = useProjectStore((state) => state.updateClip);
+  const setProjectZooms = useProjectStore((state) => state.setProjectZooms);
+  const spotlight = segment.spotlight ?? DEFAULT_SPOTLIGHT;
 
-  const patch = (next: Partial<ZoomSegment>) =>
-    updateClip(clip.id, {
-      zoomSegments: updateZoomSegment(clip.zoomSegments, segment.id, next),
-    });
+  const patch = (next: Parameters<typeof updateZoomSegment>[2]) =>
+    setProjectZooms(updateZoomSegment(project.zooms, segment.id, next));
 
   const remove = () =>
-    updateClip(clip.id, {
-      zoomSegments: (clip.zoomSegments ?? []).filter((candidate) => candidate.id !== segment.id),
-    });
+    setProjectZooms((project.zooms ?? []).filter((candidate) => candidate.id !== segment.id));
 
   return (
     <InspectorSection
@@ -47,8 +52,14 @@ export function ZoomSegmentSection({
         </span>
       }
       actions={
-        <IconButton label="Delete zoom segment" tooltip="Delete segment" size="xs" onClick={remove}>
-          <Trash2 className="text-ghost hover:text-danger" />
+        <IconButton
+          label="Delete zoom segment"
+          tooltip="Delete segment"
+          size="xs"
+          className="text-ghost hover:text-danger"
+          onClick={remove}
+        >
+          <Trash2 />
         </IconButton>
       }
     >
@@ -84,13 +95,13 @@ export function ZoomSegmentSection({
             })
           }
           items={[
-            { value: 'cursor', label: 'Follow cursor' },
-            { value: 'point', label: 'Fixed point' },
+            { value: 'auto', label: 'Follow cursor' },
+            { value: 'fixed', label: 'Fixed point' },
           ]}
         />
       </div>
 
-      {segment.focus.mode === 'cursor' ? (
+      {segment.focus.mode === 'auto' ? (
         <SectionNote badge="WS-7">
           Follows pointer telemetry, smoothed with a distance-adaptive filter.
         </SectionNote>
@@ -113,7 +124,7 @@ export function ZoomSegmentSection({
             disabled={!onRequestFocusPoint}
             onClick={() =>
               onRequestFocusPoint?.({
-                clipId: clip.id,
+                clipId,
                 segmentId: segment.id,
                 point: segment.focus,
                 onPick: (point) => patch({ focus: { ...segment.focus, ...point } }),
@@ -155,7 +166,7 @@ export function ZoomSegmentSection({
         <span className="mb-1.5 block text-[11px] text-muted">Ease</span>
         <Tabs
           aria-label="Zoom easing"
-          value={segment.ease}
+          value={segment.ease ?? 'spring'}
           onValueChange={(value) => patch({ ease: value as ZoomSegment['ease'] })}
           items={ZOOM_EASES.map((ease) => ({ value: ease.id, label: ease.label }))}
         />
@@ -165,44 +176,38 @@ export function ZoomSegmentSection({
         <Toggle
           label="Spotlight"
           description="Dim the rest of the frame while zoomed."
-          checked={segment.spotlight.enabled}
-          onCheckedChange={(enabled) => patch({ spotlight: { ...segment.spotlight, enabled } })}
+          checked={spotlight.enabled}
+          onCheckedChange={(enabled) => patch({ spotlight: { ...spotlight, enabled } })}
         />
         <Slider
           label="Dim"
-          value={Math.round(segment.spotlight.dim * 100)}
+          value={Math.round(spotlight.dim * 100)}
           min={0}
           max={100}
           step={1}
           suffix="%"
-          disabled={!segment.spotlight.enabled}
-          onValueChange={(value) =>
-            patch({ spotlight: { ...segment.spotlight, dim: value / 100 } })
-          }
+          disabled={!spotlight.enabled}
+          onValueChange={(value) => patch({ spotlight: { ...spotlight, dim: value / 100 } })}
         />
         <Slider
           label="Radius"
-          value={Math.round(segment.spotlight.radius * 100)}
+          value={Math.round(spotlight.radius * 100)}
           min={5}
           max={90}
           step={1}
           suffix="%"
-          disabled={!segment.spotlight.enabled}
-          onValueChange={(value) =>
-            patch({ spotlight: { ...segment.spotlight, radius: value / 100 } })
-          }
+          disabled={!spotlight.enabled}
+          onValueChange={(value) => patch({ spotlight: { ...spotlight, radius: value / 100 } })}
         />
         <Slider
           label="Feather"
-          value={Math.round(segment.spotlight.feather * 100)}
+          value={Math.round(spotlight.feather * 100)}
           min={0}
           max={100}
           step={1}
           suffix="%"
-          disabled={!segment.spotlight.enabled}
-          onValueChange={(value) =>
-            patch({ spotlight: { ...segment.spotlight, feather: value / 100 } })
-          }
+          disabled={!spotlight.enabled}
+          onValueChange={(value) => patch({ spotlight: { ...spotlight, feather: value / 100 } })}
         />
       </div>
     </InspectorSection>

@@ -11,6 +11,7 @@ import { RecordButton } from '@/recorder/RecordButton';
 import { useProjectStore } from '@/state/projectStore';
 import { Button, IconButton, Tooltip } from '@/ui';
 import { cn } from '@/ui/cn';
+import { detectPlatform, shortcutLabel } from './shortcuts';
 
 export interface HeaderProps {
   onOpenExport: () => void;
@@ -34,6 +35,7 @@ export function Header({
   const canRedo = useProjectStore((state) => state.future.length > 0);
   const undo = useProjectStore((state) => state.undo);
   const redo = useProjectStore((state) => state.redo);
+  const platform = detectPlatform();
 
   return (
     <header className="relative z-50 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface/80 px-2.5 backdrop-blur-xl sm:px-3">
@@ -85,10 +87,20 @@ export function Header({
 
         <div className="mx-1 hidden h-4 w-px bg-line sm:block" />
 
-        <IconButton label="Undo" tooltip="Undo (⌘Z)" onClick={undo} disabled={!canUndo}>
+        <IconButton
+          label="Undo"
+          tooltip={`Undo (${shortcutLabel(['Mod', 'Z'], platform)})`}
+          onClick={undo}
+          disabled={!canUndo}
+        >
           <Undo2 />
         </IconButton>
-        <IconButton label="Redo" tooltip="Redo (⇧⌘Z)" onClick={redo} disabled={!canRedo}>
+        <IconButton
+          label="Redo"
+          tooltip={`Redo (${shortcutLabel(['Mod', 'Shift', 'Z'], platform)})`}
+          onClick={redo}
+          disabled={!canRedo}
+        >
           <Redo2 />
         </IconButton>
 
@@ -105,7 +117,7 @@ export function Header({
 
         <div className="ml-1 flex items-center gap-1.5">
           <RecordButton />
-          <Tooltip label="Export MP4 (⌘E)" side="bottom">
+          <Tooltip label={`Export MP4 (${shortcutLabel(['Mod', 'E'], platform)})`} side="bottom">
             <Button
               variant="primary"
               size="sm"

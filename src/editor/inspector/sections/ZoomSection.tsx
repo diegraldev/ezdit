@@ -2,7 +2,7 @@ import { Layers, Plus, Sparkles, Trash2, ZoomIn } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
-import type { Clip, Keyframe } from '@/state/schema';
+import type { Clip, Keyframe, Project } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { Button, IconButton, NumberScrub } from '@/ui';
 import { EmptyHint, InspectorSection, SectionNote } from '../InspectorSection';
@@ -26,14 +26,16 @@ function PlayheadTime() {
 
 interface ZoomSectionProps {
   clip: Clip;
+  project: Project;
   selectedZoomId: string | null;
   onSelectZoom: (id: string | null) => void;
 }
 
-export function ZoomSection({ clip, selectedZoomId, onSelectZoom }: ZoomSectionProps) {
+export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: ZoomSectionProps) {
   const updateClip = useProjectStore((state) => state.updateClip);
+  const setProjectZooms = useProjectStore((state) => state.setProjectZooms);
   const keyframes = [...(clip.keyframes.scale ?? [])].sort((a, b) => a.time - b.time);
-  const segments = clip.zoomSegments ?? [];
+  const segments = project.zooms ?? [];
 
   const write = (next: Keyframe[]) =>
     updateClip(clip.id, {
@@ -59,7 +61,7 @@ export function ZoomSection({ clip, selectedZoomId, onSelectZoom }: ZoomSectionP
 
   const addSegment = () => {
     const segment = createZoomSegment(transport.time, 2.5, 1.5);
-    updateClip(clip.id, { zoomSegments: [...segments, segment] });
+    setProjectZooms([...segments, segment]);
     onSelectZoom(segment.id);
   };
 
@@ -130,7 +132,7 @@ export function ZoomSection({ clip, selectedZoomId, onSelectZoom }: ZoomSectionP
           onClick={addSegment}
           leading={<Plus className="size-3.5" />}
         >
-          Add segment at playhead
+          Add segment here
         </Button>
       </div>
 
@@ -190,7 +192,7 @@ export function ZoomSection({ clip, selectedZoomId, onSelectZoom }: ZoomSectionP
           onClick={addKeyframe}
           leading={<Plus className="size-3.5" />}
         >
-          Add keyframe at playhead
+          Add keyframe here
         </Button>
       </div>
 
@@ -210,7 +212,7 @@ export function ZoomSection({ clip, selectedZoomId, onSelectZoom }: ZoomSectionP
       </Button>
       <SectionNote>
         Segments carry focus and spotlight; keyframes are a fine-tuning layer. Auto-zoom reads the
-        recorder's pointer telemetry once that workstream lands.
+        recorder's pointer telemetry once that workflow lands.
       </SectionNote>
     </InspectorSection>
   );

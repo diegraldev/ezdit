@@ -17,7 +17,7 @@ import { cn } from '@/ui/cn';
 import { AppearanceSection } from './sections/AppearanceSection';
 import { AudioSection } from './sections/AudioSection';
 import { BackgroundSection } from './sections/BackgroundSection';
-import { type CaptionChange, CaptionsSection } from './sections/CaptionsSection';
+import { CaptionsSection } from './sections/CaptionsSection';
 import { CursorSection } from './sections/CursorSection';
 import { ProjectSection } from './sections/ProjectSection';
 import { TransformSection } from './sections/TransformSection';
@@ -43,7 +43,6 @@ export interface InspectorProps {
   /** Selected caption (WS-8 / timeline caption lane). */
   selectedCaptionId?: string | null;
   onSelectCaption?: (id: string | null) => void;
-  onChangeCaption?: (id: string, patch: CaptionChange) => void;
   onGenerateCaptions?: () => void;
   /** WS-6 hooks the preview reticle picker into this callback. */
   onRequestFocusPoint?: (request: FocusPointRequest) => void;
@@ -56,7 +55,6 @@ export function Inspector({
   onSelectZoom,
   selectedCaptionId,
   onSelectCaption,
-  onChangeCaption,
   onGenerateCaptions,
   onRequestFocusPoint,
 }: InspectorProps) {
@@ -73,7 +71,7 @@ export function Inspector({
   const KindIcon = kindIcon;
   const zoomId = selectedZoomId === undefined ? localZoomId : selectedZoomId;
   const captionId = selectedCaptionId === undefined ? localCaptionId : selectedCaptionId;
-  const segment = clip?.zoomSegments?.find((candidate) => candidate.id === zoomId);
+  const segment = project.zooms?.find((candidate) => candidate.id === zoomId);
 
   useEffect(() => {
     setTab(selectedClipId ? 'clip' : 'project');
@@ -161,7 +159,8 @@ export function Inspector({
 
             {segment ? (
               <ZoomSegmentSection
-                clip={clip}
+                project={project}
+                clipId={clip.id}
                 segment={segment}
                 onRequestFocusPoint={onRequestFocusPoint}
               />
@@ -169,7 +168,12 @@ export function Inspector({
             {isVisual ? <TransformSection clip={clip} project={project} /> : null}
             {isVisual ? <AppearanceSection clip={clip} /> : null}
             {isVisual ? (
-              <ZoomSection clip={clip} selectedZoomId={zoomId} onSelectZoom={selectZoom} />
+              <ZoomSection
+                clip={clip}
+                project={project}
+                selectedZoomId={zoomId}
+                onSelectZoom={selectZoom}
+              />
             ) : null}
             {hasCursor && clip ? <CursorSection clip={clip} /> : null}
             {clip.kind === 'webcam' ? <WebcamSection clip={clip} /> : null}
@@ -184,7 +188,6 @@ export function Inspector({
               project={project}
               selectedCaptionId={captionId}
               onSelectCaption={selectCaption}
-              onChangeCaption={onChangeCaption}
               onGenerateCaptions={onGenerateCaptions}
             />
           </>

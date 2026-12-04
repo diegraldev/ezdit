@@ -1,5 +1,8 @@
 import { Captions as CaptionsIcon, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { formatTimecode } from '@/editor/timeline/timecode';
+import { editCaptionText } from '@/ml/captionEdit';
+import { useProjectStore } from '@/state/projectStore';
 import type { Caption, CaptionStyle, Project } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { Button, Select, Slider, Tabs, Toggle } from '@/ui';
@@ -7,16 +10,10 @@ import { cn } from '@/ui/cn';
 import { resolveCaptionStyle } from '../captionStyle';
 import { EmptyHint, InspectorSection, SectionNote } from '../InspectorSection';
 
-export interface CaptionChange {
-  text?: string;
-  style?: CaptionStyle;
-}
-
 interface CaptionsSectionProps {
   project: Project;
   selectedCaptionId: string | null;
   onSelectCaption?: (id: string | null) => void;
-  onChangeCaption?: (id: string, patch: CaptionChange) => void;
   onGenerateCaptions?: () => void;
 }
 
@@ -52,18 +49,28 @@ export function CaptionsSection({
   project,
   selectedCaptionId,
   onSelectCaption,
-  onChangeCaption,
   onGenerateCaptions,
 }: CaptionsSectionProps) {
+  const updateCaption = useProjectStore((state) => state.updateCaption);
   const captions = [...project.captions].sort((a, b) => a.start - b.start);
   const active =
     captions.find((caption) => caption.id === selectedCaptionId) ?? captions[0] ?? null;
   const style = active ? resolveCaptionStyle(active) : null;
-  const editable = Boolean(onChangeCaption);
+  const [draft, setDraft] = useState(active?.text ?? '');
+
+  useEffect(() => {
+    setDraft(active?.text ?? '');
+  }, [active?.text]);
 
   const patchStyle = (patch: Partial<CaptionStyle>) => {
     if (!active || !style) return;
-    onChangeCaption?.(active.id, { style: { ...style, ...patch } });
+    updateCaption(active.id, { style: { ...style, ...patch } });
+  };
+
+  const writeText = (text: string) => {
+    if (!active) return;
+    const edited = editCaptionText(active, text);
+    updateCaption(active.id, { text: edited.text, words: edited.words });
   };
 
   return (
@@ -136,12 +143,15 @@ export function CaptionsSection({
               </div>
 
               <textarea
-                value={active.text}
+                key={active.id}
+                value={draft}
                 rows={3}
-                disabled={!editable}
                 aria-label="Caption text"
-                onChange={(event) => onChangeCaption?.(active.id, { text: event.target.value })}
-                className="w-full resize-y rounded-md border border-line bg-black/25 px-2 py-1.5 text-[11.5px] leading-relaxed text-ink outline-none transition-colors focus:border-accent/50 focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-50"
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={() => {
+                  if (active && draft !== active.text) writeText(draft);
+                }}
+                className="w-full resize-y rounded-md border border-line bg-black/25 px-2 py-1.5 text-[11.5px] leading-relaxed text-ink outline-none transition-colors focus:border-accent/50 focus:ring-2 focus:ring-accent/15"
               />
 
               <div className="grid grid-cols-2 gap-2">
@@ -152,7 +162,6 @@ export function CaptionsSection({
                   <Select
                     aria-label="Caption font"
                     value={style.font}
-                    disabled={!editable}
                     onValueChange={(font) => patchStyle({ font: font as CaptionStyle['font'] })}
                     options={[
                       { value: 'sans', label: 'Sans' },
@@ -172,7 +181,6 @@ export function CaptionsSection({
                     max={96}
                     step={1}
                     suffix="px"
-                    disabled={!editable}
                     onValueChange={(size) => patchStyle({ size })}
                   />
                 </div>
@@ -200,16 +208,8 @@ export function CaptionsSection({
                 label="Highlight current word"
                 description="Emphasise the word being spoken in the export."
                 checked={style.highlightWord}
-                disabled={!editable}
                 onCheckedChange={(highlightWord) => patchStyle({ highlightWord })}
               />
-
-              {!editable ? (
-                <SectionNote badge="WS-8">
-                  Caption editing is wired through props; the transcription workstream owns the
-                  store commit.
-                </SectionNote>
-              ) : null}
             </div>
           ) : null}
         </>

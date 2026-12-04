@@ -4,9 +4,16 @@ export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 5;
 export const ZOOM_DEFAULT_DURATION = 2.5;
 
+export const DEFAULT_SPOTLIGHT: ZoomSpotlight = {
+  enabled: false,
+  dim: 0.5,
+  radius: 0.32,
+  feather: 0.2,
+};
+
 export const ZOOM_EASES: Array<{ id: ZoomEase; label: string }> = [
-  { id: 'smooth', label: 'Smooth' },
-  { id: 'snappy', label: 'Snappy' },
+  { id: 'spring', label: 'Spring' },
+  { id: 'easeInOut', label: 'Smooth' },
   { id: 'linear', label: 'Linear' },
 ];
 
@@ -21,9 +28,9 @@ export function createZoomSegment(
     start,
     end: Number((start + Math.max(0.4, duration)).toFixed(2)),
     scale: Math.min(Math.max(scale, ZOOM_MIN), ZOOM_MAX),
-    focus: { mode: 'cursor', x: 0.5, y: 0.5 },
-    ease: 'smooth',
-    spotlight: { enabled: false, dim: 0.5, radius: 0.32, feather: 0.2 },
+    focus: { mode: 'auto', x: 0.5, y: 0.5 },
+    ease: 'spring',
+    spotlight: { ...DEFAULT_SPOTLIGHT },
   };
 }
 
@@ -44,7 +51,7 @@ export function updateZoomSegment(
           ...patch,
           focus: patch.focus ? { ...segment.focus, ...patch.focus } : segment.focus,
           spotlight: patch.spotlight
-            ? { ...segment.spotlight, ...patch.spotlight }
+            ? { ...(segment.spotlight ?? DEFAULT_SPOTLIGHT), ...patch.spotlight }
             : segment.spotlight,
         }
       : segment,
