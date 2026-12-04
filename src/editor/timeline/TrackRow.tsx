@@ -51,6 +51,8 @@ interface TrackButtonProps {
   active?: boolean;
   tone?: 'neutral' | 'danger' | 'amber';
   disabled?: boolean;
+  /** 20px move/remove buttons in the name row; 24px transport controls below. */
+  compact?: boolean;
   onClick: () => void;
   children: ReactNode;
 }
@@ -60,6 +62,7 @@ function TrackButton({
   active,
   tone = 'neutral',
   disabled,
+  compact,
   onClick,
   children,
 }: TrackButtonProps) {
@@ -73,10 +76,11 @@ function TrackButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'size-5 rounded [&_svg]:size-3',
-        active && tone === 'danger' && 'bg-danger-soft text-danger',
-        active && tone === 'amber' && 'bg-warning/20 text-warning',
-        active && tone === 'neutral' && 'bg-white/10 text-ink',
+        'rounded-xs [&_svg]:size-3',
+        compact ? 'size-5' : 'size-6',
+        active && tone === 'danger' && 'bg-danger-soft text-danger-ink',
+        active && tone === 'amber' && 'bg-warning-soft text-warning',
+        active && tone === 'neutral' && 'bg-raised text-ink',
       )}
     >
       {children}
@@ -127,65 +131,63 @@ export function TrackRow({
 
   return (
     <div
-      className="absolute left-0 right-0 flex border-b border-line/70"
+      className="absolute left-0 right-0 flex border-b border-line"
       style={{ top, height }}
       data-track-row={track.id}
     >
       <div
-        className={cn(
-          'sticky left-0 z-20 flex shrink-0 flex-col justify-center gap-1 border-r border-line bg-surface px-2.5',
-          dimmed && 'opacity-60',
-        )}
+        className="group/track-header relative sticky left-0 z-20 flex shrink-0 flex-col justify-center border-r border-line bg-surface px-2"
         style={{ width: LABEL_WIDTH, height }}
       >
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Icon
-            className={cn(
-              'size-3.5 shrink-0',
-              track.kind === 'video' ? 'text-emerald-300/80' : 'text-violet-300/80',
-            )}
-          />
-          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink">
+        {dimmed ? (
+          <span className="absolute inset-y-0 left-0 w-0.5 bg-ghost" aria-hidden="true" />
+        ) : null}
+        <div className="flex h-4 min-w-0 items-center gap-1.5">
+          <Icon className="size-3.5 shrink-0 text-muted" />
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium leading-none text-ink">
             {track.name}
           </span>
           {extras.solo ? (
-            <span className="rounded bg-warning/15 px-1 text-[9px] font-semibold text-warning">
+            <span className="rounded-xs bg-warning-soft px-1 font-mono text-[10px] font-semibold leading-4 text-warning">
               S
             </span>
           ) : null}
-          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <div className="pointer-events-none ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-[140ms] ease-[var(--ease-out)] group-focus-within/track-header:pointer-events-auto group-focus-within/track-header:opacity-100 group-hover/track-header:pointer-events-auto group-hover/track-header:opacity-100">
             <TrackButton
+              compact
               label="Move track up"
               disabled={!canMoveUp}
               onClick={() => onMoveTrack(-1)}
             >
-              <ChevronUp className="size-3" />
+              <ChevronUp />
             </TrackButton>
             <TrackButton
+              compact
               label="Move track down"
               disabled={!canMoveDown}
               onClick={() => onMoveTrack(1)}
             >
-              <ChevronDown className="size-3" />
+              <ChevronDown />
             </TrackButton>
             <TrackButton
+              compact
               label="Remove track"
               tone="danger"
               disabled={track.locked}
               onClick={onRemoveTrack}
             >
-              <X className="size-3" />
+              <X />
             </TrackButton>
           </div>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="flex min-h-0 flex-1 items-center gap-0.5">
           <TrackButton
             label={track.muted ? 'Unmute track' : 'Mute track'}
             active={track.muted}
             tone="danger"
             onClick={() => updateTrack(track.id, { muted: !track.muted })}
           >
-            {track.muted ? <VolumeX className="size-3" /> : <Volume2 className="size-3" />}
+            {track.muted ? <VolumeX /> : <Volume2 />}
           </TrackButton>
           <TrackButton
             label={extras.solo ? 'Unsolo track' : 'Solo track'}
@@ -193,7 +195,7 @@ export function TrackRow({
             tone="amber"
             onClick={() => interactions.setTrackExtras(track.id, { solo: !extras.solo })}
           >
-            <span className="text-[10px] font-semibold leading-none">S</span>
+            <span className="font-mono text-[10px] font-semibold leading-none">S</span>
           </TrackButton>
           {track.kind === 'video' ? (
             <TrackButton
@@ -201,7 +203,7 @@ export function TrackRow({
               active={extras.hidden}
               onClick={() => interactions.setTrackExtras(track.id, { hidden: !extras.hidden })}
             >
-              {extras.hidden ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+              {extras.hidden ? <EyeOff /> : <Eye />}
             </TrackButton>
           ) : null}
           <TrackButton
@@ -209,22 +211,24 @@ export function TrackRow({
             active={track.locked}
             onClick={() => updateTrack(track.id, { locked: !track.locked })}
           >
-            {track.locked ? <Lock className="size-3" /> : <LockOpen className="size-3" />}
+            {track.locked ? <Lock /> : <LockOpen />}
           </TrackButton>
-          <input
-            type="range"
-            min={0}
-            max={2}
-            step={0.05}
-            value={volume}
-            aria-label={`${track.name} volume`}
-            title={`Volume ${Math.round(volume * 100)}%`}
-            onChange={(event) => setVolume(Number(event.target.value))}
-            onPointerUp={commitVolume}
-            onKeyUp={commitVolume}
-            onBlur={commitVolume}
-            className="ml-0.5 h-1 min-w-0 flex-1 cursor-pointer accent-accent"
-          />
+          {track.kind === 'audio' ? (
+            <input
+              type="range"
+              min={0}
+              max={2}
+              step={0.05}
+              value={volume}
+              aria-label={`${track.name} volume`}
+              title={`Volume ${Math.round(volume * 100)}%`}
+              onChange={(event) => setVolume(Number(event.target.value))}
+              onPointerUp={commitVolume}
+              onKeyUp={commitVolume}
+              onBlur={commitVolume}
+              className="ml-1 h-0.5 w-14 shrink-0 cursor-pointer accent-accent"
+            />
+          ) : null}
         </div>
       </div>
 
@@ -239,7 +243,7 @@ export function TrackRow({
         )}
         style={{
           height,
-          backgroundImage: `repeating-linear-gradient(to right, rgba(255,255,255,0.025) 0 1px, transparent 1px ${grid}px)`,
+          backgroundImage: `repeating-linear-gradient(to right, var(--color-line) 0 1px, transparent 1px ${grid}px)`,
         }}
         onPointerDown={(event) => {
           if (event.target === event.currentTarget) {
@@ -252,10 +256,9 @@ export function TrackRow({
           {crossfades.map((mark) => (
             <div
               key={`${mark.leftClipId}:${mark.rightClipId}`}
-              className="pointer-events-none absolute bottom-0 top-0 z-30 w-5 -translate-x-1/2"
+              className="pointer-events-none absolute inset-y-0 z-30 w-px -translate-x-1/2 bg-line-strong"
               style={{ left: mark.time * pixelsPerSecond }}
             >
-              <div className="h-full w-full bg-gradient-to-r from-transparent via-white/15 to-transparent" />
               <button
                 type="button"
                 onClick={() =>
@@ -272,10 +275,10 @@ export function TrackRow({
                     : 'Add crossfade'
                 }
                 className={cn(
-                  'pointer-events-auto absolute left-1/2 top-1 grid size-4 -translate-x-1/2 place-items-center rounded-full border shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-colors',
+                  'pointer-events-auto absolute left-1/2 top-1 grid size-4 -translate-x-1/2 place-items-center rounded-xs border bg-panel transition-colors',
                   mark.crossfade > 0
-                    ? 'border-accent-bright/60 bg-accent/25 text-accent-bright'
-                    : 'border-accent/30 bg-panel text-accent hover:bg-accent/20',
+                    ? 'border-accent/40 text-accent'
+                    : 'border-line-strong text-muted hover:border-accent/40 hover:text-accent',
                 )}
               >
                 <GitMerge className="size-2.5" />
