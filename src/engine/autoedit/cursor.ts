@@ -405,3 +405,9 @@ export function cursorAppearance(shape: CursorShape, scale = 1): CursorAppearanc
     hotspotY: base.hotspotY,
   };
 }
+
+/** Allocation-free size lookup for the per-frame overlay sampler. */
+export function cursorAppearanceSize(shape: CursorShape, scale = 1): number {
+  const base = CURSOR_APPEARANCE[shape] ?? CURSOR_APPEARANCE.arrow;
+  return base.size * Math.max(0.05, scale);
+}

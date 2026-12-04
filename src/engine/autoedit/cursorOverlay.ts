@@ -11,7 +11,7 @@ import type { ClickEffectOptions, CursorBlurOptions, CursorOptions, CursorPath }
 import {
   buildClickEffects,
   buildCursorPath,
-  cursorAppearance,
+  cursorAppearanceSize,
   cursorMotionBlur,
   sampleCursor,
 } from './cursor';
@@ -57,6 +57,11 @@ const DEFAULT_SAMPLE: CursorOverlaySample = {
 
 function createSample(): CursorOverlaySample {
   return { ...DEFAULT_SAMPLE };
+}
+
+/** One reusable output slot for per-frame sampling; never allocate one inside a render loop. */
+export function createCursorOverlaySample(): CursorOverlaySample {
+  return createSample();
 }
 
 function normalizeStyle(style: CursorStyle | undefined): CursorStyle {
@@ -141,7 +146,7 @@ export class CursorOverlay {
       }
     }
 
-    const appearance = cursorAppearance(cursor.shape, this.size);
+    const appearanceSize = cursorAppearanceSize(cursor.shape, this.size);
     frame.x = cursor.x;
     frame.y = cursor.y;
     frame.clipId = this.clipId;
@@ -149,7 +154,7 @@ export class CursorOverlay {
     frame.opacity = cursor.visible ? 1 : 0;
     frame.style = this.style;
     frame.shape = cursor.shape;
-    frame.size = appearance.size * squash;
+    frame.size = appearanceSize * squash;
     frame.blurActive = blur.active;
     frame.blurAngle = blur.angle;
     frame.blurStrength = blur.strength;

@@ -2,8 +2,8 @@
 
 ![Cursor styles: precise, soft, outline and motion blur](./ui/cursor-styles-preview.png)
 
-The cursor renderer and the auto-edit sampler are ready; this note is the wiring contract for the
-preview and export owners. It deliberately does not change `PreviewCanvas.tsx`.
+The cursor renderer, the auto-edit sampler and the preview/export wiring are in place; this note is
+the contract between them and the inspector.
 
 ## Contract
 
@@ -22,47 +22,24 @@ preview and export owners. It deliberately does not change `PreviewCanvas.tsx`.
 `CursorOverlay.sample(t, out?)` in `src/engine/autoedit/cursorOverlay.ts` returns exactly this
 shape. Build the overlay **once per clip/telemetry pair**, not per frame.
 
-## Preview
+## Preview and export
 
-```ts
-import { CursorOverlay } from '@/engine/autoedit/cursorOverlay';
+The wiring lives in two shared pieces:
 
-// Once, after findTelemetryForClip(clip.id) resolves:
-const overlay = new CursorOverlay(track, {
-  clipId: clip.id,
-  style: clip.effects.cursorStyle,
-  size: clip.effects.cursorSize,
-  idleHide: clip.effects.cursorIdleHide,
-});
-const cursorOut = overlay.sample(0); // reusable scratch object
+- `loadClipCursors(project)` (`src/app/cursor/loadCursors.ts`) resolves each screen clip's stored
+  telemetry through `findTelemetryForClip` (`src/storage/telemetry.ts`) and builds one `ClipCursor`
+  per clip. Missing telemetry simply skips that clip.
+- `ProjectCursorSampler` (`src/engine/autoedit/clipCursor.ts`) maps timeline seconds to source
+  seconds with `timelineToSource` and picks the top-most visible screen clip whose
+  `effects.cursor` is on.
 
-// Per frame, only while the screen clip is on screen:
-const sourceTime = timeline - clip.start + clip.sourceIn;
-const sample = overlay.sample(sourceTime, cursorOut);
-compositor.render(project, timeline, frameSource, { ...options, cursor: sample });
-```
+The preview hook (`useProjectCursors`) hands `sampler.sample(transport.time)` to
+`RenderOptions.cursor` every frame. The exporter passes the very same sampler as
+`ExportOptions.cursor`, so both agree on style, size, idle hide, smoothing, clicks and blur.
+`sample()` reuses one output object, so neither render loop allocates.
 
-`effects.cursor === false` is already honoured by the scene builder (`scene.cursorEnabled`), so an
-inactive clip never draws the overlay even if `RenderOptions.cursor` is supplied. Add
-`force: true` only for an explicit preview of a disabled cursor.
-
-## Export
-
-`exportProject` accepts the same data through `ExportOptions.cursor`:
-
-```ts
-let out = overlay.sample(0);
-const result = await exportProject(project, {
-  media,
-  cursor: (time) => {
-    if (!clipActiveAt(time)) return null;
-    return overlay.sample(time - clip.start + clip.sourceIn, out);
-  },
-});
-```
-
-The export loop calls the provider once per output frame at `plan.start + index / fps`, so it stays
-deterministic and matches the preview.
+`effects.cursor === false` still wins: the sampler returns `null` and `scene.cursorEnabled` stays
+false, so a disabled clip never draws the overlay.
 
 ## Auto-zoom
 

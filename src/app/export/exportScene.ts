@@ -1,4 +1,6 @@
+import { loadClipCursors } from '@/app/cursor/loadCursors';
 import { createDemoTextures, demoTextureKeys } from '@/editor/preview/demoScene';
+import { ProjectCursorSampler } from '@/engine/autoedit/clipCursor';
 import type { ExportMedia } from '@/engine/export';
 import { exportProject } from '@/engine/export';
 import { downloadBlob } from '@/engine/export/exportMp4';
@@ -154,6 +156,11 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
   }
 
   try {
+    // Screen clips with a stored telemetry file share the preview's `ClipCursor` mapping, so the
+    // burned-in cursor matches the live canvas frame for frame.
+    const cursors = await loadClipCursors(project, signal ? { signal } : {});
+    const cursorSampler = cursors.size > 0 ? new ProjectCursorSampler(project, cursors) : null;
+
     let lastReport = 0;
     const result = await exportProject(
       project,
@@ -167,6 +174,7 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
         // The dialog previews and downloads a Blob, so keep the take in memory for now.
         target: { type: 'memory' },
         ...(mattes ? { matteSource: mattes.source } : {}),
+        ...(cursorSampler ? { cursor: (time: number) => cursorSampler.sample(time) } : {}),
         ...(signal ? { signal } : {}),
       },
       {

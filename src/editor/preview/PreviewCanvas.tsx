@@ -25,6 +25,7 @@ import { boundsOf } from './gestures';
 import './preview.css';
 import { requestPreviewFit, subscribePreviewFit } from './previewViewport';
 import { SelectionOverlay } from './SelectionOverlay';
+import { useProjectCursors } from './useProjectCursors';
 import { largestRect, type Rect, writeFitViewport } from './viewport';
 
 const STAGE_PADDING = 16;
@@ -81,6 +82,11 @@ export function PreviewCanvas() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const project = useProjectStore((state) => state.project);
+  const cursorSamplerRef = useProjectCursors(project);
+  const sampleCursor = useCallback(
+    (time: number) => cursorSamplerRef.current?.sample(time) ?? null,
+    [cursorSamplerRef],
+  );
   const [viewport, setViewport] = useState<Viewport>({ offsetX: 0, offsetY: 0, scale: 1 });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -358,6 +364,8 @@ export function PreviewCanvas() {
       publishViewport(viewportScratch);
 
       const started = performance.now();
+      // One shared sampler drives preview and export; it reuses its output object per frame.
+      renderOptions.cursor = sampleCursor(transport.time) ?? undefined;
       compositor.render(current, transport.time, frameSource, renderOptions);
       const cost = performance.now() - started;
       averageFrameMs = averageFrameMs * 0.9 + cost * 0.1;
@@ -384,7 +392,7 @@ export function PreviewCanvas() {
       // The engine is a session singleton shared with the timeline and exporter; never dispose it.
       compositor.dispose();
     };
-  }, [zoomPreview]);
+  }, [sampleCursor, zoomPreview]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 1) return;

@@ -1,5 +1,6 @@
 export * from './apply';
 export * from './autoZoom';
+export * from './clipCursor';
 export * from './cursor';
 export * from './cursorOverlay';
 export * from './idleSpeedup';
