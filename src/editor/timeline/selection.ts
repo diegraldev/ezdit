@@ -4,6 +4,7 @@ export type TimelineSelection =
   | { type: 'clip'; id: string }
   | { type: 'zoom'; id: string }
   | { type: 'caption'; id: string }
+  | { type: 'keystroke'; id: string }
   | null;
 
 type Listener = () => void;

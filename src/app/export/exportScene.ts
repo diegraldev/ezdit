@@ -3,6 +3,7 @@ import type { ExportMedia } from '@/engine/export';
 import { exportProject } from '@/engine/export';
 import { downloadBlob } from '@/engine/export/exportMp4';
 import type { AudioDecodeOptions, FrameLease, PrefetchOptions } from '@/engine/media';
+import { ensureSfxAssets } from '@/engine/media/sfxAssets';
 import { type ProjectMattes, prepareProjectMattes } from '@/ml/mattePipeline';
 import type { Project } from '@/state/schema';
 import { ensureMediaAsset, getMediaEngine } from '../media/engine';
@@ -54,6 +55,23 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
   const { project, settings, duration, signal, onProgress } = options;
   const engine = await getMediaEngine();
   const warnings: string[] = [];
+
+  // Generated SFX clips point at the bundled beds; make sure the bytes exist in OPFS on a fresh
+  // install or another machine before the mixdown asks for them.
+  const hasSfx = project.tracks.some((track) =>
+    track.clips.some((clip) => {
+      const mediaId = clip.mediaId;
+      return mediaId === 'sfx-click' || mediaId === 'sfx-typing';
+    }),
+  );
+  if (hasSfx) {
+    const assets = await ensureSfxAssets();
+    if (assets.missing.length > 0) {
+      warnings.push(
+        'The bundled click/typing SFX could not be loaded; those clips will be silent.',
+      );
+    }
+  }
 
   // Register OPFS bytes for a reloaded project before the export asks for frames.
   const missing: string[] = [];

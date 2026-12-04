@@ -50,6 +50,8 @@ Project {
   captions: Caption[]
   zooms?: ZoomSegment[]          // Effects lane; additive
   blurs?: BlurBlock[]            // Timeline redaction blocks; additive
+  keystrokes?: KeystrokeChip[]   // Keys overlay lane; additive
+  keystrokeStyle?: KeystrokeOverlayStyle
 }
 
 Track { id, kind: 'video' | 'audio', name, muted, locked, clips: Clip[] }
@@ -296,6 +298,8 @@ steady-state loop.
   (`fixed | cursor | zoom`) and an optional entry/exit `fade`. `engine/effects/blur.ts` resolves a
   block to pixels deterministically; `engine/effects/blurOps.ts` has pure add/update/remove helpers
   for the store.
+- `Project.keystrokes?: KeystrokeChip[]` and `Project.keystrokeStyle?: KeystrokeOverlayStyle` add
+  the optional Keys lane and burned-in chip overlay; see "Keystrokes and SFX" above.
 
 They are all optional; existing projects render unchanged with linear gradients, no crop, no mask or
 frame, and a size-derived soft shadow.
@@ -317,6 +321,7 @@ never touches React. Preview, export and thumbnails therefore share the same val
 | `buildClickEffects` / `cursorMotionBlur` / `cursorAppearance` | Ripple + squash timing, velocity-gated blur, sprite size/hotspot.                                   |
 | `planSpeedSegments` / `createSpeedMap`                        | Idle ranges from activity + speech/VAD → `SpeedSegment[]` and a monotonic source↔output time map.   |
 | `buildKeystrokeChips`                                         | Shortcut/typing/named-key overlay chips with merge, hold and visibility limits.                     |
+| `planSfx(track, opts)`                                        | Debounced click hits and grouped typing bursts, ready to become audio clips.                        |
 | `planReframe` / `sampleReframe`                               | Smooth 9:16 or 1:1 export crop that follows the cursor and zoom focus.                              |
 
 `Project.zooms` (optional, additive) stores the `ZoomSegment` blocks. A segment has `start`, `end`,
@@ -338,6 +343,38 @@ carry independent blocks.
 The speed map is the only time mapping: `sourceToOutput` for video/audio, `outputToSource` for
 editing on the compressed timeline, and `speedAt` for UI labels. Never advance speed physics in
 the render loop.
+
+## Keystrokes and SFX
+
+Two telemetry-driven features share the same stored recording track, so both can be regenerated
+long after the take. Neither depends on live recording: the inspector reads the telemetry JSON
+through `findTelemetryForClip`, and the media library generates them on import from
+`RecordingResult.telemetry`.
+
+- **Keystroke overlay.** `buildKeystrokeChips` (pure) turns key events into shortcut, typing and
+  named-key chips. `editor/keys/generate.ts` maps source time through the placed clip
+  (`start - sourceIn + t`), clamps partially visible chips and namespaces ids `key-<clipId>-<n>` so
+  regenerating replaces only that clip's blocks. Results are stored in the optional
+  `Project.keystrokes`; `Project.keystrokeStyle` holds `enabled`, `position`, `size` and `opacity`.
+  The Keys lane (`editor/timeline/KeystrokeLane.tsx`) renders `SegmentBlock` chips that can be
+  moved, trimmed, retitled or deleted. `engine/keystrokes` owns deterministic layout and
+  `render/keystrokePass.ts` burns the chips after captions and before redaction blocks, so preview
+  and export match. `RenderOptions.keystrokes`/`keystrokeScale` can disable or resize the pass;
+  `keystrokeStyle.enabled: false` keeps the blocks but hides the overlay.
+- **Click and typing SFX.** `planSfx` (pure) debounces mouse downs and groups printable, non-modifier
+  key-downs into typing bursts. `editor/keys/generate.ts` creates ordinary `kind: 'audio'` clips on
+  two generated tracks — `SFX` for clicks and `SFX · keys` for grouped typing beds — so users move,
+  trim or delete them with the normal clip tools and preview/export mix them like any audio. Clicks
+  use `sfx-click`; bursts use `sfx-typing` with a varying `sourceIn` inside the bed.
+  `engine/media/sfxAssets.ts` registers the bundled WAVs into OPFS and the shared media engine on
+  demand (and the exporter ensures them before the mixdown).
+- **Assets.** `public/sounds/click.wav` and `typing.wav` are synthesised by
+  `scripts/generate-sfx.mjs`, dedicated to the public domain (CC0 1.0) and documented in
+  `public/sounds/README.md`. They are same-origin, small (~118 kB total) and precached by the PWA.
+
+Recording-time defaults live in `app/media/keysPreferences.ts` (`ezdit.recording.keys`,
+`ezdit.recording.sfx`, both on). Generated content joins the placement's single undo entry; the
+inspector's `Keys` section regenerates or removes it per clip and edits the overlay style.
 
 ## Media pipeline
 

@@ -22,6 +22,7 @@ import { BackgroundSection } from './sections/BackgroundSection';
 import { BlurSection } from './sections/BlurSection';
 import { CaptionsSection } from './sections/CaptionsSection';
 import { CursorSection } from './sections/CursorSection';
+import { KeysSection } from './sections/KeysSection';
 import { ProjectSection } from './sections/ProjectSection';
 import { TransformSection } from './sections/TransformSection';
 import { VideoSection } from './sections/VideoSection';
@@ -87,6 +88,8 @@ export interface InspectorProps {
   /** Selected blur/redaction block in the Inspector section. */
   selectedBlurId?: string | null;
   onSelectBlur?: (id: string | null) => void;
+  /** Selected keystroke block in the timeline Keys lane. */
+  selectedKeystrokeId?: string | null;
 }
 
 export function Inspector({
@@ -100,6 +103,7 @@ export function Inspector({
   onGenerateCaptions,
   selectedBlurId,
   onSelectBlur,
+  selectedKeystrokeId,
 }: InspectorProps) {
   const project = useProjectStore((state) => state.project);
   const selectedClipId = useProjectStore((state) => state.selectedClipId);
@@ -112,8 +116,10 @@ export function Inspector({
   const KindIcon = clip ? KIND_ICON[clip.kind] : null;
   const timelineZoomId = selection?.type === 'zoom' ? selection.id : null;
   const timelineCaptionId = selection?.type === 'caption' ? selection.id : null;
+  const timelineKeyId = selection?.type === 'keystroke' ? selection.id : null;
   const zoomId = selectedZoomId === undefined ? timelineZoomId : selectedZoomId;
   const captionId = selectedCaptionId === undefined ? timelineCaptionId : selectedCaptionId;
+  const keystrokeId = selectedKeystrokeId === undefined ? timelineKeyId : selectedKeystrokeId;
   const segment = project.zooms?.find((candidate) => candidate.id === zoomId);
 
   const scrollToTop = (smooth = false) => {
@@ -313,6 +319,15 @@ export function Inspector({
               <TransformSection key={`${clip.id}-transform`} clip={clip} project={project} />
             ) : null}
             {primarySection}
+            {clip && clip.kind === 'screen' && clip.mediaId ? (
+              <KeysSection
+                key={`${clip.id}-keys`}
+                project={project}
+                clip={clip}
+                selectedKeystrokeId={keystrokeId}
+                defaultOpen
+              />
+            ) : null}
             {advancedSections.length > 0 ? (
               <AdvancedGroup key={`${clip.id}-advanced`} count={advancedSections.length}>
                 {advancedSections}
@@ -323,6 +338,11 @@ export function Inspector({
           <>
             {segment ? <ZoomSegmentSection project={project} segment={segment} /> : null}
             <ProjectSection project={project} />
+            <KeysSection
+              project={project}
+              selectedKeystrokeId={keystrokeId}
+              defaultOpen={Boolean(keystrokeId)}
+            />
             <BackgroundSection project={project} defaultOpen={false} />
             <AdvancedGroup key="project-advanced" count={captionId ? 1 : 2}>
               <BlurSection

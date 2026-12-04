@@ -44,7 +44,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,wav}'],
         // ML workers and model weights are lazy; precaching them would bloat the install.
         globIgnores: ['**/models/**', '**/ffmpeg/**', '**/*worker*.js'],
         navigateFallback: `${EDITOR_BASE}index.html`,

@@ -22,6 +22,7 @@ import {
   type GpuProgram,
   type RenderTarget,
 } from './gl';
+import { KeystrokePass } from './keystrokePass';
 import { SceneBuilder, type UvRect, writeCoverUV } from './layout';
 import { writeMotionBlurSample } from './math';
 import { MatteTextureCache, type MatteTextureEntry } from './matteTexture';
@@ -180,6 +181,7 @@ export class Compositor {
   };
   private blurPass: BlurPass | null = null;
   private captionPass: CaptionPass | null = null;
+  private keystrokePass: KeystrokePass | null = null;
   private sceneTarget: RenderTarget | null = null;
   private blurTargets: RenderTarget[] = [];
   private width = 1;
@@ -708,11 +710,43 @@ export class Compositor {
     });
   }
 
+  private drawKeystrokes(
+    project: Project,
+    time: number,
+    viewport: Viewport,
+    scene: Scene,
+    options: RenderOptions | undefined,
+  ): void {
+    if (options?.keystrokes === false) return;
+    const blocks = project.keystrokes;
+    if (!Array.isArray(blocks) || blocks.length === 0) return;
+    if (project.keystrokeStyle?.enabled === false) return;
+    if (!this.keystrokePass) this.keystrokePass = new KeystrokePass(this.gl);
+
+    const scale = viewport.scale * this.dpr;
+    this.keystrokePass.draw({
+      project,
+      time,
+      scale: options?.keystrokeScale,
+      x: viewport.offsetX * this.dpr,
+      y: viewport.offsetY * this.dpr,
+      width: project.canvas.width * scale,
+      height: project.canvas.height * scale,
+      targetWidth: this.width,
+      targetHeight: this.height,
+      blackout: scene.blackout,
+    });
+  }
+
   /**
    * Draw one deterministic frame. `options.viewport` maps project pixels to CSS
    * pixels (the preview letterbox); export omits it so the frame renders 1:1.
-   */
-  render(project: Project, time: number, frameSource: FrameSource, options?: RenderOptions): void {
+   */ render(
+    project: Project,
+    time: number,
+    frameSource: FrameSource,
+    options?: RenderOptions,
+  ): void {
     if (this.disposed) return;
     this.ensureTargets();
     const viewport = options?.viewport ?? IDENTITY_VIEWPORT;
@@ -736,6 +770,7 @@ export class Compositor {
     // Captions are a post pass so camera motion blur and the spotlight never
     // smear them. Redaction blocks still composite on top.
     this.drawCaptions(project, time, viewport, scene, options);
+    this.drawKeystrokes(project, time, viewport, scene, options);
     this.drawBlurBlocks(scene, project, time, viewport, options?.cursor);
   }
 
@@ -750,6 +785,8 @@ export class Compositor {
     this.blurPass = null;
     this.captionPass?.dispose();
     this.captionPass = null;
+    this.keystrokePass?.dispose();
+    this.keystrokePass = null;
     gl.deleteBuffer(this.quadBuffer);
     for (const vao of Object.values(this.vaos)) gl.deleteVertexArray(vao);
     for (const program of Object.values(this.programs)) gl.deleteProgram(program.program);

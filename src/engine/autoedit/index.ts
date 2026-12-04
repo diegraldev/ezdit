@@ -5,4 +5,5 @@ export * from './idleSpeedup';
 export * from './keystrokes';
 export * from './motion';
 export * from './reframe';
+export * from './sfx';
 export * from './types';

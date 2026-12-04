@@ -180,6 +180,10 @@ export interface RenderOptions extends BuildSceneOptions {
   captionScale?: number;
   /** Palette for burned-in captions; defaults to `DEFAULT_CAPTION_THEME`. */
   captionTheme?: CaptionTheme;
+  /** Burn `project.keystrokes` into the frame. Defaults to true. */
+  keystrokes?: boolean;
+  /** Multiplies authored keystroke chip sizes (1 = authored size). */
+  keystrokeScale?: number;
   /** Webcam alpha masks. Missing entries render the unmasked frame. */
   matteSource?: MatteSource;
 }

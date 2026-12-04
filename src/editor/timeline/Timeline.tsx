@@ -8,12 +8,22 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  addKeystrokeBlock,
+  createKeystrokeBlock,
+  keyLaneLayout,
+  moveKeystrokeBlock,
+  removeKeystrokeBlock,
+  trimKeystrokeBlock,
+  updateKeystrokeBlockText,
+} from '@/editor/keys/lane';
 import type { ClipFades } from '@/state/ops';
 import { useProjectStore } from '@/state/projectStore';
 import { type Project, projectDuration, type Track } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { CaptionLane } from './CaptionLane';
 import { commitTimelineProject } from './commit';
+import { KeystrokeLane } from './KeystrokeLane';
 import { MEDIA_ASSET_DRAG_TYPE, type TimelineMediaSource, type TimelineProps } from './media';
 import {
   addCaption,
@@ -155,6 +165,7 @@ export function Timeline({
   );
   const [selectedZoomId, setSelectedZoomId] = useState<string | null>(null);
   const [selectedCaptionId, setSelectedCaptionId] = useState<string | null>(null);
+  const [selectedKeyId, setSelectedKeyId] = useState<string | null>(null);
   const [bladeMode, setBladeMode] = useState(initialTool === 'blade');
   const [snapEnabled, setSnapEnabled] = useState(true);
 
@@ -168,6 +179,8 @@ export function Timeline({
   selectedZoomRef.current = selectedZoomId;
   const selectedCaptionRef = useRef(selectedCaptionId);
   selectedCaptionRef.current = selectedCaptionId;
+  const selectedKeyRef = useRef(selectedKeyId);
+  selectedKeyRef.current = selectedKeyId;
   const ppsRef = useRef(pixelsPerSecond);
   ppsRef.current = pixelsPerSecond;
   const projectRef = useRef(project);
@@ -180,10 +193,12 @@ export function Timeline({
   const mediaSource = useTimelineMedia(media, project);
   const zooms = useMemo(() => readZooms(project), [project]);
   const captions = project.captions;
+  const keystrokes = project.keystrokes ?? [];
   const duration = Math.max(
     projectDuration(project),
     ...zooms.map((zoom) => zoom.end),
     ...captions.map((caption) => caption.end),
+    ...keystrokes.map((block) => block.end),
   );
   const contentWidth = timelineWidth(duration, pixelsPerSecond);
   // Empty effects/captions lanes collapse to a 24px add strip so the default
@@ -196,6 +211,7 @@ export function Timeline({
       }),
     [project.tracks, density, zooms.length, captions.length],
   );
+  const keyLane = useMemo(() => keyLaneLayout(layout, keystrokes), [layout, keystrokes]);
   const trackById = useMemo(
     () => new Map(project.tracks.map((track) => [track.id, track])),
     [project.tracks],
@@ -253,6 +269,7 @@ export function Timeline({
     setSelectedIds(ids);
     setSelectedZoomId(null);
     setSelectedCaptionId(null);
+    setSelectedKeyId(null);
     const nextPrimary = primary === undefined ? (ids.at(-1) ?? null) : primary;
     useProjectStore.getState().selectClip(nextPrimary);
     timelineSelection.set(nextPrimary ? { type: 'clip', id: nextPrimary } : null);
@@ -261,6 +278,7 @@ export function Timeline({
   const selectZoom = useCallback((zoomId: string | null) => {
     setSelectedZoomId(zoomId);
     setSelectedCaptionId(null);
+    setSelectedKeyId(null);
     setSelectedIds([]);
     useProjectStore.getState().selectClip(null);
     timelineSelection.set(zoomId ? { type: 'zoom', id: zoomId } : null);
@@ -269,9 +287,19 @@ export function Timeline({
   const selectCaption = useCallback((captionId: string | null) => {
     setSelectedCaptionId(captionId);
     setSelectedZoomId(null);
+    setSelectedKeyId(null);
     setSelectedIds([]);
     useProjectStore.getState().selectClip(null);
     timelineSelection.set(captionId ? { type: 'caption', id: captionId } : null);
+  }, []);
+
+  const selectKeystroke = useCallback((keyId: string | null) => {
+    setSelectedKeyId(keyId);
+    setSelectedCaptionId(null);
+    setSelectedZoomId(null);
+    setSelectedIds([]);
+    useProjectStore.getState().selectClip(null);
+    timelineSelection.set(keyId ? { type: 'keystroke', id: keyId } : null);
   }, []);
 
   useEffect(() => {
@@ -283,7 +311,11 @@ export function Timeline({
       setSelectedCaptionId(null);
       if (timelineSelection.get()?.type === 'caption') timelineSelection.set(null);
     }
-  }, [zooms, captions, selectedZoomId, selectedCaptionId]);
+    if (selectedKeyId && !keystrokes.some((block) => block.id === selectedKeyId)) {
+      setSelectedKeyId(null);
+      if (timelineSelection.get()?.type === 'keystroke') timelineSelection.set(null);
+    }
+  }, [zooms, captions, keystrokes, selectedZoomId, selectedCaptionId, selectedKeyId]);
 
   // Selections made outside the timeline (Escape, the inspector, the preview) land here so the
   // lane highlight follows. Clip selection itself stays owned by `projectStore.selectedClipId`.
@@ -294,6 +326,7 @@ export function Timeline({
         if (selectedZoomRef.current === next.id) return;
         setSelectedZoomId(next.id);
         setSelectedCaptionId(null);
+        setSelectedKeyId(null);
         setSelectedIds([]);
         useProjectStore.getState().selectClip(null);
         return;
@@ -302,6 +335,16 @@ export function Timeline({
         if (selectedCaptionRef.current === next.id) return;
         setSelectedCaptionId(next.id);
         setSelectedZoomId(null);
+        setSelectedKeyId(null);
+        setSelectedIds([]);
+        useProjectStore.getState().selectClip(null);
+        return;
+      }
+      if (next?.type === 'keystroke') {
+        if (selectedKeyRef.current === next.id) return;
+        setSelectedKeyId(next.id);
+        setSelectedZoomId(null);
+        setSelectedCaptionId(null);
         setSelectedIds([]);
         useProjectStore.getState().selectClip(null);
         return;
@@ -309,15 +352,18 @@ export function Timeline({
       if (next?.type === 'clip') {
         setSelectedZoomId(null);
         setSelectedCaptionId(null);
+        setSelectedKeyId(null);
         return;
       }
       if (
         selectedZoomRef.current !== null ||
         selectedCaptionRef.current !== null ||
+        selectedKeyRef.current !== null ||
         selectedIdsRef.current.length > 0
       ) {
         setSelectedZoomId(null);
         setSelectedCaptionId(null);
+        setSelectedKeyId(null);
         setSelectedIds([]);
       }
     });
@@ -504,11 +550,60 @@ export function Timeline({
     [apply],
   );
 
+  const addKeystrokeAt = useCallback(
+    (time: number) => {
+      const current = useProjectStore.getState().project;
+      const id = crypto.randomUUID();
+      apply(addKeystrokeBlock(current, createKeystrokeBlock(id, time)));
+      setSelectedKeyId(id);
+      setSelectedCaptionId(null);
+      setSelectedZoomId(null);
+      setSelectedIds([]);
+      useProjectStore.getState().selectClip(null);
+      timelineSelection.set({ type: 'keystroke', id });
+    },
+    [apply],
+  );
+
+  const moveKeystroke = useCallback(
+    (id: string, start: number) => {
+      apply(moveKeystrokeBlock(useProjectStore.getState().project, id, start));
+    },
+    [apply],
+  );
+
+  const trimKeystroke = useCallback(
+    (id: string, edge: 'start' | 'end', time: number) => {
+      apply(trimKeystrokeBlock(useProjectStore.getState().project, id, edge, time));
+    },
+    [apply],
+  );
+
+  const updateKeystrokeText = useCallback(
+    (id: string, text: string) => {
+      apply(updateKeystrokeBlockText(useProjectStore.getState().project, id, text));
+    },
+    [apply],
+  );
+
+  const clearKeystrokes = useCallback(() => {
+    const current = useProjectStore.getState().project;
+    if ((current.keystrokes ?? []).length === 0) return;
+    apply({ ...current, keystrokes: [], updatedAt: new Date().toISOString() });
+    selectKeystroke(null);
+  }, [apply, selectKeystroke]);
+
   const deleteActive = useCallback(() => {
     const zoomId = selectedZoomRef.current;
     if (zoomId) {
       apply(removeZoom(useProjectStore.getState().project, zoomId));
       selectZoom(null);
+      return;
+    }
+    const keyId = selectedKeyRef.current;
+    if (keyId) {
+      apply(removeKeystrokeBlock(useProjectStore.getState().project, keyId));
+      selectKeystroke(null);
       return;
     }
     const captionId = selectedCaptionRef.current;
@@ -524,7 +619,7 @@ export function Timeline({
     if (next === current) return;
     apply(next);
     setSelection([], null);
-  }, [apply, selectZoom, selectCaption, setSelection]);
+  }, [apply, selectZoom, selectCaption, selectKeystroke, setSelection]);
 
   const resolveDropTrack = useCallback(
     (sourceTrackId: string, clientY: number): DropTrack | null => {
@@ -700,7 +795,8 @@ export function Timeline({
         if (
           selectedIdsRef.current.length === 0 &&
           selectedZoomRef.current === null &&
-          selectedCaptionRef.current === null
+          selectedCaptionRef.current === null &&
+          selectedKeyRef.current === null
         ) {
           return;
         }
@@ -737,7 +833,8 @@ export function Timeline({
         (event.key === 'Backspace' || event.key === 'Delete') &&
         (selectedIdsRef.current.length > 0 ||
           selectedZoomRef.current !== null ||
-          selectedCaptionRef.current !== null)
+          selectedCaptionRef.current !== null ||
+          selectedKeyRef.current !== null)
       ) {
         event.preventDefault();
         event.stopPropagation();
@@ -831,7 +928,12 @@ export function Timeline({
         onToggleBlade={() => setBladeMode((value) => !value)}
         snapEnabled={snapEnabled}
         onToggleSnap={() => setSnapEnabled((value) => !value)}
-        selectedCount={selectedIds.length + (selectedZoomId ? 1 : 0) + (selectedCaptionId ? 1 : 0)}
+        selectedCount={
+          selectedIds.length +
+          (selectedZoomId ? 1 : 0) +
+          (selectedCaptionId ? 1 : 0) +
+          (selectedKeyId ? 1 : 0)
+        }
         clipCount={selectedIds.length}
         onSplit={splitActive}
         onDelete={deleteActive}
@@ -865,7 +967,7 @@ export function Timeline({
             />
           </div>
 
-          <div className="relative" style={{ height: layout.totalHeight }}>
+          <div className="relative" style={{ height: keyLane.totalHeight }}>
             <ZoomLane
               top={layout.effectsTop}
               height={layout.effectsHeight}
@@ -970,6 +1072,23 @@ export function Timeline({
               onGenerate={onGenerateCaptions}
             />
 
+            {keyLane.height > 0 ? (
+              <KeystrokeLane
+                top={keyLane.top}
+                height={keyLane.height}
+                pixelsPerSecond={pixelsPerSecond}
+                blocks={keystrokes}
+                selectedId={selectedKeyId}
+                visibleRange={visibleRange}
+                onSelect={selectKeystroke}
+                onAdd={addKeystrokeAt}
+                onMove={moveKeystroke}
+                onTrim={trimKeystroke}
+                onUpdateText={updateKeystrokeText}
+                onClear={clearKeystrokes}
+              />
+            ) : null}
+
             <div ref={guidesRef} className="pointer-events-none absolute inset-0 z-40">
               {[0, 1, 2].map((index) => (
                 <div
@@ -984,7 +1103,7 @@ export function Timeline({
             <Playhead
               pixelsPerSecond={pixelsPerSecond}
               labelWidth={LABEL_WIDTH}
-              height={layout.totalHeight}
+              height={keyLane.totalHeight}
             />
           </div>
         </div>

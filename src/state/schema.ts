@@ -1,7 +1,14 @@
 import { produce } from 'immer';
-import type { ZoomSegment } from '@/engine/autoedit/types';
+import type { KeystrokeChip, ZoomSegment } from '@/engine/autoedit/types';
 
-export type { ZoomEase, ZoomFocusMode, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
+export type {
+  KeystrokeChip,
+  KeystrokeKind,
+  ZoomEase,
+  ZoomFocusMode,
+  ZoomSegment,
+  ZoomSpotlight,
+} from '@/engine/autoedit/types';
 
 export const PROJECT_VERSION = 1;
 
@@ -222,6 +229,35 @@ export interface Caption {
   style?: CaptionStyle;
 }
 
+/** Where the keystroke overlay sits inside the frame. */
+export type KeystrokePosition =
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+  | 'top-left'
+  | 'top-right';
+
+/**
+ * Keystroke overlay presentation. Stored on the project so the same file renders
+ * identically in preview, export and on another machine.
+ */
+export interface KeystrokeOverlayStyle {
+  /** Off hides the lane content in preview/export without deleting the blocks. */
+  enabled: boolean;
+  position: KeystrokePosition;
+  /** Font size at the 1080p reference width, project pixels. */
+  size: number;
+  /** Plate/text opacity, 0..1. */
+  opacity: number;
+}
+
+export const DEFAULT_KEYSTROKE_STYLE: KeystrokeOverlayStyle = {
+  enabled: true,
+  position: 'bottom-left',
+  size: 30,
+  opacity: 0.92,
+};
+
 export interface Project {
   version: typeof PROJECT_VERSION;
   id: string;
@@ -237,6 +273,10 @@ export interface Project {
   zooms?: ZoomSegment[];
   /** Animated blur / redaction blocks. Additive and optional for older projects. */
   blurs?: BlurBlock[];
+  /** Editable keystroke overlay blocks (Keys lane). Additive and optional. */
+  keystrokes?: KeystrokeChip[];
+  /** Overlay presentation; defaults to the bottom-left Graphite & Bone chips. */
+  keystrokeStyle?: KeystrokeOverlayStyle;
 }
 
 export const DEMO_PROJECT_ID = 'demo';
@@ -360,6 +400,9 @@ export function projectDuration(project: Project): number {
   let end = 0;
   for (const clip of allClips(project)) {
     end = Math.max(end, clip.start + clip.duration);
+  }
+  for (const block of project.keystrokes ?? []) {
+    end = Math.max(end, block.end);
   }
   return Math.max(end, 1);
 }

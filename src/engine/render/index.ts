@@ -9,6 +9,7 @@
  */
 
 export * from '../captions';
+export * from '../keystrokes';
 export { blurLevelsFor, Compositor, type LayerFrame } from './compositor';
 export {
   createCompositeFrameSource,
