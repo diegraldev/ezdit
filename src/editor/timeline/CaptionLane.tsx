@@ -2,7 +2,7 @@ import { Captions as CaptionsIcon, GitMerge, Plus, Scissors } from 'lucide-react
 import { useEffect, useRef, useState } from 'react';
 import type { Caption } from '@/state/schema';
 import { transport } from '@/state/transport';
-import { cn } from '@/ui/cn';
+import { cn, IconButton } from '@/ui';
 import { SegmentBlock } from './SegmentBlock';
 import { clipIntersectsRange, LABEL_WIDTH, type TimeRange } from './timelineMath';
 
@@ -65,16 +65,16 @@ export function CaptionLane({
 
   return (
     <div
-      className="absolute left-0 right-0 z-10 flex border-t border-white/[0.04]"
+      className="absolute left-0 right-0 z-10 flex border-t border-line/70"
       style={{ top, height }}
       data-caption-lane
     >
       <div
-        className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-r border-white/5 bg-[#080c12] px-2.5"
+        className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-r border-line bg-surface px-2.5"
         style={{ width: LABEL_WIDTH }}
       >
         <CaptionsIcon className="size-3 text-sky-300/85" />
-        <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-zinc-600">
+        <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">
           Captions
         </span>
         <div className="ml-auto flex items-center gap-0.5">
@@ -98,7 +98,7 @@ export function CaptionLane({
         </div>
       </div>
       <div
-        className="relative min-w-0 flex-1 bg-[#080b11]"
+        className="relative min-w-0 flex-1 bg-panel"
         style={{
           backgroundImage:
             'repeating-linear-gradient(to right, rgba(125,211,252,0.05) 0 1px, transparent 1px 56px)',
@@ -121,7 +121,7 @@ export function CaptionLane({
           }}
         />
         {captions.length === 0 ? (
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[10px] text-zinc-600">
+          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[10px] text-faint">
             Double-click to add a caption
           </span>
         ) : null}
@@ -205,15 +205,16 @@ function HeaderButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
+    <IconButton
+      label={label}
+      tooltip={label}
+      size="xs"
+      variant="ghost"
       disabled={disabled}
       onClick={onClick}
-      className="grid size-5 place-items-center rounded text-zinc-500 transition-colors hover:bg-white/[0.07] hover:text-zinc-100 disabled:pointer-events-none disabled:opacity-30"
+      className="size-5 rounded [&_svg]:size-3"
     >
       {children}
-    </button>
+    </IconButton>
   );
 }

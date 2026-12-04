@@ -15,7 +15,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '@/state/projectStore';
 import type { Track } from '@/state/schema';
-import { cn } from '@/ui/cn';
+import { cn, IconButton } from '@/ui';
 import { ClipView } from './ClipView';
 import type { TimelineMediaSource } from './media';
 import { readTrackExtras } from './pendingOps';
@@ -64,23 +64,23 @@ function TrackButton({
   children,
 }: TrackButtonProps) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
+    <IconButton
+      label={label}
+      tooltip={label}
+      size="xs"
+      variant="ghost"
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'grid size-5 shrink-0 place-items-center rounded transition-colors disabled:pointer-events-none disabled:opacity-25',
-        active && tone === 'danger' && 'bg-red-500/20 text-red-300',
-        active && tone === 'amber' && 'bg-amber-400/20 text-amber-300',
-        active && tone === 'neutral' && 'bg-white/10 text-zinc-100',
-        !active && 'text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200',
+        'size-5 rounded [&_svg]:size-3',
+        active && tone === 'danger' && 'bg-danger-soft text-danger',
+        active && tone === 'amber' && 'bg-warning/20 text-warning',
+        active && tone === 'neutral' && 'bg-white/10 text-ink',
       )}
     >
       {children}
-    </button>
+    </IconButton>
   );
 }
 
@@ -127,13 +127,13 @@ export function TrackRow({
 
   return (
     <div
-      className="absolute left-0 right-0 flex border-b border-white/[0.04]"
+      className="absolute left-0 right-0 flex border-b border-line/70"
       style={{ top, height }}
       data-track-row={track.id}
     >
       <div
         className={cn(
-          'sticky left-0 z-20 flex shrink-0 flex-col justify-center gap-1 border-r border-white/5 bg-[#080c12] px-2.5',
+          'sticky left-0 z-20 flex shrink-0 flex-col justify-center gap-1 border-r border-line bg-surface px-2.5',
           dimmed && 'opacity-60',
         )}
         style={{ width: LABEL_WIDTH, height }}
@@ -145,11 +145,11 @@ export function TrackRow({
               track.kind === 'video' ? 'text-emerald-300/80' : 'text-violet-300/80',
             )}
           />
-          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-zinc-300">
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink">
             {track.name}
           </span>
           {extras.solo ? (
-            <span className="rounded bg-amber-400/15 px-1 text-[9px] font-semibold text-amber-300">
+            <span className="rounded bg-warning/15 px-1 text-[9px] font-semibold text-warning">
               S
             </span>
           ) : null}
@@ -218,7 +218,7 @@ export function TrackRow({
             onPointerUp={commitVolume}
             onKeyUp={commitVolume}
             onBlur={commitVolume}
-            className="ml-0.5 h-1 min-w-0 flex-1 cursor-pointer accent-emerald-400"
+            className="ml-0.5 h-1 min-w-0 flex-1 cursor-pointer accent-accent"
           />
         </div>
       </div>
@@ -228,8 +228,8 @@ export function TrackRow({
         data-track-lane={track.id}
         className={cn(
           'relative min-w-0 flex-1 transition-colors',
-          track.kind === 'video' ? 'bg-[#070b10]' : 'bg-[#080a10]',
-          'data-[drop-target=true]:bg-emerald-400/[0.045] data-[drop-target=true]:ring-1 data-[drop-target=true]:ring-inset data-[drop-target=true]:ring-emerald-400/20',
+          track.kind === 'video' ? 'bg-surface' : 'bg-canvas',
+          'data-[drop-target=true]:bg-accent/[0.045] data-[drop-target=true]:ring-1 data-[drop-target=true]:ring-inset data-[drop-target=true]:ring-accent/20',
           track.locked && 'cursor-not-allowed',
         )}
         style={{
@@ -269,8 +269,8 @@ export function TrackRow({
                 className={cn(
                   'pointer-events-auto absolute left-1/2 top-1 grid size-4 -translate-x-1/2 place-items-center rounded-full border shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-colors',
                   mark.crossfade > 0
-                    ? 'border-emerald-300/60 bg-emerald-400/25 text-emerald-200'
-                    : 'border-emerald-300/30 bg-[#0b1220] text-emerald-300 hover:bg-emerald-400/20',
+                    ? 'border-accent-bright/60 bg-accent/25 text-accent-bright'
+                    : 'border-accent/30 bg-panel text-accent hover:bg-accent/20',
                 )}
               >
                 <GitMerge className="size-2.5" />

@@ -4,7 +4,7 @@ import type { ClipFades } from '@/state/ops';
 import { useProjectStore } from '@/state/projectStore';
 import { type Project, projectDuration } from '@/state/schema';
 import { transport } from '@/state/transport';
-import { cn } from '@/ui/cn';
+import { Button, cn } from '@/ui';
 import { CaptionLane } from './CaptionLane';
 import { commitTimelineProject } from './commit';
 import type { TimelineMediaSource, TimelineProps } from './media';
@@ -668,7 +668,7 @@ export function Timeline({
 
   return (
     <section
-      className="flex h-full min-h-0 flex-col border-t border-white/5 bg-[#080c12]"
+      className="flex h-full min-h-0 flex-col border-t border-line bg-surface"
       data-testid="timeline"
     >
       <TimelineToolbar
@@ -695,17 +695,17 @@ export function Timeline({
           style={{ width: LABEL_WIDTH + contentWidth }}
         >
           <div
-            className="sticky top-0 z-30 flex border-b border-white/5 bg-[#0a0f16]/95 backdrop-blur"
+            className="sticky top-0 z-30 flex border-b border-line bg-panel/95 backdrop-blur"
             style={{ height: RULER_HEIGHT }}
           >
             <div
-              className="sticky left-0 z-40 flex shrink-0 items-center gap-2 border-r border-white/5 bg-[#0a0f16] px-3"
+              className="sticky left-0 z-40 flex shrink-0 items-center gap-2 border-r border-line bg-panel px-3"
               style={{ width: LABEL_WIDTH }}
             >
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-600">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">
                 Timeline
               </span>
-              <span className="rounded bg-white/5 px-1 text-[10px] tabular-nums text-zinc-500">
+              <span className="rounded bg-white/5 px-1 text-[10px] tabular-nums text-faint">
                 {project.tracks.length}
               </span>
             </div>
@@ -736,21 +736,22 @@ export function Timeline({
               style={{ top: layout.videoStripTop, height: TOP_STRIP_HEIGHT }}
             >
               <div
-                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-2 border-r border-white/5 bg-[#080c12] px-2.5"
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-2 border-r border-line bg-surface px-2.5"
                 style={{ width: LABEL_WIDTH }}
               >
-                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-zinc-600">
+                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">
                   Video
                 </span>
-                <button
-                  type="button"
+                <Button
+                  size="xs"
+                  variant="subtle"
                   onClick={() => addTrack('video')}
-                  className="ml-auto flex items-center gap-1 rounded-md border border-white/5 bg-white/[0.03] px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
                   title="Add a video track above"
+                  leading={<Plus className="size-3" />}
+                  className="ml-auto h-6 px-1.5 text-[10px]"
                 >
-                  <Plus className="size-3" />
                   Track
-                </button>
+                </Button>
               </div>
               <div className="h-px flex-1 bg-gradient-to-r from-white/10 to-transparent" />
             </div>
@@ -785,11 +786,11 @@ export function Timeline({
               style={{ top: layout.dividerTop, height: DIVIDER_HEIGHT }}
             >
               <div
-                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-y border-white/5 bg-[#080c12] px-2.5"
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-y border-line bg-surface px-2.5"
                 style={{ width: LABEL_WIDTH }}
               >
                 <AudioLines className="size-3 text-violet-300/80" />
-                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-zinc-600">
+                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">
                   Audio
                 </span>
               </div>
@@ -803,18 +804,19 @@ export function Timeline({
               style={{ top: layout.bottomTop, height: BOTTOM_STRIP_HEIGHT }}
             >
               <div
-                className="sticky left-0 z-20 flex h-full shrink-0 items-center border-r border-white/5 bg-[#080c12] px-2.5"
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center border-r border-line bg-surface px-2.5"
                 style={{ width: LABEL_WIDTH }}
               >
-                <button
-                  type="button"
+                <Button
+                  size="xs"
+                  variant="subtle"
                   onClick={() => addTrack('audio')}
-                  className="flex items-center gap-1 rounded-md border border-white/5 bg-white/[0.03] px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
                   title="Add an audio track below"
+                  leading={<Plus className="size-3" />}
+                  className="h-6 px-1.5 text-[10px]"
                 >
-                  <Plus className="size-3" />
                   Audio track
-                </button>
+                </Button>
               </div>
               <div className="h-px flex-1 bg-gradient-to-r from-white/5 to-transparent" />
             </div>
@@ -841,7 +843,7 @@ export function Timeline({
                   key={index}
                   data-guide
                   className={cn(
-                    'absolute inset-y-0 left-0 w-px bg-emerald-300/80 shadow-[0_0_8px_rgba(110,231,183,0.7)] transition-opacity duration-75',
+                    'absolute inset-y-0 left-0 w-px bg-accent-bright/80 shadow-[0_0_8px_rgba(110,231,183,0.7)] transition-opacity duration-75',
                   )}
                   style={{ opacity: 0, willChange: 'transform' }}
                 />

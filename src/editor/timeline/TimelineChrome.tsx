@@ -13,8 +13,7 @@ import {
 import { useEffect, useRef } from 'react';
 import { transport } from '@/state/transport';
 import { useTransportPlaying } from '@/state/useTransport';
-import { Button } from '@/ui/Button';
-import { cn } from '@/ui/cn';
+import { Button, cn, IconButton } from '@/ui';
 import { formatTimecode } from './timecode';
 import { buildTicks, RULER_HEIGHT, type TimeRange } from './timelineMath';
 
@@ -30,7 +29,7 @@ function TransportClock() {
   return (
     <span
       ref={ref}
-      className="min-w-[76px] rounded-md bg-black/40 px-2 py-1 text-center font-mono text-[12px] tabular-nums text-zinc-300"
+      className="min-w-[76px] rounded-md bg-black/40 px-2 py-1 text-center font-mono text-[12px] tabular-nums text-ink"
     >
       00:00.00
     </span>
@@ -79,7 +78,7 @@ export function TimelineRuler({
           style={{ left: tick.time * pixelsPerSecond }}
         >
           {tick.major && tick.label ? (
-            <span className="absolute top-1 pl-1.5 text-[10px] font-medium tabular-nums text-zinc-500">
+            <span className="absolute top-1 pl-1.5 text-[10px] font-medium tabular-nums text-faint">
               {tick.label}
             </span>
           ) : null}
@@ -105,10 +104,10 @@ function RulerPlayhead({ pixelsPerSecond }: { pixelsPerSecond: number }) {
   return (
     <div
       ref={ref}
-      className="pointer-events-none absolute inset-y-0 left-0 z-20 w-px bg-emerald-400"
+      className="pointer-events-none absolute inset-y-0 left-0 z-20 w-px bg-accent"
       style={{ willChange: 'transform' }}
     >
-      <span className="absolute -left-[5px] top-0 size-[11px] rounded-b-sm bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.65)]" />
+      <span className="absolute -left-[5px] top-0 size-[11px] rounded-b-sm bg-accent shadow-[0_0_10px_rgba(52,211,153,0.65)]" />
     </div>
   );
 }
@@ -149,7 +148,7 @@ export function TimelineToolbar({
   const playing = useTransportPlaying();
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-white/5 bg-[#080c12] px-2.5">
+    <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2.5">
       <Button
         variant="primary"
         size="sm"
@@ -202,30 +201,20 @@ export function TimelineToolbar({
       </Button>
 
       <div className="ml-auto flex items-center gap-1.5">
-        <button
-          type="button"
-          title="Snapping"
-          aria-label="Toggle snapping"
+        <IconButton
+          label="Toggle snapping"
+          tooltip="Snapping"
+          size="xs"
+          variant="ghost"
           aria-pressed={snapEnabled}
           onClick={onToggleSnap}
-          className={cn(
-            'grid size-6 place-items-center rounded-md transition-colors',
-            snapEnabled
-              ? 'bg-emerald-400/15 text-emerald-300'
-              : 'text-zinc-500 hover:bg-white/5 hover:text-zinc-200',
-          )}
+          className={cn(snapEnabled && 'bg-accent-soft text-accent')}
         >
-          <Magnet className="size-3.5" />
-        </button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="size-6 rounded-md p-0"
-          onClick={onZoomOut}
-          aria-label="Zoom out"
-        >
-          <ZoomOut className="size-3.5" />
-        </Button>
+          <Magnet />
+        </IconButton>
+        <IconButton label="Zoom out" size="xs" variant="ghost" onClick={onZoomOut}>
+          <ZoomOut />
+        </IconButton>
         <input
           type="range"
           min={8}
@@ -233,28 +222,15 @@ export function TimelineToolbar({
           step={2}
           value={pixelsPerSecond}
           onChange={(event) => onZoom(Number(event.target.value))}
-          className="h-1 w-24 cursor-pointer accent-emerald-400"
+          className="h-1 w-24 cursor-pointer accent-accent"
           aria-label="Timeline zoom"
         />
-        <Button
-          size="sm"
-          variant="ghost"
-          className="size-6 rounded-md p-0"
-          onClick={onZoomIn}
-          aria-label="Zoom in"
-        >
-          <ZoomIn className="size-3.5" />
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="size-6 rounded-md p-0"
-          onClick={onFit}
-          aria-label="Fit timeline"
-          title="Fit timeline"
-        >
-          <Maximize2 className="size-3.5" />
-        </Button>
+        <IconButton label="Zoom in" size="xs" variant="ghost" onClick={onZoomIn}>
+          <ZoomIn />
+        </IconButton>
+        <IconButton label="Fit timeline" size="xs" variant="ghost" onClick={onFit}>
+          <Maximize2 />
+        </IconButton>
       </div>
     </div>
   );
@@ -272,21 +248,17 @@ function ToolButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
+    <IconButton
+      label={label}
+      tooltip={label}
+      size="sm"
+      variant="ghost"
       aria-pressed={active}
       onClick={onClick}
-      className={cn(
-        'grid size-7 place-items-center rounded-md transition-colors',
-        active
-          ? 'bg-white/10 text-zinc-100 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]'
-          : 'text-zinc-500 hover:bg-white/5 hover:text-zinc-200',
-      )}
+      className={cn(active && 'bg-white/10 text-ink shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]')}
     >
       {children}
-    </button>
+    </IconButton>
   );
 }
 
@@ -312,11 +284,11 @@ export function Playhead({ pixelsPerSecond, labelWidth, height }: PlayheadProps)
   return (
     <div
       ref={ref}
-      className="pointer-events-none absolute left-0 z-30 w-px bg-emerald-400"
+      className="pointer-events-none absolute left-0 z-30 w-px bg-accent"
       style={{ top: 0, height, willChange: 'transform' }}
       data-testid="playhead"
     >
-      <span className="absolute -left-[5px] -top-[1px] size-[11px] rounded-b-sm bg-emerald-400" />
+      <span className="absolute -left-[5px] -top-[1px] size-[11px] rounded-b-sm bg-accent" />
     </div>
   );
 }

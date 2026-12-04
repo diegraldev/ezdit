@@ -357,7 +357,7 @@ export function ClipView({
         'group pointer-events-auto absolute top-1 bottom-1 select-none overflow-hidden rounded-lg border transition-[background-color,box-shadow] duration-100',
         style.shell,
         style.glow,
-        selected && 'z-10 ring-2 ring-emerald-300/90 ring-offset-1 ring-offset-[#080c12]',
+        selected && 'z-10 ring-2 ring-accent-bright/90 ring-offset-1 ring-offset-surface',
         bladeMode && !locked && 'cursor-crosshair',
         !bladeMode && !locked && 'cursor-grab active:cursor-grabbing',
         locked && 'cursor-default opacity-80',
@@ -409,18 +409,16 @@ export function ClipView({
         <span className={cn('grid size-4 shrink-0 place-items-center rounded-sm', style.badge)}>
           <Icon className="size-2.5 text-[#05070a]" strokeWidth={2.5} />
         </span>
-        <span className="truncate text-[11px] font-medium text-zinc-100 drop-shadow">
-          {clip.name}
-        </span>
-        {clip.muted ? <VolumeX className="size-3 shrink-0 text-zinc-300/70" /> : null}
-        <span className="ml-auto shrink-0 font-mono text-[9px] tabular-nums text-zinc-300/80">
+        <span className="truncate text-[11px] font-medium text-ink drop-shadow">{clip.name}</span>
+        {clip.muted ? <VolumeX className="size-3 shrink-0 text-muted" /> : null}
+        <span className="ml-auto shrink-0 font-mono text-[9px] tabular-nums text-muted">
           {formatDuration(clip.duration)}
         </span>
       </div>
 
       <span
         ref={fadeLabelRef}
-        className="pointer-events-none absolute bottom-1.5 left-1/2 z-30 -translate-x-1/2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[9px] text-zinc-100 opacity-0 transition-opacity"
+        className="pointer-events-none absolute bottom-1.5 left-1/2 z-30 -translate-x-1/2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[9px] text-ink opacity-0 transition-opacity"
       />
 
       {!locked && !bladeMode ? (

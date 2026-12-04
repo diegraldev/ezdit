@@ -6,9 +6,9 @@ const HISTORY_LIMIT = 100;
 /**
  * Commit a `pendingOps` result as a single undo entry.
  *
- * This mirrors `projectStore`'s private `commit`. WS-1 will expose an
- * `applyOp`/`commitProject` action; until then the timeline needs a way to
- * apply multi-clip transactions (move, ripple delete, batch split) atomically.
+ * Multi-clip gestures (move, ripple delete, batch split) need one history
+ * entry. When a store transaction is open this joins it; otherwise it mirrors
+ * the store's commit and pushes the previous document once.
  */
 export function commitTimelineProject(next: Project): void {
   const state = useProjectStore.getState();

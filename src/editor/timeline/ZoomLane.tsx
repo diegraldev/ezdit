@@ -1,5 +1,6 @@
 import { Plus, Sparkles } from 'lucide-react';
 import { transport } from '@/state/transport';
+import { Button } from '@/ui';
 import type { ZoomSegment } from './pendingOps';
 import { SegmentBlock } from './SegmentBlock';
 import { formatDuration } from './timecode';
@@ -36,30 +37,31 @@ export function ZoomLane({
 
   return (
     <div
-      className="absolute left-0 right-0 z-10 flex border-b border-white/[0.04]"
+      className="absolute left-0 right-0 z-10 flex border-b border-line/70"
       style={{ top, height }}
       data-zoom-lane
     >
       <div
-        className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-r border-white/5 bg-[#080c12] px-2.5"
+        className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-r border-line bg-surface px-2.5"
         style={{ width: LABEL_WIDTH }}
       >
-        <Sparkles className="size-3 text-amber-300/85" />
-        <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-zinc-600">
+        <Sparkles className="size-3 text-warning/85" />
+        <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">
           Effects
         </span>
-        <button
-          type="button"
+        <Button
+          size="xs"
+          variant="subtle"
           onClick={() => onAdd(transport.time)}
-          className="ml-auto flex items-center gap-1 rounded-md border border-white/5 bg-white/[0.03] px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
           title="Add a zoom segment at the current time"
+          leading={<Plus className="size-3" />}
+          className="ml-auto h-6 px-1.5 text-[10px]"
         >
-          <Plus className="size-3" />
           Zoom
-        </button>
+        </Button>
       </div>
       <div
-        className="relative min-w-0 flex-1 bg-[#0a0b10]"
+        className="relative min-w-0 flex-1 bg-panel"
         style={{
           backgroundImage:
             'repeating-linear-gradient(to right, rgba(251,191,36,0.05) 0 1px, transparent 1px 56px)',
@@ -79,7 +81,7 @@ export function ZoomLane({
           }}
         />
         {zooms.length === 0 ? (
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[10px] text-zinc-600">
+          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[10px] text-faint">
             Double-click to add a zoom segment
           </span>
         ) : null}

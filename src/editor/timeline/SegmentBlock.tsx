@@ -150,7 +150,7 @@ export function SegmentBlock({
       className={cn(
         'group pointer-events-auto absolute top-1 bottom-1 min-w-0 select-none overflow-hidden rounded-md border transition-[background-color,box-shadow] duration-100',
         style.shell,
-        selected && cn('z-10 ring-2 ring-offset-1 ring-offset-[#080c12]', style.ring),
+        selected && cn('z-10 ring-2 ring-offset-1 ring-offset-surface', style.ring),
         'cursor-grab active:cursor-grabbing',
       )}
       style={{
