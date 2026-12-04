@@ -1,3 +1,389 @@
 //! FFmpeg probe, decode, seek, frame cache, filmstrips and waveforms.
+//!
+//! Decoding happens on worker threads; the UI thread only ever receives prepared [`FrameLease`]s
+//! or CPU frames. The `demo` feature adds a procedural [`demo::DemoFrameSource`] so the shell and
+//! renderer work before FFmpeg is wired up.
 
-// Filled in by its Phase 2 / Phase 3 task card.
+#![forbid(unsafe_code)]
+
+use ezdit_core::AssetId;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+pub use ezdit_model::{AssetMetadata, MediaKind, Rotation};
+
+#[cfg(feature = "demo")]
+pub mod demo;
+
+/// Errors the media engine can return.
+#[derive(Debug, Error)]
+pub enum MediaError {
+    /// The file could not be opened.
+    #[error("Could not open {path}: {message}")]
+    Open {
+        /// Path involved.
+        path: String,
+        /// Underlying reason.
+        message: String,
+    },
+
+    /// The container or codec is not supported.
+    #[error("{path} uses a format this build cannot decode.")]
+    Unsupported {
+        /// Path involved.
+        path: String,
+    },
+
+    /// Decoding failed mid-stream.
+    #[error("Decoding stopped at {time:.2}s: {message}")]
+    Decode {
+        /// Source time where decoding failed.
+        time: f64,
+        /// Underlying reason.
+        message: String,
+    },
+
+    /// The request was cancelled by the caller.
+    #[error("The media operation was cancelled.")]
+    Cancelled,
+}
+
+/// Decoded pixels handed to the renderer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FramePixels {
+    /// Tightly packed RGBA8, `width * height * 4` bytes.
+    Rgba8 {
+        /// Width in pixels.
+        width: u32,
+        /// Height in pixels.
+        height: u32,
+        /// Pixel bytes.
+        pixels: Vec<u8>,
+    },
+    /// NV12: full-size Y plane plus half-size interleaved UV plane.
+    Nv12 {
+        /// Width in pixels.
+        width: u32,
+        /// Height in pixels.
+        height: u32,
+        /// Luma plane.
+        y: Vec<u8>,
+        /// Interleaved chroma plane.
+        uv: Vec<u8>,
+    },
+}
+
+impl FramePixels {
+    /// Returns the frame size in pixels.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Rgba8 { width, height, .. } | Self::Nv12 { width, height, .. } => {
+                (*width, *height)
+            }
+        }
+    }
+}
+
+/// A borrowed handle to a decoded frame.
+///
+/// The provider keeps its own reference while the frame is cached, so callers may use the pixels
+/// for as long as they hold the lease. Call [`FrameLease::release`] when done.
+#[derive(Debug)]
+pub struct FrameLease {
+    /// Asset the frame came from.
+    pub asset_id: AssetId,
+    /// Presentation timestamp in source seconds.
+    pub timestamp: f64,
+    /// Duration in seconds; `0` for stills.
+    pub duration: f64,
+    /// `true` when this really is the frame at the requested time.
+    pub exact: bool,
+    /// Decoded pixels.
+    pub pixels: FramePixels,
+}
+
+impl FrameLease {
+    /// Releases the lease back to the cache.
+    pub fn release(self) {
+        // The real cache returns its slot here; the contract is deliberately consuming.
+    }
+
+    /// Returns the frame size in pixels.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        self.pixels.size()
+    }
+}
+
+/// Options for the media engine's caches.
+#[derive(Clone, Copy, Debug)]
+pub struct MediaEngineOptions {
+    /// Byte budget for decoded frames. Defaults to 128 MiB.
+    pub max_frame_bytes: usize,
+    /// Hard cap on cached frames. Defaults to 120.
+    pub max_frame_entries: usize,
+    /// Frames decoded ahead during playback. Defaults to 8.
+    pub look_ahead_frames: usize,
+}
+
+impl Default for MediaEngineOptions {
+    fn default() -> Self {
+        Self {
+            max_frame_bytes: 128 * 1024 * 1024,
+            max_frame_entries: 120,
+            look_ahead_frames: 8,
+        }
+    }
+}
+
+/// Filmstrip options.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug)]
+pub struct FilmstripOptions {
+    pub width: u32,
+    pub height: u32,
+    pub interval: f64,
+    pub quality: f32,
+}
+
+impl Default for FilmstripOptions {
+    fn default() -> Self {
+        Self {
+            width: 160,
+            height: 0,
+            interval: 1.0,
+            quality: 0.72,
+        }
+    }
+}
+
+/// One filmstrip thumbnail.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FilmstripFrame {
+    /// Source time the thumbnail represents.
+    pub time: f64,
+    /// Encoded PNG bytes written to the bundle cache.
+    pub png: Vec<u8>,
+}
+
+/// A filmstrip for a clip's source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filmstrip {
+    /// Thumbnail width.
+    pub width: u32,
+    /// Thumbnail height.
+    pub height: u32,
+    /// Thumbnails in time order.
+    pub frames: Vec<FilmstripFrame>,
+}
+
+/// Waveform options.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug)]
+pub struct WaveformOptions {
+    pub buckets: Option<usize>,
+    pub start: f64,
+    pub end: f64,
+}
+
+impl Default for WaveformOptions {
+    fn default() -> Self {
+        Self {
+            buckets: None,
+            start: 0.0,
+            end: f64::INFINITY,
+        }
+    }
+}
+
+/// Interleaved min/max waveform peaks in `-1..1`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Waveform {
+    /// Source sample rate.
+    pub sample_rate: u32,
+    /// Source channel count.
+    pub channels: u16,
+    /// Duration of the decoded range in seconds.
+    pub duration: f64,
+    /// Range start in seconds.
+    pub start: f64,
+    /// Number of min/max pairs.
+    pub buckets: usize,
+    /// Interleaved min/max pairs.
+    pub peaks: Vec<f32>,
+}
+
+/// Decoded PCM ready for the mixer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AudioBuffer {
+    /// Sample rate in Hz.
+    pub sample_rate: u32,
+    /// Channel count.
+    pub channels: u16,
+    /// Interleaved f32 samples in `-1..1`.
+    pub samples: Vec<f32>,
+}
+
+impl AudioBuffer {
+    /// Returns the duration in seconds.
+    #[must_use]
+    pub fn duration(&self) -> f64 {
+        if self.sample_rate == 0 || self.channels == 0 {
+            0.0
+        } else {
+            self.samples.len() as f64 / (f64::from(self.sample_rate) * f64::from(self.channels))
+        }
+    }
+}
+
+/// Options for range audio decode.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AudioDecodeOptions {
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+}
+
+/// The media-engine seam consumed by render, audio, export and the UI.
+///
+/// Implementations must be safe to call from several worker threads.
+pub trait MediaProvider: Send + Sync {
+    /// Probes a file for metadata.
+    fn probe(&self, path: &Path) -> Result<AssetMetadata, MediaError>;
+
+    /// Returns a decoded frame at a source time.
+    fn frame_lease(&self, asset: &AssetId, source_time: f64) -> Result<FrameLease, MediaError>;
+
+    /// Decodes ahead of the playhead.
+    fn prefetch(&self, asset: &AssetId, from: f64, frames: usize) -> Result<(), MediaError>;
+
+    /// Builds a filmstrip and writes the PNGs into the bundle cache.
+    fn filmstrip(
+        &self,
+        asset: &AssetId,
+        options: &FilmstripOptions,
+    ) -> Result<Filmstrip, MediaError>;
+
+    /// Computes waveform peaks for a time range.
+    fn waveform(&self, asset: &AssetId, options: &WaveformOptions) -> Result<Waveform, MediaError>;
+
+    /// Decodes a range to interleaved f32 PCM.
+    fn decode_audio(
+        &self,
+        asset: &AssetId,
+        options: &AudioDecodeOptions,
+    ) -> Result<AudioBuffer, MediaError>;
+}
+
+/// The FFmpeg-backed engine. Construction is lazy and cheap; decoding allocates workers on demand.
+pub struct MediaEngine {
+    options: MediaEngineOptions,
+    cache_dir: Option<PathBuf>,
+}
+
+impl MediaEngine {
+    /// Creates an engine with cache options.
+    #[must_use]
+    pub fn new(options: MediaEngineOptions) -> Self {
+        Self {
+            options,
+            cache_dir: None,
+        }
+    }
+
+    /// Sets where regenerable caches (filmstrips, peaks) are written.
+    pub fn set_cache_dir(&mut self, path: Option<PathBuf>) {
+        self.cache_dir = path;
+    }
+
+    /// Returns the configured options.
+    #[must_use]
+    pub fn options(&self) -> &MediaEngineOptions {
+        &self.options
+    }
+
+    /// Returns the current cache directory.
+    #[must_use]
+    pub fn cache_dir(&self) -> Option<&Path> {
+        self.cache_dir.as_deref()
+    }
+}
+
+impl MediaProvider for MediaEngine {
+    fn probe(&self, path: &Path) -> Result<AssetMetadata, MediaError> {
+        let _ = path;
+        unimplemented!("T2.1 implements FFmpeg probing")
+    }
+
+    fn frame_lease(&self, asset: &AssetId, source_time: f64) -> Result<FrameLease, MediaError> {
+        let _ = (asset, source_time);
+        unimplemented!("T2.1 implements decoding")
+    }
+
+    fn prefetch(&self, asset: &AssetId, from: f64, frames: usize) -> Result<(), MediaError> {
+        let _ = (asset, from, frames);
+        unimplemented!("T2.1 implements prefetching")
+    }
+
+    fn filmstrip(
+        &self,
+        asset: &AssetId,
+        options: &FilmstripOptions,
+    ) -> Result<Filmstrip, MediaError> {
+        let _ = (asset, options);
+        unimplemented!("T2.1 implements filmstrips")
+    }
+
+    fn waveform(&self, asset: &AssetId, options: &WaveformOptions) -> Result<Waveform, MediaError> {
+        let _ = (asset, options);
+        unimplemented!("T2.1 implements waveforms")
+    }
+
+    fn decode_audio(
+        &self,
+        asset: &AssetId,
+        options: &AudioDecodeOptions,
+    ) -> Result<AudioBuffer, MediaError> {
+        let _ = (asset, options);
+        unimplemented!("T2.1 implements audio decode")
+    }
+}
+
+/// Fingerprint used to reuse persisted caches: name, size and last-modified time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFingerprint {
+    /// File name.
+    pub name: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// Last modified time in Unix milliseconds.
+    pub modified_ms: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_buffer_duration_uses_channels() {
+        let buffer = AudioBuffer {
+            sample_rate: 48_000,
+            channels: 2,
+            samples: vec![0.0; 96_000],
+        };
+        assert!((buffer.duration() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn frame_pixels_report_their_size() {
+        let pixels = FramePixels::Rgba8 {
+            width: 4,
+            height: 2,
+            pixels: vec![0; 32],
+        };
+        assert_eq!(pixels.size(), (4, 2));
+    }
+}

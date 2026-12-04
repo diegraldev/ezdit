@@ -9,7 +9,16 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+default = ["demo"]
+# Procedural screen/webcam frames so the shell renders before FFmpeg lands.
+demo = []
+
 [lints]
 workspace = true
 
 [dependencies]
+ezdit-core.workspace = true
+ezdit-model.workspace = true
+serde.workspace = true
+thiserror.workspace = true
