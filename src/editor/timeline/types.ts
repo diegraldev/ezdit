@@ -18,6 +18,7 @@ export interface TimelineInteractions {
   selectOnly: (clipId: string) => void;
   clearSelection: () => void;
   moveClips: (moves: ClipMove[]) => void;
+  deleteClip: (clipId: string) => void;
   trimClip: (clipId: string, edge: 'start' | 'end', time: number) => void;
   setFades: (clipId: string, patch: Partial<ClipFades>) => void;
   splitClip: (clipId: string, time: number) => void;

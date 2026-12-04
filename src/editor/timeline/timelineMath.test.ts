@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoProject } from '@/state/schema';
 import {
+  ADD_STRIP_HEIGHT,
   anchoredScrollLeft,
   BOTTOM_STRIP_HEIGHT,
   buildTicks,
@@ -9,7 +10,9 @@ import {
   clampPixelsPerSecond,
   clipIntersectsRange,
   collectSnapTargets,
+  DEFAULT_TIMELINE_HEIGHT,
   DIVIDER_HEIGHT,
+  densityMetrics,
   EFFECTS_LANE_HEIGHT,
   findCrossfades,
   hitTestSegment,
@@ -20,13 +23,17 @@ import {
   majorTickInterval,
   nearestGridTime,
   peaksFromMinMax,
+  RULER_HEIGHT,
   snapEdge,
   snapMove,
   snapTime,
   syntheticPeaks,
+  TIMELINE_TOOLBAR_HEIGHT,
   TOP_STRIP_HEIGHT,
   TRACK_HEIGHT,
   timeAtCursor,
+  timelineDensity,
+  timelineVisibleSequenceHeight,
   timelineWidth,
   timeToX,
   viewportNeedsRefresh,
@@ -88,6 +95,7 @@ describe('layout', () => {
     const layout = layoutTracks(project.tracks);
     expect(layout.rows.map((row) => row.kind)).toEqual(['video', 'video', 'audio', 'audio']);
     expect(layout.effectsTop).toBe(0);
+    expect(layout.effectsCollapsed).toBe(false);
     expect(layout.videoStripTop).toBe(EFFECTS_LANE_HEIGHT);
     expect(layout.rows[0]?.top).toBe(EFFECTS_LANE_HEIGHT + TOP_STRIP_HEIGHT);
     expect(layout.rows[1]?.top).toBe(EFFECTS_LANE_HEIGHT + TOP_STRIP_HEIGHT + TRACK_HEIGHT.video);
@@ -100,10 +108,75 @@ describe('layout', () => {
     expect(layout.totalHeight).toBe(layout.captionsTop + CAPTIONS_LANE_HEIGHT);
   });
 
+  it('collapses empty effects and captions lanes to a 24px add strip', () => {
+    const project = createDemoProject();
+    const layout = layoutTracks(project.tracks, 'normal', {
+      effects: false,
+      captions: false,
+    });
+    expect(layout.effectsCollapsed).toBe(true);
+    expect(layout.captionsCollapsed).toBe(true);
+    expect(layout.effectsHeight).toBe(ADD_STRIP_HEIGHT);
+    expect(layout.captionsHeight).toBe(ADD_STRIP_HEIGHT);
+    expect(layout.rows[0]?.top).toBe(ADD_STRIP_HEIGHT + TOP_STRIP_HEIGHT);
+    expect(layout.totalHeight).toBe(
+      ADD_STRIP_HEIGHT +
+        TOP_STRIP_HEIGHT +
+        TRACK_HEIGHT.video * 2 +
+        DIVIDER_HEIGHT +
+        TRACK_HEIGHT.audio * 2 +
+        BOTTOM_STRIP_HEIGHT +
+        ADD_STRIP_HEIGHT,
+    );
+  });
+
+  it('fits the default four tracks in a 304px panel at both densities', () => {
+    expect(DEFAULT_TIMELINE_HEIGHT).toBe(304);
+    expect(timelineVisibleSequenceHeight(DEFAULT_TIMELINE_HEIGHT)).toBe(
+      DEFAULT_TIMELINE_HEIGHT - TIMELINE_TOOLBAR_HEIGHT - RULER_HEIGHT,
+    );
+    for (const density of ['normal', 'compact'] as const) {
+      const layout = layoutTracks(createDemoProject().tracks, density, {
+        effects: false,
+        captions: false,
+      });
+      const lastRow = layout.rows.at(-1);
+      expect(lastRow?.kind).toBe('audio');
+      if (!lastRow) throw new Error('missing audio row');
+      expect(lastRow.top + lastRow.height).toBeLessThanOrEqual(
+        timelineVisibleSequenceHeight(DEFAULT_TIMELINE_HEIGHT),
+      );
+    }
+  });
+
   it('only reports rows inside the vertical window plus overscan', () => {
     expect(isRowVisible(100, 50, 0, 200, 0)).toBe(true);
     expect(isRowVisible(400, 50, 0, 200, 0)).toBe(false);
     expect(isRowVisible(260, 50, 0, 200, 100)).toBe(true);
+  });
+});
+
+describe('density', () => {
+  it('switches to compact below 860px of viewport height', () => {
+    expect(timelineDensity(900)).toBe('normal');
+    expect(timelineDensity(860)).toBe('normal');
+    expect(timelineDensity(859)).toBe('compact');
+    expect(timelineDensity(800)).toBe('compact');
+    expect(timelineDensity(Number.NaN)).toBe('normal');
+  });
+
+  it('shrinks tracks and section strips in compact mode', () => {
+    expect(densityMetrics('normal').trackHeight).toEqual({ video: 48, audio: 38 });
+    expect(densityMetrics('compact').trackHeight).toEqual({ video: 42, audio: 34 });
+    expect(densityMetrics('compact').topStrip).toBe(18);
+    expect(densityMetrics('compact').bottomStrip).toBe(16);
+  });
+
+  it('uses the compact rows in layoutTracks', () => {
+    const layout = layoutTracks(createDemoProject().tracks, 'compact');
+    expect(layout.rows[0]?.height).toBe(42);
+    expect(layout.rows[2]?.height).toBe(34);
+    expect(layout.dividerTop).toBe(EFFECTS_LANE_HEIGHT + 18 + 42 * 2);
   });
 });
 

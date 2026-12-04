@@ -1,6 +1,6 @@
 import { Mic, RotateCcw, Square } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Dialog, Field } from '@/ui';
+import { Button, cn, Dialog, Field, Input } from '@/ui';
 import { toast } from '@/ui/toast';
 import type { VoiceoverTake } from './types';
 import { describeMicError, formatRecordingTime, pickAudioMimeType } from './voiceover';
@@ -192,7 +192,7 @@ export function VoiceoverDialog({ open, onOpenChange, onRecorded }: VoiceoverDia
     phase === 'recording' ? (
       <>
         <span className="mr-auto flex items-center gap-2 text-[11px] text-muted">
-          <span className="size-1.5 animate-pulse rounded-full bg-danger" />
+          <span className="size-1.5 rounded-full bg-danger" aria-hidden />
           Recording
         </span>
         <Button
@@ -247,18 +247,17 @@ export function VoiceoverDialog({ open, onOpenChange, onRecorded }: VoiceoverDia
       title="Record voiceover"
       description="Mic only, nothing leaves this device. The take lands in your media bin with its exact length."
       icon={<Mic className="size-4" />}
-      size="sm"
+      size="md"
       dismissible={phase !== 'recording'}
       footer={footer}
     >
       <div className="space-y-4">
-        <div className="relative overflow-hidden rounded-xl border border-line bg-black/30 px-4 py-5">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,rgba(52,211,153,0.14),transparent_60%)]" />
+        <div className="relative overflow-hidden rounded-md border border-line bg-surface px-4 py-5">
           {phase === 'review' && take ? (
-            <div className="relative space-y-3">
+            <div className="space-y-3">
               <div className="flex items-baseline justify-between">
-                <span className="text-[11px] font-medium text-muted">Take ready</span>
-                <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                <span className="text-[11.5px] font-medium text-ink">Take ready</span>
+                <span className="font-mono text-[11px] tabular-nums text-muted">
                   {formatRecordingTime(take.duration)}
                 </span>
               </div>
@@ -271,16 +270,15 @@ export function VoiceoverDialog({ open, onOpenChange, onRecorded }: VoiceoverDia
               />
             </div>
           ) : (
-            <div className="relative flex h-[76px] flex-col items-center justify-center gap-3">
+            <div className="flex h-[76px] flex-col items-center justify-center gap-3">
               <div className="flex h-12 items-center gap-[3px]" aria-hidden>
                 {bars.map((bar) => (
                   <span
                     key={bar.id}
-                    className={
-                      phase === 'recording'
-                        ? 'w-1 rounded-full bg-accent/80 animate-pulse-soft'
-                        : 'w-1 rounded-full bg-white/[0.09]'
-                    }
+                    className={cn(
+                      'w-1 rounded-full',
+                      phase === 'recording' ? 'animate-pulse-soft bg-accent/80' : 'bg-accent/25',
+                    )}
                     style={{
                       height:
                         phase === 'recording'
@@ -292,14 +290,17 @@ export function VoiceoverDialog({ open, onOpenChange, onRecorded }: VoiceoverDia
                   />
                 ))}
               </div>
-              <div className="flex items-center gap-2 font-mono text-[12px] tabular-nums text-muted">
+              <div className="flex items-center gap-2 font-mono text-[12px] tabular-nums text-ink">
                 {phase === 'recording' ? (
                   <>
-                    <span className="size-1.5 rounded-full bg-danger" />
-                    {formatRecordingTime(elapsed)}
+                    <span className="size-1.5 rounded-full bg-danger" aria-hidden />
+                    <span className="text-danger-ink">REC</span>
+                    <span>{formatRecordingTime(elapsed)}</span>
                   </>
                 ) : (
-                  'Ready when you are'
+                  <span className="font-sans text-[11.5px] font-medium text-muted">
+                    Ready when you are
+                  </span>
                 )}
               </div>
             </div>
@@ -308,11 +309,11 @@ export function VoiceoverDialog({ open, onOpenChange, onRecorded }: VoiceoverDia
 
         {phase === 'review' ? (
           <Field label="Take name" htmlFor="voiceover-name">
-            <input
+            <Input
               id="voiceover-name"
               value={name}
+              inputSize="sm"
               onChange={(event) => setName(event.target.value)}
-              className="h-8 w-full rounded-md border border-line bg-black/25 px-2.5 text-[12px] text-ink outline-none transition-colors focus:border-accent/50 focus:ring-2 focus:ring-accent/15"
             />
           </Field>
         ) : null}
@@ -320,14 +321,14 @@ export function VoiceoverDialog({ open, onOpenChange, onRecorded }: VoiceoverDia
         {error ? (
           <p
             role="alert"
-            className="rounded-lg border border-danger/25 bg-danger-soft px-3 py-2 text-[11px] leading-relaxed text-danger"
+            className="rounded-sm border border-danger/30 bg-danger-soft px-3 py-2 text-[11px] leading-4 text-danger-ink"
           >
             {error}
           </p>
         ) : null}
 
         {phase !== 'review' ? (
-          <p className="text-[10.5px] leading-relaxed text-faint">
+          <p className="text-[10.5px] leading-4 text-faint">
             Uses your default microphone. The timer is measured locally; the file is stored in this
             browser until you export.
           </p>

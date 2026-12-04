@@ -12,7 +12,6 @@ import type { ClipFades } from '@/state/ops';
 import { useProjectStore } from '@/state/projectStore';
 import { type Project, projectDuration, type Track } from '@/state/schema';
 import { transport } from '@/state/transport';
-import { Button, cn } from '@/ui';
 import { CaptionLane } from './CaptionLane';
 import { commitTimelineProject } from './commit';
 import { MEDIA_ASSET_DRAG_TYPE, type TimelineMediaSource, type TimelineProps } from './media';
@@ -47,15 +46,12 @@ import { Playhead, TimelineRuler, TimelineToolbar } from './TimelineChrome';
 import { TrackRow } from './TrackRow';
 import {
   anchoredScrollLeft,
-  BOTTOM_STRIP_HEIGHT,
   clampPixelsPerSecond,
   DEFAULT_PIXELS_PER_SECOND,
-  DIVIDER_HEIGHT,
   isRowVisible,
   LABEL_WIDTH,
   layoutTracks,
   RULER_HEIGHT,
-  TOP_STRIP_HEIGHT,
   timeAtCursor,
   timelineWidth,
   viewportNeedsRefresh,
@@ -63,6 +59,7 @@ import {
   xToTime,
 } from './timelineMath';
 import type { DropTrack, TimelineInteractions } from './types';
+import { useTimelineDensity } from './useTimelineDensity';
 import { useTimelineMedia } from './useTimelineMedia';
 import { ZoomLane } from './ZoomLane';
 
@@ -123,6 +120,29 @@ function useViewport(ref: RefObject<HTMLDivElement | null>): Viewport {
   return viewport;
 }
 
+/** A quiet add affordance that fits the 18–20px section strips. */
+function LaneAddButton({
+  label,
+  title,
+  onClick,
+}: {
+  label: string;
+  title: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className="ml-auto inline-flex h-4 shrink-0 items-center gap-1 rounded-xs px-1 text-[10.5px] text-muted transition-colors hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+    >
+      <Plus className="size-3" />
+      {label}
+    </button>
+  );
+}
+
 export function Timeline({
   media,
   initialPixelsPerSecond,
@@ -162,6 +182,7 @@ export function Timeline({
   snapRef.current = snapEnabled;
 
   const viewport = useViewport(scrollerRef);
+  const density = useTimelineDensity();
   const mediaSource = useTimelineMedia(media, project);
   const zooms = useMemo(() => readZooms(project), [project]);
   const captions = project.captions;
@@ -171,7 +192,16 @@ export function Timeline({
     ...captions.map((caption) => caption.end),
   );
   const contentWidth = timelineWidth(duration, pixelsPerSecond);
-  const layout = useMemo(() => layoutTracks(project.tracks), [project.tracks]);
+  // Empty effects/captions lanes collapse to a 24px add strip so the default
+  // four-track project fits the 304px panel without scrolling.
+  const layout = useMemo(
+    () =>
+      layoutTracks(project.tracks, density, {
+        effects: zooms.length > 0,
+        captions: captions.length > 0,
+      }),
+    [project.tracks, density, zooms.length, captions.length],
+  );
   const trackById = useMemo(
     () => new Map(project.tracks.map((track) => [track.id, track])),
     [project.tracks],
@@ -342,6 +372,17 @@ export function Timeline({
   const trim = useCallback((clipId: string, edge: 'start' | 'end', time: number) => {
     useProjectStore.getState().trimClip(clipId, edge, time);
   }, []);
+
+  const deleteClip = useCallback(
+    (clipId: string) => {
+      const current = useProjectStore.getState().project;
+      const next = removeClips(current, [clipId]);
+      if (next === current) return;
+      apply(next);
+      setSelection([], null);
+    },
+    [apply, setSelection],
+  );
 
   const setFades = useCallback((clipId: string, patch: Partial<ClipFades>) => {
     useProjectStore.getState().setClipFades(clipId, patch);
@@ -587,6 +628,7 @@ export function Timeline({
       selectOnly,
       clearSelection,
       moveClips: moveSelection,
+      deleteClip,
       trimClip: trim,
       setFades,
       splitClip,
@@ -603,6 +645,7 @@ export function Timeline({
       selectOnly,
       clearSelection,
       moveSelection,
+      deleteClip,
       trim,
       setFades,
       splitClip,
@@ -808,17 +851,17 @@ export function Timeline({
           style={{ width: LABEL_WIDTH + contentWidth }}
         >
           <div
-            className="sticky top-0 z-30 flex border-b border-line bg-panel/95 backdrop-blur"
+            className="sticky top-0 z-30 flex border-b border-line bg-panel"
             style={{ height: RULER_HEIGHT }}
           >
             <div
-              className="sticky left-0 z-40 flex shrink-0 items-center gap-2 border-r border-line bg-panel px-3"
+              className="sticky left-0 z-40 flex shrink-0 items-center gap-2 border-r border-line bg-panel px-2"
               style={{ width: LABEL_WIDTH }}
             >
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-faint">
                 Timeline
               </span>
-              <span className="rounded bg-white/5 px-1 text-[10px] tabular-nums text-faint">
+              <span className="rounded-xs bg-white/5 px-1 font-mono text-[10px] tabular-nums text-faint">
                 {project.tracks.length}
               </span>
             </div>
@@ -838,6 +881,7 @@ export function Timeline({
               zooms={zooms}
               selectedId={selectedZoomId}
               visibleRange={visibleRange}
+              collapsed={layout.effectsCollapsed}
               onSelect={selectZoom}
               onAdd={addZoomAt}
               onMove={moveZoomSegment}
@@ -846,27 +890,22 @@ export function Timeline({
 
             <div
               className="absolute left-0 right-0 z-10 flex items-center"
-              style={{ top: layout.videoStripTop, height: TOP_STRIP_HEIGHT }}
+              style={{ top: layout.videoStripTop, height: layout.videoTop - layout.videoStripTop }}
             >
               <div
-                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-2 border-r border-line bg-surface px-2.5"
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-2 border-r border-line bg-surface px-2"
                 style={{ width: LABEL_WIDTH }}
               >
-                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-faint">
                   Video
                 </span>
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  onClick={() => addTrack('video')}
+                <LaneAddButton
+                  label="Track"
                   title="Add a video track above"
-                  leading={<Plus className="size-3" />}
-                  className="ml-auto h-6 px-1.5 text-[10px]"
-                >
-                  Track
-                </Button>
+                  onClick={() => addTrack('video')}
+                />
               </div>
-              <div className="h-px flex-1 bg-gradient-to-r from-white/10 to-transparent" />
+              <div className="h-px flex-1 bg-line" />
             </div>
 
             {visibleRows.map((row) => {
@@ -896,42 +935,37 @@ export function Timeline({
 
             <div
               className="absolute left-0 right-0 z-10 flex items-center"
-              style={{ top: layout.dividerTop, height: DIVIDER_HEIGHT }}
+              style={{ top: layout.dividerTop, height: layout.audioTop - layout.dividerTop }}
             >
               <div
-                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-y border-line bg-surface px-2.5"
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center gap-1.5 border-y border-line bg-surface px-2"
                 style={{ width: LABEL_WIDTH }}
               >
-                <AudioLines className="size-3 text-violet-300/80" />
-                <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">
+                <AudioLines className="size-3.5 text-muted" />
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-faint">
                   Audio
                 </span>
               </div>
               <div className="flex h-full flex-1 items-center">
-                <div className="h-px w-full bg-gradient-to-r from-violet-400/30 via-white/10 to-violet-400/30" />
+                <div className="h-px w-full bg-line" />
               </div>
             </div>
 
             <div
               className="absolute left-0 right-0 z-10 flex items-center"
-              style={{ top: layout.bottomTop, height: BOTTOM_STRIP_HEIGHT }}
+              style={{ top: layout.bottomTop, height: layout.captionsTop - layout.bottomTop }}
             >
               <div
-                className="sticky left-0 z-20 flex h-full shrink-0 items-center border-r border-line bg-surface px-2.5"
+                className="sticky left-0 z-20 flex h-full shrink-0 items-center border-r border-line bg-surface px-2"
                 style={{ width: LABEL_WIDTH }}
               >
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  onClick={() => addTrack('audio')}
+                <LaneAddButton
+                  label="Audio track"
                   title="Add an audio track below"
-                  leading={<Plus className="size-3" />}
-                  className="h-6 px-1.5 text-[10px]"
-                >
-                  Audio track
-                </Button>
+                  onClick={() => addTrack('audio')}
+                />
               </div>
-              <div className="h-px flex-1 bg-gradient-to-r from-white/5 to-transparent" />
+              <div className="h-px flex-1 bg-line" />
             </div>
 
             <CaptionLane
@@ -941,6 +975,7 @@ export function Timeline({
               captions={captions}
               selectedId={selectedCaptionId}
               visibleRange={visibleRange}
+              collapsed={layout.captionsCollapsed}
               onSelect={selectCaption}
               onAdd={addCaptionAt}
               onMove={moveCaptionSegment}
@@ -955,9 +990,7 @@ export function Timeline({
                 <div
                   key={index}
                   data-guide
-                  className={cn(
-                    'absolute inset-y-0 left-0 w-px bg-accent-bright/80 shadow-[0_0_8px_rgba(110,231,183,0.7)] transition-opacity duration-75',
-                  )}
+                  className="absolute inset-y-0 left-0 w-px bg-accent/80 transition-opacity duration-75"
                   style={{ opacity: 0, willChange: 'transform' }}
                 />
               ))}

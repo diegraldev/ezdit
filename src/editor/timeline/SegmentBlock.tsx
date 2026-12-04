@@ -20,7 +20,6 @@ interface SegmentBlockProps {
   pixelsPerSecond: number;
   selected: boolean;
   minDuration: number;
-  accent: 'amber' | 'sky';
   testId?: string;
   title?: string;
   onSelect: () => void;
@@ -30,22 +29,10 @@ interface SegmentBlockProps {
   children: ReactNode;
 }
 
-const ACCENTS = {
-  amber: {
-    shell: 'border-amber-300/40 bg-amber-400/12 hover:bg-amber-400/18',
-    ring: 'ring-amber-300/90',
-    selectedBg: 'bg-amber-400/20',
-  },
-  sky: {
-    shell: 'border-sky-300/40 bg-sky-400/12 hover:bg-sky-400/18',
-    ring: 'ring-sky-300/90',
-    selectedBg: 'bg-sky-400/20',
-  },
-} as const;
-
 /**
- * Movable / trimmable block used by the Effects and Captions lanes. Keeps
- * drag previews on the DOM so pointer moves never re-render React.
+ * Movable / trimmable block shared by the Effects and Captions lanes. Keeps
+ * drag previews on the DOM so pointer moves never re-render React. One steel
+ * language: 1px kind edge, 4px radius, no gradient and no stored accent colour.
  */
 export function SegmentBlock({
   start,
@@ -53,7 +40,6 @@ export function SegmentBlock({
   pixelsPerSecond,
   selected,
   minDuration,
-  accent,
   testId,
   title,
   onSelect,
@@ -64,7 +50,6 @@ export function SegmentBlock({
 }: SegmentBlockProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
-  const style = ACCENTS[accent];
 
   const begin =
     (mode: GestureMode) =>
@@ -148,10 +133,9 @@ export function SegmentBlock({
       role="group"
       aria-label={title ?? 'Timeline segment'}
       className={cn(
-        'group pointer-events-auto absolute top-1 bottom-1 min-w-0 select-none overflow-hidden rounded-md border transition-[background-color,box-shadow] duration-100',
-        style.shell,
-        selected && cn('z-10 ring-2 ring-offset-1 ring-offset-surface', style.ring),
-        'cursor-grab active:cursor-grabbing',
+        'group pointer-events-auto absolute top-1 bottom-1 min-w-0 select-none overflow-hidden rounded-xs border border-edge-screen bg-accent-soft text-ink-screen transition-colors duration-100',
+        selected && 'z-10 ring-1 ring-accent ring-offset-1 ring-offset-canvas',
+        'cursor-grab hover:bg-accent/15 active:cursor-grabbing',
       )}
       style={{
         left: start * pixelsPerSecond,
@@ -172,24 +156,30 @@ export function SegmentBlock({
       </div>
       <button
         type="button"
+        tabIndex={-1}
         aria-label="Trim start"
         className={cn(
-          'absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize bg-white/0 transition-colors hover:bg-white/25',
+          'absolute inset-y-0 left-0 z-10 w-2 cursor-ew-resize transition-opacity focus-visible:outline-none',
           selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
         )}
         onPointerDown={begin('trim-start')}
         onDoubleClick={(event) => event.stopPropagation()}
-      />
+      >
+        <span className="absolute inset-y-1 left-0 w-0.5 bg-accent/70" />
+      </button>
       <button
         type="button"
+        tabIndex={-1}
         aria-label="Trim end"
         className={cn(
-          'absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize bg-white/0 transition-colors hover:bg-white/25',
+          'absolute inset-y-0 right-0 z-10 w-2 cursor-ew-resize transition-opacity focus-visible:outline-none',
           selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
         )}
         onPointerDown={begin('trim-end')}
         onDoubleClick={(event) => event.stopPropagation()}
-      />
+      >
+        <span className="absolute inset-y-1 right-0 w-0.5 bg-accent/70" />
+      </button>
     </div>
   );
 }

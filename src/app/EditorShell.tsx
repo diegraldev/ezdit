@@ -16,13 +16,18 @@ import { insertMediaAsset } from './media/placement';
 import type { MediaAsset } from './media/types';
 import { PreviewPane } from './PreviewPane';
 import { StatusBar } from './StatusBar';
-import { useMediaQuery } from './useMediaQuery';
+import {
+  INSPECTOR_PANEL_BREAKPOINT,
+  MEDIA_PANEL_BREAKPOINT,
+  useMediaQuery,
+  useViewportHeight,
+} from './useMediaQuery';
 import { usePreviewAudio } from './usePreviewAudio';
 import { useShortcuts } from './useShortcuts';
 
 /**
- * The editor shell: header, media bin, preview, inspector, resizable timeline.
- * Panels collapse into drawers below their breakpoints; the timeline spans the bottom.
+ * The editor shell: 48px header, media rail, stage, inspector and timeline.
+ * Panels collapse into opaque drawers below 1024/1360; the timeline spans the bottom.
  */
 export function EditorShell() {
   const project = useProjectStore((state) => state.project);
@@ -69,9 +74,9 @@ export function EditorShell() {
     onWarning: (message) => toast.info('Preview audio', message),
   });
 
-  const desktopMedia = useMediaQuery('(min-width: 1024px)');
-  const desktopInspector = useMediaQuery('(min-width: 1280px)');
-  const shortViewport = useMediaQuery('(max-height: 760px)');
+  const desktopMedia = useMediaQuery(`(min-width: ${MEDIA_PANEL_BREAKPOINT}px)`);
+  const desktopInspector = useMediaQuery(`(min-width: ${INSPECTOR_PANEL_BREAKPOINT}px)`);
+  const viewportHeight = useViewportHeight();
 
   useEffect(() => {
     if (desktopMedia) setMediaOpen(false);
@@ -110,9 +115,9 @@ export function EditorShell() {
         {desktopMedia ? (
           <ResizablePanel
             side="left"
-            defaultSize={268}
+            defaultSize={248}
             min={224}
-            max={380}
+            max={320}
             storageKey="ezdit.panel.media"
             label="media panel"
             className="border-r border-line"
@@ -133,9 +138,9 @@ export function EditorShell() {
         {desktopInspector ? (
           <ResizablePanel
             side="right"
-            defaultSize={296}
-            min={252}
-            max={430}
+            defaultSize={288}
+            min={264}
+            max={360}
             storageKey="ezdit.panel.inspector"
             label="inspector"
             className="border-l border-line"
@@ -147,9 +152,9 @@ export function EditorShell() {
 
       <ResizablePanel
         side="bottom"
-        defaultSize={shortViewport ? 232 : 288}
-        min={164}
-        max={560}
+        defaultSize={viewportHeight < 760 ? 240 : 304}
+        min={240}
+        max={480}
         storageKey="ezdit.panel.timeline"
         label="timeline"
         className="border-t border-line"
@@ -157,9 +162,7 @@ export function EditorShell() {
         <Timeline onMediaDrop={insertAssetById} />
       </ResizablePanel>
 
-      <div className="hidden sm:block">
-        <StatusBar onOpenCheatsheet={() => setCheatsheetOpen(true)} />
-      </div>
+      <StatusBar onOpenCheatsheet={() => setCheatsheetOpen(true)} />
 
       {!desktopMedia && mediaOpen ? (
         <div className="fixed inset-x-0 bottom-0 top-12 z-40 flex">
@@ -167,9 +170,9 @@ export function EditorShell() {
             type="button"
             aria-label="Close media panel"
             onClick={() => setMediaOpen(false)}
-            className="absolute inset-0 animate-fade-in bg-black/55 backdrop-blur-sm"
+            className="absolute inset-0 animate-fade-in bg-scrim/70 backdrop-blur-sm"
           />
-          <div className="relative h-full w-[min(86vw,300px)] animate-rise-in border-r border-line bg-surface shadow-[24px_0_60px_-30px_rgba(0,0,0,0.9)]">
+          <div className="relative h-full w-[min(86vw,320px)] animate-dialog-in border-r border-line-strong bg-panel shadow-dialog">
             <MediaBin
               onClose={() => setMediaOpen(false)}
               onInsertAsset={(asset) => insertAsset(asset)}
@@ -185,9 +188,9 @@ export function EditorShell() {
             type="button"
             aria-label="Close inspector"
             onClick={() => setInspectorOpen(false)}
-            className="absolute inset-0 animate-fade-in bg-black/55 backdrop-blur-sm"
+            className="absolute inset-0 animate-fade-in bg-scrim/70 backdrop-blur-sm"
           />
-          <div className="relative h-full w-[min(88vw,340px)] animate-rise-in border-l border-line bg-panel shadow-[-24px_0_60px_-30px_rgba(0,0,0,0.9)]">
+          <div className="relative h-full w-[min(88vw,360px)] animate-dialog-in border-l border-line-strong bg-panel shadow-dialog">
             <Inspector onClose={() => setInspectorOpen(false)} />
           </div>
         </div>

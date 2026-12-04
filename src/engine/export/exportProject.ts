@@ -296,7 +296,10 @@ export async function exportProject(
       };
 
       const renderStarted = performance.now();
-      compositor.render(project, frameTime, frameSource.source, { viewport });
+      compositor.render(project, frameTime, frameSource.source, {
+        viewport,
+        ...(options.matteSource ? { matteSource: options.matteSource } : {}),
+      });
       timings.renderMs += performance.now() - renderStarted;
 
       if (prefetch > 0 && index + 1 < plan.frames && options.media.prefetch) {

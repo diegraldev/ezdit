@@ -1,18 +1,16 @@
 import {
   CheckCircle2,
-  Cpu,
   Download,
   Film,
   Gauge,
   MonitorUp,
   RotateCcw,
-  Sparkles,
   TriangleAlert,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '@/app/media/types';
 import type { Project } from '@/state/schema';
-import { Button, Dialog, Field, Tabs } from '@/ui';
+import { Badge, Button, Dialog, Field, Input, Tabs } from '@/ui';
 import { toast } from '@/ui/toast';
 import type { ExportProgress, SceneExportResult } from './exportScene';
 import {
@@ -56,6 +54,12 @@ function formatClock(seconds: number): string {
   return `${minutes}:${String(secs).padStart(2, '0')}`;
 }
 
+const SECTION_LABEL = 'text-[10px] font-semibold uppercase tracking-[0.08em] text-faint';
+const OPTION =
+  'rounded-sm border px-3 py-2 text-left transition-[background-color,border-color] duration-[140ms] ease-[var(--ease-out)]';
+const OPTION_IDLE = 'border-line bg-surface hover:border-line-strong hover:bg-raised';
+const OPTION_SELECTED = 'border-accent bg-accent-soft';
+
 export function ExportDialog({ open, onOpenChange, project, duration }: ExportDialogProps) {
   const [phase, setPhase] = useState<Phase>('setup');
   const [resolution, setResolution] = useState<ResolutionId>('1080p');
@@ -93,6 +97,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
   const estimatedBytes = estimateSizeBytes({ resolution, aspect, fps, quality }, duration);
   const outputSize = canvasFor(resolution, aspect);
   const frames = estimateFrameCount(duration, fps);
+  const percent = Math.round(Math.min(1, Math.max(0, progress.ratio)) * 100);
 
   const start = async () => {
     const safeName = sanitizeFilename(filename);
@@ -144,7 +149,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
     phase === 'exporting' ? (
       <>
         <span className="mr-auto flex items-center gap-2 text-[10.5px] text-faint">
-          <span className="size-1.5 animate-pulse rounded-full bg-accent" />
+          <span className="size-1.5 rounded-full bg-accent" aria-hidden />
           Rendering offline · cancelling keeps your project untouched
         </span>
         <Button variant="danger" size="sm" onClick={cancel}>
@@ -223,7 +228,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
       }
       description={
         phase === 'setup'
-          ? 'A deterministic offline render. Every frame is composited at its exact timestamp.'
+          ? 'A deterministic offline render, on this device. Every frame is composited at its exact timestamp.'
           : phase === 'exporting'
             ? 'Encoding H.264. Keep this tab open until the file is ready.'
             : undefined
@@ -233,14 +238,38 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
       }
       size="md"
       dismissible={phase !== 'exporting'}
+      busy={phase === 'exporting'}
       footer={footer}
     >
       {phase === 'setup' ? (
-        <div className="space-y-5">
+        <div className="space-y-3">
+          <div className="flex items-center gap-3 rounded-sm border border-line bg-surface p-2.5">
+            <div className="relative grid h-[54px] w-24 shrink-0 place-items-center overflow-hidden rounded-xs border border-line-strong bg-panel">
+              <Film className="size-4 text-faint" aria-hidden />
+              <span className="absolute inset-y-2 left-1/2 w-px bg-accent/60" aria-hidden />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-ink">
+                {sanitizeFilename(filename) || 'Untitled export'}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-faint">
+                <span className="font-mono tabular-nums">{formatClock(duration)}</span>
+                <span aria-hidden>·</span>
+                <span>MP4</span>
+                <span aria-hidden>·</span>
+                <span>H.264 + AAC</span>
+              </p>
+              <p className="mt-0.5 truncate text-[10px] text-faint">
+                Auto codec · falls back to HEVC → VP9 → AV1
+              </p>
+            </div>
+            <Badge tone="neutral" className="shrink-0">
+              {outputSize.width}×{outputSize.height}
+            </Badge>
+          </div>
+
           <section>
-            <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
-              Shape
-            </h3>
+            <h3 className={`mb-1.5 ${SECTION_LABEL}`}>Aspect</h3>
             <div className="grid grid-cols-3 gap-2">
               {ASPECTS.map((option) => {
                 const selected = option.id === aspect;
@@ -256,26 +285,20 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setAspect(option.id)}
-                    className={
-                      selected
-                        ? 'rounded-lg border border-accent/60 bg-accent-soft px-3 py-2 text-left shadow-[0_0_0_1px_rgba(52,211,153,0.2)]'
-                        : 'rounded-lg border border-line bg-black/20 px-3 py-2 text-left transition-colors hover:border-line-strong hover:bg-white/[0.03]'
-                    }
+                    className={`${OPTION} ${selected ? OPTION_SELECTED : OPTION_IDLE}`}
                   >
                     <span className="flex items-center gap-2">
                       <span
                         aria-hidden
                         className={`${preview} shrink-0 rounded-[2px] border ${
-                          selected
-                            ? 'border-accent bg-accent/20'
-                            : 'border-white/25 bg-white/[0.06]'
+                          selected ? 'border-accent bg-accent/20' : 'border-line-control bg-raised'
                         }`}
                       />
                       <span className="min-w-0">
                         <span className="block text-[11.5px] font-medium text-ink">
                           {option.label}
                         </span>
-                        <span className="block text-[9px] text-faint">{option.hint}</span>
+                        <span className="block text-[10px] text-faint">{option.hint}</span>
                       </span>
                     </span>
                   </button>
@@ -285,9 +308,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
           </section>
 
           <section>
-            <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
-              Resolution
-            </h3>
+            <h3 className={`mb-1.5 ${SECTION_LABEL}`}>Resolution</h3>
             <div className="grid grid-cols-3 gap-2">
               {RESOLUTIONS.map((option) => {
                 const selected = option.id === resolution;
@@ -298,19 +319,17 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setResolution(option.id)}
-                    className={
-                      selected
-                        ? 'rounded-lg border border-accent/60 bg-accent-soft px-3 py-2.5 text-left shadow-[0_0_0_1px_rgba(52,211,153,0.2)]'
-                        : 'rounded-lg border border-line bg-black/20 px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-white/[0.03]'
-                    }
+                    className={`${OPTION} ${selected ? OPTION_SELECTED : OPTION_IDLE}`}
                   >
-                    <span className="flex items-baseline gap-1.5">
-                      <span className="text-[13px] font-semibold text-ink">{option.label}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-[12px] font-[560] text-ink">{option.label}</span>
                       {option.hint === 'Recommended' ? (
-                        <Sparkles className="size-2.5 text-accent" />
+                        <Badge tone="neutral" className="h-4 px-1">
+                          Recommended
+                        </Badge>
                       ) : null}
                     </span>
-                    <span className="mt-0.5 block font-mono text-[9.5px] tabular-nums text-faint">
+                    <span className="mt-0.5 block font-mono text-[10px] tabular-nums text-faint">
                       {size.width}×{size.height}
                     </span>
                   </button>
@@ -321,9 +340,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
 
           <div className="grid grid-cols-2 gap-4">
             <section>
-              <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
-                Frame rate
-              </h3>
+              <h3 className={`mb-1.5 ${SECTION_LABEL}`}>Frame rate</h3>
               <div className="grid grid-cols-2 gap-2">
                 {FPS_OPTIONS.map((option) => {
                   const selected = option.value === fps;
@@ -333,16 +350,12 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setFps(option.value)}
-                      className={
-                        selected
-                          ? 'rounded-lg border border-accent/60 bg-accent-soft px-2 py-2 text-left'
-                          : 'rounded-lg border border-line bg-black/20 px-2 py-2 text-left transition-colors hover:border-line-strong'
-                      }
+                      className={`${OPTION} px-2 ${selected ? OPTION_SELECTED : OPTION_IDLE}`}
                     >
                       <span className="block text-[11.5px] font-medium text-ink">
                         {option.label}
                       </span>
-                      <span className="block text-[9.5px] text-faint">{option.hint}</span>
+                      <span className="block text-[10px] text-faint">{option.hint}</span>
                     </button>
                   );
                 })}
@@ -350,9 +363,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
             </section>
 
             <section>
-              <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
-                Quality
-              </h3>
+              <h3 className={`mb-1.5 ${SECTION_LABEL}`}>Quality</h3>
               <Tabs
                 aria-label="Export quality"
                 value={quality}
@@ -362,84 +373,74 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
                   label: option.label,
                 }))}
               />
-              <p className="mt-1.5 text-[9.5px] text-faint">
+              <p className="mt-1.5 text-[10px] text-faint">
                 {QUALITY_OPTIONS.find((option) => option.id === quality)?.hint}
               </p>
             </section>
           </div>
 
           <Field label="File name" htmlFor="export-filename">
-            <input
+            <Input
               id="export-filename"
               value={filename}
               spellCheck={false}
               onChange={(event) => setFilename(event.target.value)}
               onBlur={() => setFilename(sanitizeFilename(filename))}
-              className="h-8 w-full rounded-md border border-line bg-black/25 px-2.5 font-mono text-[11px] text-ink outline-none transition-colors focus:border-accent/50 focus:ring-2 focus:ring-accent/15"
             />
           </Field>
 
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-line bg-black/20 p-3">
-            <div>
-              <span className="flex items-center gap-1 text-[9.5px] uppercase tracking-wider text-faint">
-                <Film className="size-2.5" /> Duration
+          <div className="grid grid-cols-3 divide-x divide-line rounded-sm border border-line bg-surface">
+            <div className="p-2">
+              <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.08em] text-faint">
+                <Film className="size-2.5" aria-hidden /> Duration
               </span>
-              <span className="mt-0.5 block font-mono text-[11.5px] tabular-nums text-zinc-300">
+              <span className="mt-1 block font-mono text-[11.5px] tabular-nums text-ink">
                 {formatClock(duration)}
               </span>
             </div>
-            <div>
-              <span className="flex items-center gap-1 text-[9.5px] uppercase tracking-wider text-faint">
-                <Gauge className="size-2.5" /> Frames
+            <div className="p-2">
+              <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.08em] text-faint">
+                <Gauge className="size-2.5" aria-hidden /> Frames
               </span>
-              <span className="mt-0.5 block font-mono text-[11.5px] tabular-nums text-zinc-300">
+              <span className="mt-1 block font-mono text-[11.5px] tabular-nums text-ink">
                 {frames.toLocaleString()}
               </span>
             </div>
-            <div>
-              <span className="flex items-center gap-1 text-[9.5px] uppercase tracking-wider text-faint">
-                <Download className="size-2.5" /> Est. size
+            <div className="p-2">
+              <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.08em] text-faint">
+                <Download className="size-2.5" aria-hidden /> Est. size
               </span>
-              <span className="mt-0.5 block font-mono text-[11.5px] tabular-nums text-zinc-300">
+              <span className="mt-1 block font-mono text-[11.5px] tabular-nums text-ink">
                 ~{formatBytes(estimatedBytes)}
               </span>
             </div>
           </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-line bg-black/20 px-3 py-2">
-            <span className="flex items-center gap-1 text-[9.5px] uppercase tracking-wider text-faint">
-              <Cpu className="size-2.5" /> Codec
-            </span>
-            <span className="font-mono text-[10px] text-muted">
-              Auto · H.264 → HEVC → VP9 → AV1
-            </span>
-          </div>
-
-          <p className="text-[10px] leading-relaxed text-faint">
-            MP4 with AAC audio. The exporter asks the browser for the first encodable codec,
-            preferring hardware H.264. Media never leaves this device; if no encoder exists the
-            export fails with an explanation instead of a broken file.
-          </p>
         </div>
       ) : null}
 
       {phase === 'exporting' ? (
-        <div className="space-y-5 py-2">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 text-[12px] font-medium text-ink">
-              <span className="size-2 animate-pulse rounded-full bg-accent" />
+        <div className="space-y-5 py-1">
+          <div className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-2 text-xs font-medium text-ink">
+              <span className="size-1.5 rounded-full bg-accent" aria-hidden />
               Encoding {aspect} · {resolution} · {fps} fps
             </span>
-            <span className="font-mono text-[13px] tabular-nums text-ink">
-              {Math.round(progress.ratio * 100)}%
+            <span className="font-mono text-[13px] tabular-nums text-ink" aria-live="polite">
+              {percent}%
             </span>
           </div>
-          <div className="relative h-2 overflow-hidden rounded-full bg-white/[0.07]">
+          <div
+            role="progressbar"
+            aria-label="Export progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="h-1 overflow-hidden rounded-full bg-raised"
+          >
             <div
-              className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-accent-dim via-accent to-accent-bright transition-[width] duration-200 ease-out"
-              style={{ width: `${Math.max(2, progress.ratio * 100)}%` }}
+              className="h-full origin-left rounded-full bg-accent transition-transform duration-200 ease-[var(--ease-out)]"
+              style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress.ratio))})` }}
             />
-            <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(110deg,transparent_35%,rgba(255,255,255,0.25)_50%,transparent_65%)] bg-[length:220%_100%] animate-shimmer" />
           </div>
           <div className="flex items-center justify-between text-[10.5px] text-faint">
             <span>{formatEta(progress.etaSeconds)}</span>
@@ -448,7 +449,7 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
               frames
             </span>
           </div>
-          <p className="rounded-lg border border-line bg-black/20 px-3 py-2 text-[10px] leading-relaxed text-faint">
+          <p className="rounded-sm border border-line bg-surface px-3 py-2 text-[10.5px] leading-4 text-faint">
             Every frame is composited at its exact timestamp. Cancelling leaves the project
             untouched.
           </p>
@@ -457,38 +458,40 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
 
       {phase === 'done' && result ? (
         <div className="space-y-5">
-          <div className="flex flex-col items-center gap-3 py-4 text-center">
-            <div className="grid size-12 place-items-center rounded-full border border-accent/30 bg-accent-soft text-accent">
-              <CheckCircle2 className="size-6" />
+          <div className="flex flex-col items-center gap-3 py-3 text-center">
+            <div className="grid size-12 place-items-center rounded-full border border-success/30 bg-success-soft text-success">
+              <CheckCircle2 className="size-6" aria-hidden />
             </div>
-            <div>
-              <p className="text-[14px] font-semibold text-ink">{result.filename}</p>
-              <p className="mt-1 text-[11px] text-muted">
+            <div className="min-w-0">
+              <p className="truncate text-[15px] font-[560] text-ink">{result.filename}</p>
+              <p className="mt-1 text-[11.5px] text-muted">
                 {formatBytes(result.blob.size)} · {result.frames.toLocaleString()} frames ·{' '}
                 {result.codec.toUpperCase()}
               </p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-lg border border-line bg-black/20 px-3 py-2">
-              <span className="text-[9.5px] uppercase tracking-wider text-faint">Resolution</span>
-              <p className="mt-0.5 font-mono text-[11.5px] text-zinc-300">
+            <div className="rounded-sm border border-line bg-surface px-3 py-2">
+              <span className="text-[10px] uppercase tracking-[0.08em] text-faint">Resolution</span>
+              <p className="mt-1 font-mono text-[11.5px] tabular-nums text-ink">
                 {outputSize.width}×{outputSize.height}
               </p>
             </div>
-            <div className="rounded-lg border border-line bg-black/20 px-3 py-2">
-              <span className="text-[9.5px] uppercase tracking-wider text-faint">Render time</span>
-              <p className="mt-0.5 font-mono text-[11.5px] text-zinc-300">
+            <div className="rounded-sm border border-line bg-surface px-3 py-2">
+              <span className="text-[10px] uppercase tracking-[0.08em] text-faint">
+                Render time
+              </span>
+              <p className="mt-1 font-mono text-[11.5px] tabular-nums text-ink">
                 {(result.milliseconds / 1000).toFixed(1)}s
               </p>
             </div>
           </div>
           {result.warnings && result.warnings.length > 0 ? (
-            <div className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200">
+            <div className="rounded-sm border border-warning/30 bg-warning-soft px-3 py-2 text-[10.5px] leading-4 text-warning">
               {result.warnings.join(' ')}
             </div>
           ) : null}
-          <p className="text-[10px] leading-relaxed text-faint">
+          <p className="text-[10.5px] leading-4 text-faint">
             The file is ready in memory. Choose Save MP4 to write it to your downloads folder.
           </p>
         </div>
@@ -496,14 +499,17 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
 
       {phase === 'error' ? (
         <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-danger/25 bg-danger-soft p-3">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" />
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-sm border border-danger/30 bg-danger-soft p-3"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
             <div>
-              <p className="text-[12px] font-medium text-danger">Nothing was exported</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-danger/80">{error}</p>
+              <p className="text-xs font-medium text-danger-ink">Nothing was exported</p>
+              <p className="mt-1 text-[11px] leading-4 text-danger-ink/80">{error}</p>
             </div>
           </div>
-          <p className="text-[10.5px] leading-relaxed text-faint">
+          <p className="text-[10.5px] leading-4 text-faint">
             Try a lower resolution or 30 fps. Chrome and Edge on desktop have the widest hardware
             encoder support; Firefox and Safari depend on the installed codecs.
           </p>

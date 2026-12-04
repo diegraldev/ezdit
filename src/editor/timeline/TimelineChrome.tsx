@@ -11,27 +11,29 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useProjectStore } from '@/state/projectStore';
 import { transport } from '@/state/transport';
 import { useTransportPlaying } from '@/state/useTransport';
-import { Button, cn, IconButton } from '@/ui';
+import { cn, IconButton } from '@/ui';
 import { formatTimecode } from './timecode';
 import { buildTicks, RULER_HEIGHT, type TimeRange } from './timelineMath';
 
 function TransportClock() {
+  const fps = useProjectStore((state) => state.project.canvas.fps);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const update = () => {
-      if (ref.current) ref.current.textContent = formatTimecode(transport.time, true);
+      if (ref.current) ref.current.textContent = formatTimecode(transport.time, fps);
     };
     update();
     return transport.subscribe(update);
-  }, []);
+  }, [fps]);
   return (
     <span
       ref={ref}
-      className="min-w-[76px] rounded-md bg-black/40 px-2 py-1 text-center font-mono text-[12px] tabular-nums text-ink"
+      className="min-w-[84px] select-none text-center font-mono text-xs tabular-nums text-ink"
     >
-      00:00.00
+      00:00:00:00
     </span>
   );
 }
@@ -54,6 +56,7 @@ export function TimelineRuler({
 
   return (
     <div
+      data-testid="timeline-ruler"
       className="relative flex-1 cursor-ew-resize select-none"
       style={{ height: RULER_HEIGHT }}
       onPointerDown={(event) => {
@@ -78,16 +81,20 @@ export function TimelineRuler({
           style={{ left: tick.time * pixelsPerSecond }}
         >
           {tick.major && tick.label ? (
-            <span className="absolute top-1 pl-1.5 text-[10px] font-medium tabular-nums text-faint">
+            <span className="absolute top-1 pl-1.5 font-mono text-[10px] font-medium tabular-nums text-faint">
               {tick.label}
             </span>
           ) : null}
-          <span className={cn('w-px bg-white/15', tick.major ? 'h-2.5' : 'h-1.5 bg-white/10')} />
+          <span className={cn('w-px', tick.major ? 'h-2.5 bg-ghost' : 'h-1.5 bg-line-strong')} />
         </div>
       ))}
       <RulerPlayhead pixelsPerSecond={pixelsPerSecond} />
     </div>
   );
+}
+
+function PlayheadFlag() {
+  return <span className="absolute -left-[3px] top-0 h-px w-[7px] bg-accent" />;
 }
 
 function RulerPlayhead({ pixelsPerSecond }: { pixelsPerSecond: number }) {
@@ -107,7 +114,7 @@ function RulerPlayhead({ pixelsPerSecond }: { pixelsPerSecond: number }) {
       className="pointer-events-none absolute inset-y-0 left-0 z-20 w-px bg-accent"
       style={{ willChange: 'transform' }}
     >
-      <span className="absolute -left-[5px] top-0 size-[11px] rounded-b-sm bg-accent shadow-[0_0_10px_rgba(52,211,153,0.65)]" />
+      <PlayheadFlag />
     </div>
   );
 }
@@ -148,18 +155,18 @@ export function TimelineToolbar({
   const playing = useTransportPlaying();
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2.5">
-      <Button
-        variant="primary"
-        size="sm"
-        className="size-7 rounded-md p-0"
+    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
+      <IconButton
+        variant="solid"
+        size="xs"
+        label={playing ? 'Pause' : 'Play'}
+        tooltip={false}
         onClick={() => transport.toggle()}
-        aria-label={playing ? 'Pause' : 'Play'}
       >
-        {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5 translate-x-px" />}
-      </Button>
+        {playing ? <Pause /> : <Play className="translate-x-px" />}
+      </IconButton>
       <TransportClock />
-      <div className="mx-0.5 h-4 w-px bg-white/10" />
+      <span className="mx-1 h-4 w-px bg-line" />
 
       <ToolButton
         active={!bladeMode}
@@ -168,39 +175,36 @@ export function TimelineToolbar({
           if (bladeMode) onToggleBlade();
         }}
       >
-        <MousePointer2 className="size-3.5" />
+        <MousePointer2 />
       </ToolButton>
       <ToolButton active={bladeMode} label="Blade tool (C)" onClick={onToggleBlade}>
-        <Scissors className="size-3.5" />
+        <Scissors />
       </ToolButton>
 
-      <div className="mx-0.5 h-4 w-px bg-white/10" />
-      <Button size="sm" variant="ghost" onClick={onSplit} title="Split at current time (S)">
-        <Scissors className="size-3.5" />
-        Split
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+      <span className="mx-1 h-4 w-px bg-line" />
+      <IconButton label="Split at current time (S)" tooltip="Split (S)" size="xs" onClick={onSplit}>
+        <Scissors />
+      </IconButton>
+      <IconButton
+        label="Delete selected clips"
+        tooltip="Delete"
+        size="xs"
         onClick={onDelete}
         disabled={selectedCount === 0}
-        title="Delete selected clips"
       >
-        <Trash2 className="size-3.5" />
-        Delete
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
+        <Trash2 />
+      </IconButton>
+      <IconButton
+        label="Ripple delete (Shift Delete)"
+        tooltip="Ripple (Shift Delete)"
+        size="xs"
         onClick={onRippleDelete}
         disabled={clipCount === 0}
-        title="Ripple delete (⇧ Delete)"
       >
-        <Eraser className="size-3.5" />
-        Ripple
-      </Button>
+        <Eraser />
+      </IconButton>
 
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex items-center gap-1">
         <IconButton
           label="Toggle snapping"
           tooltip="Snapping"
@@ -222,7 +226,7 @@ export function TimelineToolbar({
           step={2}
           value={pixelsPerSecond}
           onChange={(event) => onZoom(Number(event.target.value))}
-          className="h-1 w-24 cursor-pointer accent-accent"
+          className="h-0.5 w-24 cursor-pointer accent-accent"
           aria-label="Timeline zoom"
         />
         <IconButton label="Zoom in" size="xs" variant="ghost" onClick={onZoomIn}>
@@ -251,11 +255,11 @@ function ToolButton({
     <IconButton
       label={label}
       tooltip={label}
-      size="sm"
+      size="xs"
       variant="ghost"
       aria-pressed={active}
       onClick={onClick}
-      className={cn(active && 'bg-white/10 text-ink shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]')}
+      className={cn(active && 'bg-accent-soft text-accent')}
     >
       {children}
     </IconButton>
@@ -288,7 +292,7 @@ export function Playhead({ pixelsPerSecond, labelWidth, height }: PlayheadProps)
       style={{ top: 0, height, willChange: 'transform' }}
       data-testid="playhead"
     >
-      <span className="absolute -left-[5px] -top-[1px] size-[11px] rounded-b-sm bg-accent" />
+      <PlayheadFlag />
     </div>
   );
 }
