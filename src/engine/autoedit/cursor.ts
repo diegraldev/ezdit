@@ -341,25 +341,27 @@ export interface CursorBlurOptions {
 
 /**
  * Velocity-gated directional blur for the cursor sprite. Returns normalized length + angle;
- * the compositor converts it to UV offsets.
+ * a caller that samples every frame should pass a reused `out` and `sample` so the call does not
+ * allocate inside the render loop.
  */
 export function cursorMotionBlur(
   path: CursorPath,
   t: number,
   options: CursorBlurOptions = {},
   out?: CursorBlur,
+  sample?: CursorSample,
 ): CursorBlur {
-  const sample = sampleCursor(path, t);
+  const cursor = sample ?? sampleCursor(path, t);
   const width = path.width > 0 ? path.width : 1920;
   const height = path.height > 0 ? path.height : 1080;
-  const pixelSpeed = Math.hypot(sample.vx * width, sample.vy * height);
+  const pixelSpeed = Math.hypot(cursor.vx * width, cursor.vy * height);
   const threshold = Math.max(1, options.threshold ?? 800);
   const exposure = Math.max(0, options.exposure ?? 0.008);
   const strength = clamp01((pixelSpeed - threshold) / (threshold * 2));
   const blur = out ?? { active: false, angle: 0, length: 0, strength: 0, taps: 4 };
-  blur.active = strength > 0 && sample.visible;
-  blur.angle = Math.atan2(sample.vy * height, sample.vx * width);
-  blur.length = sample.speed * exposure;
+  blur.active = strength > 0 && cursor.visible;
+  blur.angle = Math.atan2(cursor.vy * height, cursor.vx * width);
+  blur.length = cursor.speed * exposure;
   blur.strength = strength;
   blur.taps = options.taps ?? 4;
   return blur;
@@ -373,13 +375,13 @@ export interface CursorAppearance {
   hotspotY: number;
 }
 
-/** Sprite metrics per semantic cursor shape. */
+/** Sprite metrics per semantic cursor shape. Hotspots match the procedural sprites. */
 export const CURSOR_APPEARANCE: Record<CursorShape, CursorAppearance> = {
-  arrow: { size: 3.6, hotspotX: 0.12, hotspotY: 0.06 },
-  pointer: { size: 3.4, hotspotX: 0.38, hotspotY: 0.08 },
+  arrow: { size: 3.6, hotspotX: 0.1, hotspotY: 0.06 },
+  pointer: { size: 3.4, hotspotX: 0.1, hotspotY: 0.06 },
   text: { size: 3, hotspotX: 0.5, hotspotY: 0.5 },
-  grab: { size: 3.2, hotspotX: 0.5, hotspotY: 0.4 },
-  grabbing: { size: 3.2, hotspotX: 0.5, hotspotY: 0.4 },
+  grab: { size: 3.2, hotspotX: 0.5, hotspotY: 0.5 },
+  grabbing: { size: 3.2, hotspotX: 0.5, hotspotY: 0.5 },
   crosshair: { size: 3, hotspotX: 0.5, hotspotY: 0.5 },
   other: { size: 3.2, hotspotX: 0.5, hotspotY: 0.5 },
 };

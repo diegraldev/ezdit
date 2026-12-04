@@ -1,3 +1,4 @@
+import { CURSOR_STYLES, type CursorStyle } from '@/engine/autoedit/types';
 import {
   type Background,
   type Caption,
@@ -62,10 +63,19 @@ function normalizeTransform(raw: unknown, canvas: Project['canvas']): Transform 
 
 function normalizeEffects(raw: unknown, kind: ClipKind): ClipEffects {
   const value = isRecord(raw) ? raw : {};
-  return {
+  const effects: ClipEffects = {
     cursor: flag(value.cursor, kind === 'screen'),
     motionBlur: clamp(number(value.motionBlur, 0), 0, 1),
   };
+  const style = value.cursorStyle;
+  if (typeof style === 'string' && CURSOR_STYLES.includes(style as CursorStyle)) {
+    effects.cursorStyle = style as CursorStyle;
+  }
+  const size = number(value.cursorSize, Number.NaN);
+  if (Number.isFinite(size)) effects.cursorSize = clamp(size, 0.2, 4);
+  const idleHide = number(value.cursorIdleHide, Number.NaN);
+  if (Number.isFinite(idleHide)) effects.cursorIdleHide = clamp(idleHide, 0.1, 10);
+  return effects;
 }
 
 function normalizeKeyframes(raw: unknown): Array<Keyframe<number>> | undefined {

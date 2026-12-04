@@ -43,8 +43,10 @@ describe('planAutoZoom', () => {
     if (!segment) throw new Error('missing segment');
     expect(segment.clicks).toBe(1);
     expect(segment.scale).toBeCloseTo(1.8, 5);
-    expect(segment.start).toBeCloseTo(1.5, 5);
-    expect(segment.end - segment.start).toBeGreaterThan(3);
+    expect(segment.start).toBeCloseTo(1, 5);
+    expect(segment.end).toBeCloseTo(3, 5);
+    expect(segment.rampIn).toBeCloseTo(1, 5);
+    expect(segment.rampOut).toBeCloseTo(1, 5);
     expect(plan.keyframes.length).toBeGreaterThan(20);
 
     const maxScale = Math.max(...plan.keyframes.map((frame) => frame.scale));
@@ -59,6 +61,43 @@ describe('planAutoZoom', () => {
         (frame, index) => index === 0 || frame.t > (plan.keyframes[index - 1]?.t ?? 0),
       ),
     ).toBe(true);
+  });
+
+  it('lands at full zoom on the click instead of after it', () => {
+    const plan = planAutoZoom(track(click(3, 0.5, 0.5)));
+    const segment = plan.segments[0];
+    if (!segment) throw new Error('missing segment');
+    const before = cameraAt(plan.segments, undefined, segment.start);
+    const onClick = cameraAt(plan.segments, undefined, 3);
+    const after = cameraAt(plan.segments, undefined, segment.end);
+    expect(before.scale).toBeCloseTo(1, 5);
+    expect(onClick.scale).toBeCloseTo(segment.scale, 5);
+    expect(onClick.cx).toBeCloseTo(0.5, 5);
+    expect(onClick.cy).toBeCloseTo(0.5, 5);
+    expect(after.scale).toBeCloseTo(1, 5);
+  });
+
+  it('keeps the camera on the click while the smoothed pointer is still moving', () => {
+    const source = track([...sweep(0.1, 0.9, 0, 3), ...click(2, 0.55, 0.45)]);
+    const plan = planAutoZoom(source);
+    const segment = plan.segments[0];
+    if (!segment) throw new Error('missing segment');
+    const onClick = cameraAt(plan.segments, source, 2);
+    expect(onClick.scale).toBeCloseTo(segment.scale, 5);
+    expect(onClick.cx).toBeCloseTo(segment.focus.x, 5);
+    expect(onClick.cy).toBeCloseTo(segment.focus.y, 5);
+  });
+
+  it('honours a custom lead and tail', () => {
+    const plan = planAutoZoom(track(click(4, 0.5, 0.5)), { leadIn: 0.5, tail: 2 });
+    const segment = plan.segments[0];
+    if (!segment) throw new Error('missing segment');
+    expect(segment.start).toBeCloseTo(3.5, 5);
+    expect(segment.end).toBeCloseTo(6, 5);
+    expect(segment.rampIn).toBeCloseTo(0.5, 5);
+    expect(segment.rampOut).toBeCloseTo(2, 5);
+    expect(cameraAt(plan.segments, undefined, 4).scale).toBeCloseTo(segment.scale, 5);
+    expect(cameraAt(plan.segments, undefined, 6).scale).toBeCloseTo(1, 5);
   });
 
   it('groups nearby clicks into one shot', () => {
@@ -87,7 +126,6 @@ describe('planAutoZoom', () => {
       clusterGap: 3,
       minHold: 0.2,
       tail: 0.1,
-      rampOut: 0.1,
       wideGap: 0,
     });
     expect(plan.segments.length).toBeGreaterThanOrEqual(2);

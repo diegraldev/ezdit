@@ -11,6 +11,13 @@ import { BlurPass, type BlurPassInput } from './blurPass';
 import { CaptionPass } from './captionPass';
 import { hexToRgb } from './color';
 import {
+  CursorPass,
+  type CursorPoint,
+  createCursorPassInput,
+  cursorSpriteMetrics,
+  writeCursorPoint,
+} from './cursorPass';
+import {
   bindTarget,
   type CanvasLike,
   createContext,
@@ -22,7 +29,7 @@ import {
   type GpuProgram,
   type RenderTarget,
 } from './gl';
-import { SceneBuilder, type UvRect, writeCoverUV } from './layout';
+import { findSceneLayer, SceneBuilder, type UvRect, writeCoverUV } from './layout';
 import { writeMotionBlurSample } from './math';
 import { MatteTextureCache, type MatteTextureEntry } from './matteTexture';
 import {
@@ -41,6 +48,7 @@ import type {
   BuildSceneOptions,
   FrameSource,
   MatteSource,
+  RenderCursor,
   RenderOptions,
   Scene,
   Viewport,
@@ -180,6 +188,10 @@ export class Compositor {
   };
   private blurPass: BlurPass | null = null;
   private captionPass: CaptionPass | null = null;
+  private cursorPass: CursorPass | null = null;
+  private readonly cursorInput = createCursorPassInput();
+  private readonly cursorHotspot: CursorPoint = { x: 0, y: 0 };
+  private readonly cursorClick: CursorPoint = { x: 0, y: 0 };
   private sceneTarget: RenderTarget | null = null;
   private blurTargets: RenderTarget[] = [];
   private width = 1;
@@ -681,6 +693,82 @@ export class Compositor {
     gl.enable(gl.BLEND);
   }
 
+  /**
+   * Draw the synthetic cursor over the presented scene. It runs after post (so camera motion blur
+   * and the spotlight cannot smear it) and before captions/redactions.
+   */
+  private drawCursor(scene: Scene, viewport: Viewport, cursor: RenderCursor | undefined): void {
+    if (!cursor || cursor.visible === false) return;
+    if (!scene.cursorEnabled && cursor.force !== true) return;
+    const opacity = Math.min(Math.max(cursor.opacity ?? 1, 0), 1);
+    if (opacity <= 0.001) return;
+
+    if (!this.cursorPass) this.cursorPass = new CursorPass(this.gl);
+    const layer = cursor.clipId ? findSceneLayer(scene, cursor.clipId) : null;
+    const metrics = cursorSpriteMetrics(
+      cursor.style ?? layer?.cursorStyle ?? 'precise',
+      cursor.shape ?? 'arrow',
+      cursor.size ?? (layer ? layer.cursorSize * 3.6 : 3.6),
+      this.width,
+      this.height,
+    );
+    const hotspot = writeCursorPoint(
+      this.cursorHotspot,
+      scene,
+      viewport,
+      this.dpr,
+      cursor.x,
+      cursor.y,
+      cursor.clipId,
+    );
+
+    const shortSide = Math.min(this.width, this.height);
+    const blurStrength = cursor.blurActive ? Math.min(Math.max(cursor.blurStrength ?? 0, 0), 1) : 0;
+    const blurPixels = Math.min(
+      Math.max((cursor.blurLength ?? 0) * shortSide * blurStrength, 0),
+      shortSide * 0.03,
+    );
+    const angle = Number.isFinite(cursor.blurAngle ?? 0) ? (cursor.blurAngle ?? 0) : 0;
+
+    const input = this.cursorInput;
+    input.width = this.width;
+    input.height = this.height;
+    input.centerX = hotspot.x;
+    input.centerY = hotspot.y;
+    input.size = metrics.size;
+    input.hotspotX = metrics.hotspotX;
+    input.hotspotY = metrics.hotspotY;
+    input.opacity = opacity;
+    input.style = metrics.style;
+    input.shape = metrics.shape;
+    input.blurX = Math.cos(angle) * blurPixels;
+    input.blurY = Math.sin(angle) * blurPixels;
+    input.rippleActive =
+      cursor.rippleActive === true &&
+      (cursor.rippleOpacity ?? 0) > 0.001 &&
+      (cursor.rippleProgress ?? 0) < 1;
+    input.rippleOpacity = cursor.rippleOpacity ?? 0;
+    input.rippleProgress = cursor.rippleProgress ?? 0;
+    if (input.rippleActive) {
+      const click = writeCursorPoint(
+        this.cursorClick,
+        scene,
+        viewport,
+        this.dpr,
+        cursor.rippleX ?? cursor.x,
+        cursor.rippleY ?? cursor.y,
+        cursor.clipId,
+      );
+      input.rippleX = click.x;
+      input.rippleY = click.y;
+    } else {
+      input.rippleX = hotspot.x;
+      input.rippleY = hotspot.y;
+    }
+
+    this.cursorPass.draw(input);
+  }
+
   private drawCaptions(
     project: Project,
     time: number,
@@ -733,6 +821,8 @@ export class Compositor {
 
     bindTarget(gl, null, this.width, this.height);
     this.present(scene, viewport, project);
+    // The cursor sits above the composited scene but below captions and redactions.
+    this.drawCursor(scene, viewport, options?.cursor);
     // Captions are a post pass so camera motion blur and the spotlight never
     // smear them. Redaction blocks still composite on top.
     this.drawCaptions(project, time, viewport, scene, options);
@@ -750,6 +840,8 @@ export class Compositor {
     this.blurPass = null;
     this.captionPass?.dispose();
     this.captionPass = null;
+    this.cursorPass?.dispose();
+    this.cursorPass = null;
     gl.deleteBuffer(this.quadBuffer);
     for (const vao of Object.values(this.vaos)) gl.deleteVertexArray(vao);
     for (const program of Object.values(this.programs)) gl.deleteProgram(program.program);

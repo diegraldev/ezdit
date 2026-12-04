@@ -296,9 +296,12 @@ export async function exportProject(
       };
 
       const renderStarted = performance.now();
+      const cursor =
+        typeof options.cursor === 'function' ? options.cursor(frameTime) : options.cursor;
       compositor.render(project, frameTime, frameSource.source, {
         viewport,
         ...(options.matteSource ? { matteSource: options.matteSource } : {}),
+        ...(cursor ? { cursor } : {}),
       });
       timings.renderMs += performance.now() - renderStarted;
 

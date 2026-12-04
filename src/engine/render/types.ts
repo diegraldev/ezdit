@@ -1,3 +1,5 @@
+import type { CursorStyle } from '@/engine/autoedit/types';
+import type { CursorShape } from '@/engine/telemetry/types';
 import type { Background } from '@/state/schema';
 import type { CaptionTheme } from '../captions/style';
 
@@ -96,6 +98,10 @@ export interface SceneLayer extends ClipPlacement {
   matte: boolean;
   /** 0..1 edge softness from `effects.matteSoftness`. */
   matteSoftness: number;
+  /** Minimalist cursor theme stored on the clip (`effects.cursorStyle`). */
+  cursorStyle: CursorStyle;
+  /** Cursor size multiplier stored on the clip (`effects.cursorSize`). */
+  cursorSize: number;
 }
 
 export interface SceneBackground {
@@ -140,8 +146,53 @@ export interface Scene {
   blackout: number;
   /** Scaled by the active clip's `effects.motionBlur`. */
   motionBlur: number;
+  /** True when a visible clip asks for the synthetic cursor (`effects.cursor`). */
+  cursorEnabled: boolean;
   camera: Camera;
   spotlight: SceneSpotlight;
+}
+
+/**
+ * One frame of synthetic cursor data. `autoedit`'s `CursorOverlay.sample(t)` returns this shape;
+ * add `clipId` so the compositor maps normalized telemetry through that clip's crop and transform.
+ */
+export interface RenderCursor {
+  /** Hotspot in normalized source coordinates (0..1), top-left origin. */
+  x: number;
+  y: number;
+  /**
+   * Clip whose placed rect/crop the normalized position belongs to. Omit to treat `x/y` as
+   * normalized project-canvas coordinates.
+   */
+  clipId?: string;
+  /** Draw even when no visible clip has `effects.cursor`. Defaults to the scene flag. */
+  force?: boolean;
+  /** Defaults to true. */
+  visible?: boolean;
+  /** 0..1; defaults to 1. */
+  opacity?: number;
+  /** Minimalist theme; defaults to `precise`. */
+  style?: CursorStyle;
+  /** Semantic shape; defaults to `arrow`. */
+  shape?: CursorShape;
+  /** Sprite size multiplier; defaults to the theme's arrow size (3.6 ≈ 98 px at 1080p). */
+  size?: number;
+  /** Directional blur gated by pointer speed. */
+  blurActive?: boolean;
+  /** Radians, 0 = right, positive = down. */
+  blurAngle?: number;
+  /** 0..1. */
+  blurStrength?: number;
+  /** Blur length in normalized screen units. */
+  blurLength?: number;
+  /** Expanding click ring. */
+  rippleActive?: boolean;
+  rippleX?: number;
+  rippleY?: number;
+  /** 0..1 across the ripple duration. */
+  rippleProgress?: number;
+  /** 0..1 ring alpha. */
+  rippleOpacity?: number;
 }
 
 /** Low-resolution person alpha produced by the webcam matte pipeline. */
@@ -170,10 +221,12 @@ export interface RenderOptions extends BuildSceneOptions {
   /** Project → canvas mapping in CSS pixels; defaults to 1:1. */
   viewport?: Viewport;
   /**
-   * Already-smoothed pointer in normalized canvas coordinates (0..1), used by
-   * blur blocks with `follow: 'cursor'`. The renderer never smooths it again.
+   * Synthetic cursor overlay plus the already-smoothed pointer used by blur blocks with
+   * `follow: 'cursor'`. Build it with `CursorOverlay.sample(t)` from `engine/autoedit`; preview and
+   * export share the same values. Passing `clipId` maps normalized telemetry through that clip's
+   * crop/transform before the camera and viewport are applied.
    */
-  cursor?: { x: number; y: number };
+  cursor?: RenderCursor;
   /** Burn `project.captions` into the frame. Defaults to true. */
   captions?: boolean;
   /** Multiplies authored caption sizes (1 = authored size). */

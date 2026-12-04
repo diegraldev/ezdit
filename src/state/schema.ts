@@ -1,7 +1,13 @@
 import { produce } from 'immer';
-import type { ZoomSegment } from '@/engine/autoedit/types';
+import type { CursorStyle, ZoomSegment } from '@/engine/autoedit/types';
 
-export type { ZoomEase, ZoomFocusMode, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
+export type {
+  CursorStyle,
+  ZoomEase,
+  ZoomFocusMode,
+  ZoomSegment,
+  ZoomSpotlight,
+} from '@/engine/autoedit/types';
 
 export const PROJECT_VERSION = 1;
 
@@ -51,6 +57,12 @@ export interface Shadow {
 export interface ClipEffects {
   /** Bake a custom cursor overlay for screen recordings. */
   cursor: boolean;
+  /** Minimalist cursor theme; defaults to `precise`. Additive for older projects. */
+  cursorStyle?: CursorStyle;
+  /** Cursor size multiplier (1 = theme default). */
+  cursorSize?: number;
+  /** Hide the cursor after this many seconds without pointer input. */
+  cursorIdleHide?: number;
   /** 0..1, adds directional blur while the layer moves. */
   motionBlur: number;
   /** Remove the webcam background with the on-device matte. Optional; defaults to off. */

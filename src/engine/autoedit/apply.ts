@@ -87,6 +87,8 @@ function sameBlock(a: ZoomSegment, b: ZoomSegment): boolean {
     a.focus.x === b.focus.x &&
     a.focus.y === b.focus.y &&
     a.ease === b.ease &&
+    a.rampIn === b.rampIn &&
+    a.rampOut === b.rampOut &&
     a.clicks === b.clicks &&
     a.focusWidth === b.focusWidth &&
     a.focusHeight === b.focusHeight &&
@@ -143,6 +145,14 @@ export function zoomSegmentsForClip(
     const visibleStart = Math.max(start, windowStart);
     const visibleEnd = Math.min(end, windowEnd);
     if (visibleEnd <= visibleStart) continue;
+    // Keep the camera envelope aligned to the original click time when a clip trims into a
+    // block: the visible portion of the ramp is all that remains.
+    const trimmedStart = visibleStart - start;
+    const trimmedEnd = end - visibleEnd;
+    const rampIn =
+      segment.rampIn === undefined ? undefined : Math.max(0, segment.rampIn - trimmedStart);
+    const rampOut =
+      segment.rampOut === undefined ? undefined : Math.max(0, segment.rampOut - trimmedEnd);
     result.push({
       ...segment,
       id: blockId(clip.id, index),
@@ -151,6 +161,8 @@ export function zoomSegmentsForClip(
       focus: { ...segment.focus },
       spotlight: spotlight ?? (segment.spotlight ? { ...segment.spotlight } : undefined),
       ease: options.ease ?? segment.ease ?? 'spring',
+      ...(rampIn === undefined ? {} : { rampIn }),
+      ...(rampOut === undefined ? {} : { rampOut }),
     });
   }
 
