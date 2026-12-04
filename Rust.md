@@ -886,50 +886,50 @@ PR: <URL>
 
 ## 10. Status board (mutable — append only below this line)
 
-| Card  | State | Branch / PR     | Notes                                                                           |
-| ----- | ----- | --------------- | ------------------------------------------------------------------------------- |
-| T0.1  | done  | #53 (`aa04328`) | 15 crates + xtask, Rust 1.100.1, Rune `c48ab39`, CI green 3 OS                  |
-| T0.2  | todo  |                 |                                                                                 |
-| T0.3  | done  | #54 (`f275033`) | 41 deterministic golden fixtures (`[{input, output}]`), 1e-6 abs tol            |
-| S1    | todo  |                 |                                                                                 |
-| S2-L  | todo  |                 |                                                                                 |
-| S2-M  | done  | #55 (`53cd0b5`) | SCK + AVAssetWriter fMP4, aarch64 checked, 32 tests; no scap; hw pending macOS  |
-| S2-W  | done  | #58 (`be523f6`) | WGC + WASAPI + HUD excl + fMP4, msvc checked, 39 tests; no scap; hw pending Win |
-| S3    | done  | #56 (`abc880f`) | PASS: 5.33× nvenc, 4.20× openh264 (repro 4.89×/3.34×), packed NV12              |
-| T1.1  | todo  |                 |                                                                                 |
-| T1.2a | todo  |                 |                                                                                 |
-| T1.2b | todo  |                 |                                                                                 |
-| T1.3  | todo  |                 |                                                                                 |
-| T1.4  | todo  |                 |                                                                                 |
-| T1.5  | todo  |                 |                                                                                 |
-| T1.6  | todo  |                 |                                                                                 |
-| T1.7  | todo  |                 |                                                                                 |
-| T2.1  | todo  |                 |                                                                                 |
-| T2.2a | todo  |                 |                                                                                 |
-| T2.2b | todo  |                 |                                                                                 |
-| T2.3  | todo  |                 |                                                                                 |
-| T2.4  | todo  |                 |                                                                                 |
-| T2.5C | todo  |                 |                                                                                 |
-| T2.5L | todo  |                 |                                                                                 |
-| T2.5M | todo  |                 |                                                                                 |
-| T2.5W | todo  |                 |                                                                                 |
-| T2.6a | todo  |                 |                                                                                 |
-| T2.6b | todo  |                 |                                                                                 |
-| T3.1  | todo  |                 |                                                                                 |
-| T3.2  | todo  |                 |                                                                                 |
-| T3.3  | todo  |                 |                                                                                 |
-| T3.4  | todo  |                 |                                                                                 |
-| T3.5  | todo  |                 |                                                                                 |
-| T3.6  | todo  |                 |                                                                                 |
-| T3.7  | todo  |                 |                                                                                 |
-| T4.1  | todo  |                 |                                                                                 |
-| T4.2  | todo  |                 |                                                                                 |
-| T4.3  | todo  |                 |                                                                                 |
-| T4.4  | todo  |                 |                                                                                 |
-| T4.5  | todo  |                 |                                                                                 |
-| T5.1  | todo  |                 |                                                                                 |
-| T5.2  | todo  |                 |                                                                                 |
-| T5.3  | todo  |                 |                                                                                 |
+| Card  | State | Branch / PR     | Notes                                                                               |
+| ----- | ----- | --------------- | ----------------------------------------------------------------------------------- |
+| T0.1  | done  | #53 (`aa04328`) | 15 crates + xtask, Rust 1.100.1, Rune `c48ab39`, CI green 3 OS                      |
+| T0.2  | todo  |                 |                                                                                     |
+| T0.3  | done  | #54 (`f275033`) | 41 deterministic golden fixtures (`[{input, output}]`), 1e-6 abs tol                |
+| S1    | todo  |                 |                                                                                     |
+| S2-L  | done  | #60 (`8e2c426`) | PASS niri/Wayland: +9.7ms drift, SIGKILL ok, nokhwa ok, no scap, keep cursor vision |
+| S2-M  | done  | #55 (`53cd0b5`) | SCK + AVAssetWriter fMP4, aarch64 checked, 32 tests; no scap; hw pending macOS      |
+| S2-W  | done  | #58 (`be523f6`) | WGC + WASAPI + HUD excl + fMP4, msvc checked, 39 tests; no scap; hw pending Win     |
+| S3    | done  | #56 (`abc880f`) | PASS: 5.33× nvenc, 4.20× openh264 (repro 4.89×/3.34×), packed NV12                  |
+| T1.1  | todo  |                 |                                                                                     |
+| T1.2a | todo  |                 |                                                                                     |
+| T1.2b | todo  |                 |                                                                                     |
+| T1.3  | todo  |                 |                                                                                     |
+| T1.4  | todo  |                 |                                                                                     |
+| T1.5  | todo  |                 |                                                                                     |
+| T1.6  | todo  |                 |                                                                                     |
+| T1.7  | todo  |                 |                                                                                     |
+| T2.1  | todo  |                 |                                                                                     |
+| T2.2a | todo  |                 |                                                                                     |
+| T2.2b | todo  |                 |                                                                                     |
+| T2.3  | todo  |                 |                                                                                     |
+| T2.4  | todo  |                 |                                                                                     |
+| T2.5C | todo  |                 |                                                                                     |
+| T2.5L | todo  |                 |                                                                                     |
+| T2.5M | todo  |                 |                                                                                     |
+| T2.5W | todo  |                 |                                                                                     |
+| T2.6a | todo  |                 |                                                                                     |
+| T2.6b | todo  |                 |                                                                                     |
+| T3.1  | todo  |                 |                                                                                     |
+| T3.2  | todo  |                 |                                                                                     |
+| T3.3  | todo  |                 |                                                                                     |
+| T3.4  | todo  |                 |                                                                                     |
+| T3.5  | todo  |                 |                                                                                     |
+| T3.6  | todo  |                 |                                                                                     |
+| T3.7  | todo  |                 |                                                                                     |
+| T4.1  | todo  |                 |                                                                                     |
+| T4.2  | todo  |                 |                                                                                     |
+| T4.3  | todo  |                 |                                                                                     |
+| T4.4  | todo  |                 |                                                                                     |
+| T4.5  | todo  |                 |                                                                                     |
+| T5.1  | todo  |                 |                                                                                     |
+| T5.2  | todo  |                 |                                                                                     |
+| T5.3  | todo  |                 |                                                                                     |
 
 Gates: G0 ☐ · G1 ☐ · G2 ☐
 

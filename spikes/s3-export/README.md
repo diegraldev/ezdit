@@ -42,8 +42,8 @@ Requirements: FFmpeg 7+ with `h264_nvenc` (or another hardware encoder) and
 
 ## Measured (Fedora 44, RTX 3070 Laptop, Vulkan, FFmpeg 8.1.3, release)
 
-| encoder                  | 600 frames @ 60 fps | realtime | readback p95 |
-| ------------------------ | ------------------- | -------- | ------------ |
+| encoder                  | 600 frames @ 60 fps | realtime  | readback p95 |
+| ------------------------ | ------------------- | --------- | ------------ |
 | `h264_nvenc` (hardware)  | 1.88 s              | **5.33×** | 4.8 ms       |
 | `libopenh264` (software) | 2.38 s              | **4.20×** | 7.5 ms       |
 
@@ -56,7 +56,7 @@ back to PNG; raw NV12 (`--dump-first`) matches the decoded MP4.
 - Talks to the `ffmpeg` **CLI**, not `ffmpeg-next`. The documented FFmpeg
   binding path (dynamic LGPL link) is still unvalidated; the encode/mux flags
   port one-to-one.
-- The local FFmpeg build is GPL (x264 present). The spike only *selects*
+- The local FFmpeg build is GPL (x264 present). The spike only _selects_
   `h264_nvenc` / `libopenh264`; the shipped app must link an LGPL-only FFmpeg.
 - VAAPI upload, macOS VideoToolbox and Windows encoders are coded but not
   exercised here; they need the respective runners.
