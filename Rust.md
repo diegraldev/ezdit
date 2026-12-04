@@ -899,7 +899,7 @@ PR: <URL>
 | T1.1  | todo  |                 |                                                                                     |
 | T1.2a | todo  |                 |                                                                                     |
 | T1.2b | todo  |                 |                                                                                     |
-| T1.3  | todo  |                 |                                                                                     |
+| T1.3  | done  | #62 (`5c2b498`) | Fuse, screen_map, buffer, cursor_vision (G0), 29 tests + 2 golden @ 1e-6            |
 | T1.4  | todo  |                 |                                                                                     |
 | T1.5  | done  | #61 (`144f56f`) | Pure audio plan (envelope/schedule/mix/chunks/audio_math), 5 golden @ 1e-6          |
 | T1.6  | todo  |                 |                                                                                     |
