@@ -32,6 +32,7 @@ allow = [
   "CC0-1.0",
   "MPL-2.0",
   "Unlicense",
+  "WTFPL",
   "OpenSSL",
   "CDLA-Permissive-2.0",
   "Ubuntu-font-1.0",

@@ -22,3 +22,10 @@ ezdit-core.workspace = true
 ezdit-model.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+ffmpeg-next.workspace = true
+image = { workspace = true, features = ["jpeg", "webp"] }
+parking_lot.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
