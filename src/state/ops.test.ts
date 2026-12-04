@@ -11,6 +11,7 @@ import {
   setClipVolume,
   splitClip,
   trimClip,
+  updateClip,
   updateTrack,
 } from './ops';
 import { createDemoProject, findClip, type Project, projectDuration } from './schema';
@@ -35,10 +36,12 @@ describe('splitClip', () => {
     expect(projectDuration(next)).toBeCloseTo(projectDuration(project), 5);
   });
 
-  it('ignores cuts outside the clip', () => {
+  it('ignores cuts outside the clip or at a non-finite time', () => {
     const project = createDemoProject();
     expect(splitClip(project, 'clip-screen', 0.01)).toBe(project);
     expect(splitClip(project, 'clip-screen', 40)).toBe(project);
+    expect(splitClip(project, 'clip-screen', Number.NaN)).toBe(project);
+    expect(splitClip(project, 'clip-screen', Number.POSITIVE_INFINITY)).toBe(project);
   });
 
   it('creates a distinct id for the right half', () => {
@@ -46,6 +49,67 @@ describe('splitClip', () => {
     const next = splitClip(project, 'clip-mic', 8);
     const ids = next.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('keeps the source offset continuous for a clip that starts mid-source', () => {
+    const trimmed = trimClip(createDemoProject(), 'clip-screen', 'start', 5);
+    const next = splitClip(trimmed, 'clip-screen', 10);
+    const [left, right] = clipsOf(next, 'track-screen');
+    expect(left?.start).toBe(5);
+    expect(left?.duration).toBe(5);
+    expect(left?.sourceIn).toBe(5);
+    expect(right?.start).toBe(10);
+    expect(right?.duration).toBe(17);
+    expect(right?.sourceIn).toBe(10);
+  });
+
+  it('keeps outer fades, clears them at the cut and clamps them to each half', () => {
+    const faded = setClipFades(createDemoProject(), 'clip-screen', { fadeIn: 20, fadeOut: 4 });
+    const next = splitClip(faded, 'clip-screen', 10);
+    const [left, right] = clipsOf(next, 'track-screen');
+    expect(left?.videoFadeIn).toBe(10);
+    expect(left?.videoFadeOut).toBe(0);
+    expect(left?.fadeOut).toBe(0);
+    expect(right?.videoFadeIn).toBe(0);
+    expect(right?.videoFadeOut).toBe(4);
+  });
+
+  it('keeps the incoming crossfade on the left half and clears it from the right', () => {
+    const split = splitClip(createDemoProject(), 'clip-screen', 10);
+    const [first, second] = clipsOf(split, 'track-screen');
+    if (!first || !second) throw new Error('expected two clips');
+    const faded = addCrossfade(split, 'track-screen', first.id, second.id, 2);
+
+    const next = splitClip(faded, second.id, 15);
+    const halves = clipsOf(next, 'track-screen');
+    const left = halves.find((clip) => clip.id === second.id);
+    const right = halves[halves.length - 1];
+    expect(left?.crossfade).toBe(2);
+    expect(right?.crossfade).toBeUndefined();
+  });
+
+  it('gives each half only the keyframes inside its range', () => {
+    const withKeyframes = updateClip(createDemoProject(), 'clip-screen', {
+      keyframes: {
+        scale: [
+          { time: 0, value: 1 },
+          { time: 10, value: 1.4 },
+          { time: 20, value: 1.1 },
+        ],
+      },
+    });
+    const next = splitClip(withKeyframes, 'clip-screen', 10);
+    const [left, right] = clipsOf(next, 'track-screen');
+    expect(left?.keyframes.scale?.map((frame) => frame.time)).toEqual([0, 10]);
+    expect(right?.keyframes.scale?.map((frame) => frame.time)).toEqual([10, 20]);
+  });
+
+  it('leaves other clips on the track alone', () => {
+    const duplicated = duplicateClip(createDemoProject(), 'clip-screen');
+    const next = splitClip(duplicated, 'clip-screen', 10);
+    const clips = clipsOf(next, 'track-screen');
+    expect(clips).toHaveLength(3);
+    expect(clips.at(-1)?.start).toBe(27);
   });
 });
 

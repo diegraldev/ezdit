@@ -96,8 +96,9 @@ nothing changes, so the store can skip a history entry.
   fadeOut })`, `setClipTransform(project, clipId, patch)`.
   `setClipFades` writes `fadeIn`/`fadeOut` on audio clips and `videoFadeIn`/`videoFadeOut` on
   visual clips (fade from/to black).
-- Timing: `splitClip`, `trimClip`, `rippleDelete` (delete and close the gap on that track),
-  `duplicateClip` (copy directly after the original).
+- Timing: `splitClip` (both halves keep the source offset; fades and keyframes are clipped to
+  their half), `trimClip`, `rippleDelete` (delete and close the gap on that track), `duplicateClip`
+  (copy directly after the original).
 - Structure: `addTrack(project, kind, position?)` (video tracks stack upward, audio downward;
   `position` is 0-based within the kind group), `moveClip` (rejects cross-kind targets and locked
   tracks), `addCrossfade(project, trackId, leftClipId, rightClipId, duration)` and

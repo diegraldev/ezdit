@@ -1,4 +1,4 @@
-import type { Clip, Project, Track, TrackKind, Transform } from './schema';
+import type { Clip, Keyframe, Project, Track, TrackKind, Transform } from './schema';
 
 /** Shortest clip we allow after a split or trim, in seconds. */
 export const MIN_CLIP_DURATION = 0.05;
@@ -166,22 +166,58 @@ export function removeClip(project: Project, clipId: string): Project {
   }));
 }
 
+/** Keep fades inside a clip's visible duration after structural edits. */
+function clampFades(clip: Clip): Clip {
+  return {
+    ...clip,
+    fadeIn: clamp(clip.fadeIn, 0, clip.duration),
+    fadeOut: clamp(clip.fadeOut, 0, clip.duration),
+    videoFadeIn: clamp(clip.videoFadeIn, 0, clip.duration),
+    videoFadeOut: clamp(clip.videoFadeOut, 0, clip.duration),
+  };
+}
+
+/**
+ * Keyframe times are absolute timeline seconds, so a cut gives each half only the keyframes
+ * inside its own range. The cut frame (if any) belongs to both halves.
+ */
+function sliceKeyframes(
+  keyframes: Clip['keyframes'],
+  start: number,
+  end: number,
+): Clip['keyframes'] {
+  const slice = (frames: Keyframe[] | undefined) => {
+    const kept = frames?.filter(
+      (frame) => frame.time >= start - EPSILON && frame.time <= end + EPSILON,
+    );
+    return kept && kept.length > 0 ? kept.map((frame) => ({ ...frame })) : undefined;
+  };
+  return { scale: slice(keyframes.scale), x: slice(keyframes.x), y: slice(keyframes.y) };
+}
+
 /**
  * Split at a timeline time. Both halves keep their source offset so decoding stays continuous
- * across the cut.
+ * across the cut; fades and keyframes are clipped to their half.
  */
 export function splitClip(project: Project, clipId: string, time: number): Project {
   const track = project.tracks.find((candidate) =>
     candidate.clips.some((clip) => clip.id === clipId),
   );
   const clip = track?.clips.find((candidate) => candidate.id === clipId);
-  if (!track || !clip) return project;
+  if (!track || !clip || !Number.isFinite(time)) return project;
 
   const local = time - clip.start;
   if (local <= MIN_CLIP_DURATION || local >= clip.duration - MIN_CLIP_DURATION) return project;
 
-  const left: Clip = { ...clip, duration: local, fadeOut: 0, videoFadeOut: 0 };
-  const right: Clip = {
+  const end = clip.start + clip.duration;
+  const left = clampFades({
+    ...clip,
+    duration: local,
+    fadeOut: 0,
+    videoFadeOut: 0,
+    keyframes: sliceKeyframes(clip.keyframes, clip.start, time),
+  });
+  const right = clampFades({
     ...clip,
     id: crypto.randomUUID(),
     start: time,
@@ -190,7 +226,8 @@ export function splitClip(project: Project, clipId: string, time: number): Proje
     fadeIn: 0,
     videoFadeIn: 0,
     crossfade: undefined,
-  };
+    keyframes: sliceKeyframes(clip.keyframes, time, end),
+  });
   const clips = sortedClips(
     reconcileCrossfades([...track.clips.filter((c) => c.id !== clipId), left, right]),
   );
@@ -200,6 +237,7 @@ export function splitClip(project: Project, clipId: string, time: number): Proje
 export type TrimEdge = 'start' | 'end';
 /** Trim by dragging an edge; the source stays locked to the timeline. */
 export function trimClip(project: Project, clipId: string, edge: TrimEdge, time: number): Project {
+  if (!Number.isFinite(time)) return project;
   return mapClip(project, clipId, (clip) => {
     let next: Clip;
     if (edge === 'start') {

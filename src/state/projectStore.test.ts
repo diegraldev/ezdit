@@ -45,6 +45,21 @@ describe('project store history', () => {
     useProjectStore.getState().setClipVolume('clip-mic', 0.2);
     expect(useProjectStore.getState().future).toHaveLength(0);
   });
+
+  it('records a split as a single undo entry', () => {
+    const screenClips = () =>
+      useProjectStore.getState().project.tracks.find((track) => track.id === 'track-screen')
+        ?.clips ?? [];
+
+    useProjectStore.getState().splitClip('clip-screen', 10);
+    expect(screenClips()).toHaveLength(2);
+    expect(useProjectStore.getState().past).toHaveLength(1);
+
+    useProjectStore.getState().undo();
+    expect(screenClips()).toHaveLength(1);
+    expect(screenClips()[0]?.start).toBe(0);
+    expect(screenClips()[0]?.duration).toBe(27);
+  });
 });
 
 describe('transactions', () => {
