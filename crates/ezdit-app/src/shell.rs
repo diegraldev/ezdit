@@ -247,7 +247,9 @@ fn media_panel(app: &App) -> El {
                     &icons::Mic,
                     "Record voiceover",
                     Size::Sm,
-                    |s: &mut App| s.toast_info("Voiceover", "Microphone capture arrives with T2."),
+                    |s: &mut App| {
+                        s.toast_info("Voiceover", "Microphone capture arrives with the recorder.")
+                    },
                 ))
                 .child(ui::icon_button(
                     &icons::Upload,

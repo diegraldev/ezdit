@@ -380,12 +380,16 @@ pub fn slider<S: 'static>(
         .h(22.0)
         .w_full()
         .items_center()
-        .on_drag(move |s, d, _| {
-            if d.phase == Phase::Move {
+        .on_drag(move |s, d, _| match d.phase {
+            // `dx` is the travel since the press, so anchor it to the value at the press rather
+            // than the value of the last frame.
+            Phase::Down => d.data = value,
+            Phase::Move => {
                 let width = d.w.max(1.0);
-                let next = (value + d.dx / width * span).clamp(min, max);
+                let next = (d.data + d.dx / width * span).clamp(min, max);
                 on_change(s, next);
             }
+            Phase::Up => {}
         })
         .child(
             row()
@@ -402,10 +406,12 @@ pub fn slider<S: 'static>(
         )
 }
 
-/// A numeric value that scrubs when dragged horizontally.
+/// A numeric value that scrubs when dragged horizontally. `value` is clamped to `min..=max`.
 pub fn scrub_number<S: 'static>(
     id: &'static str,
     value: f64,
+    min: f64,
+    max: f64,
     step: f64,
     suffix: &'static str,
     on_change: impl Fn(&mut S, f64) + 'static,
@@ -415,7 +421,8 @@ pub fn scrub_number<S: 'static>(
     el().key(id)
         .role("slider")
         .label(id)
-        .range_value(value, 0.0, 1.0)
+        .range_value(value, min, max)
+        .range_step(step)
         .h(24.0)
         .px(7.0)
         .radius(5.0)
@@ -426,11 +433,15 @@ pub fn scrub_number<S: 'static>(
         .hover_border(p.line_control)
         .motion(motion::CONTROL)
         .cursor(rune::Cursor::ResizeEw)
-        .on_drag(move |s, d, _| {
-            if d.phase == Phase::Move {
+        .on_drag(move |s, d, _| match d.phase {
+            // The scratch anchors the scrub to the value at the press, since `dx` is cumulative.
+            Phase::Down => d.data = value as f32,
+            Phase::Move => {
                 let whole = (d.dx as f64 / 4.0).round();
-                on_change(s, value + whole * step);
+                let next = (d.data as f64 + whole * step).clamp(min, max);
+                on_change(s, next);
             }
+            Phase::Up => {}
         })
         .child(
             text(shown)

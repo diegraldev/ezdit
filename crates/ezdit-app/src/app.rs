@@ -239,7 +239,7 @@ impl App {
     pub fn import_media(&mut self) {
         self.dev_toast(
             "Import media",
-            "The media library and file picker land in T3.4; the shell is ready for them.",
+            "The media library and file picker land in T3.5; the shell is ready for them.",
         );
     }
 
@@ -800,10 +800,12 @@ fn export_dialog(app: &App) -> Option<El> {
                         .child(ui::scrub_number(
                             "export-quality-number",
                             app.settings.quality as f64,
+                            10.0,
+                            100.0,
                             1.0,
                             "%",
                             |s: &mut App, value| {
-                                s.settings.quality = (value as f32).clamp(10.0, 100.0);
+                                s.settings.quality = value as f32;
                             },
                         )),
                 ),
@@ -1142,6 +1144,30 @@ mod tests {
         rt.frame(0.2);
         assert!(rt.find("media-panel").is_none(), "panel unmounts");
         assert!(rt.find("media-rail").is_some(), "rail replaces it");
+    }
+
+    #[test]
+    fn quality_slider_drag_anchors_to_the_press() {
+        let mut rt = runtime(1440.0, 900.0);
+        rt.update(|s, _| s.export_open = true);
+        rt.frame(0.05);
+        let (rect, _) = rt.presented("export-quality").expect("quality slider");
+        let (x, y, w, h) = (rect[0], rect[1], rect[2], rect[3]);
+        let (start_x, start_y) = (x + 2.0, y + h * 0.5);
+        rt.pointer_down(start_x, start_y);
+        rt.frame(0.1);
+        // Three cumulative moves must apply the travel once, not once per frame.
+        for step in 1..=3 {
+            rt.pointer_move(start_x - w * 0.1 * step as f32, start_y);
+            rt.frame(0.1 + f64::from(step) * 0.016);
+        }
+        rt.pointer_up(start_x - w * 0.3, start_y);
+        rt.frame(0.2);
+        let quality = rt.state.settings.quality;
+        assert!(
+            (45.0..=60.0).contains(&quality),
+            "30% left travel lands near 53, got {quality}"
+        );
     }
 
     #[test]
