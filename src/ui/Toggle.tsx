@@ -12,7 +12,7 @@ export interface ToggleProps {
   id?: string;
 }
 
-/** Accessible switch with an optional visible label row. */
+/** 28×16 switch: off is `raised`, on is steel, the thumb is always bone. */
 export function Toggle({
   checked,
   onCheckedChange,
@@ -26,9 +26,9 @@ export function Toggle({
   const generatedId = useId();
   const labelId = `${id ?? generatedId}-label`;
   const descriptionId = `${id ?? generatedId}-description`;
-  const track = size === 'sm' ? 'h-[18px] w-[30px]' : 'h-5 w-9';
+  const track = size === 'sm' ? 'h-4 w-7' : 'h-[18px] w-8';
   const knob = size === 'sm' ? 'size-3' : 'size-3.5';
-  const travel = size === 'sm' ? 'translate-x-3' : 'translate-x-4';
+  const travel = size === 'sm' ? 'translate-x-3' : 'translate-x-3.5';
 
   const button = (
     <button
@@ -42,19 +42,17 @@ export function Toggle({
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'relative inline-flex shrink-0 items-center rounded-full border transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40',
+        'relative inline-flex shrink-0 items-center rounded-full border transition-colors duration-[140ms] ease-[var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-40',
         track,
-        checked
-          ? 'border-accent/40 bg-accent/90'
-          : 'border-line-strong bg-white/[0.07] hover:bg-white/[0.1]',
-        className,
+        checked ? 'border-accent bg-accent' : 'border-line-strong bg-raised hover:bg-hover',
+        !label && !description && className,
       )}
     >
       <span
         className={cn(
-          'absolute left-[2px] rounded-full shadow-sm transition-transform duration-200 ease-[var(--ease-spring)]',
+          'absolute left-[2px] rounded-full bg-bone ring-1 ring-bone-ink/30 transition-transform duration-[140ms] ease-[var(--ease-out)]',
           knob,
-          checked ? `${travel} bg-accent-ink` : 'translate-x-0 bg-zinc-300',
+          checked ? travel : 'translate-x-0',
         )}
       />
     </button>
@@ -71,7 +69,7 @@ export function Toggle({
           </div>
         ) : null}
         {description ? (
-          <div id={descriptionId} className="text-[10.5px] leading-relaxed text-faint">
+          <div id={descriptionId} className="text-[10.5px] leading-4 text-faint">
             {description}
           </div>
         ) : null}

@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from './cn';
+import { overlayRoot } from './portal';
 
 type Side = 'top' | 'bottom' | 'left' | 'right';
 
@@ -43,6 +44,7 @@ interface Position {
 }
 
 const OFFSET = 8;
+const HIDE_DELAY = 90;
 
 function place(rect: DOMRect, side: Side): Position {
   if (side === 'top' || side === 'bottom') {
@@ -54,8 +56,8 @@ function place(rect: DOMRect, side: Side): Position {
 }
 
 /**
- * Hover/focus tooltip rendered in a portal so it never clips inside scrolling panels.
- * The trigger keeps its own handlers and ref; they are chained, not replaced.
+ * Hover/focus tooltip: 420ms in, 90ms out, 8px offset, opaque overlay surface.
+ * Portalled so it never clips inside scrolling panels or a modal dialog.
  */
 export function Tooltip({
   label,
@@ -68,39 +70,46 @@ export function Tooltip({
   const id = useId();
   const [position, setPosition] = useState<Position | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
-  const timer = useRef<number | null>(null);
+  const showTimer = useRef<number | null>(null);
+  const hideTimer = useRef<number | null>(null);
 
-  const clearTimer = useCallback(() => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
+  const clearTimers = useCallback(() => {
+    if (showTimer.current !== null) window.clearTimeout(showTimer.current);
+    if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+    showTimer.current = null;
+    hideTimer.current = null;
   }, []);
 
-  const hide = useCallback(() => {
-    clearTimer();
+  const hideNow = useCallback(() => {
+    clearTimers();
     setPosition(null);
-  }, [clearTimer]);
+  }, [clearTimers]);
 
   const show = useCallback(() => {
     if (disabled) return;
-    clearTimer();
-    timer.current = window.setTimeout(() => {
+    clearTimers();
+    showTimer.current = window.setTimeout(() => {
       if (!triggerRef.current) return;
       setPosition(place(triggerRef.current.getBoundingClientRect(), side));
     }, delay);
-  }, [clearTimer, delay, disabled, side]);
+  }, [clearTimers, delay, disabled, side]);
 
-  useEffect(() => hide, [hide]);
+  const scheduleHide = useCallback(() => {
+    clearTimers();
+    hideTimer.current = window.setTimeout(() => setPosition(null), HIDE_DELAY);
+  }, [clearTimers]);
+
+  useEffect(() => hideNow, [hideNow]);
 
   useEffect(() => {
     if (!position) return;
-    const onScroll = () => hide();
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onScroll);
+    window.addEventListener('scroll', hideNow, true);
+    window.addEventListener('resize', hideNow);
     return () => {
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('scroll', hideNow, true);
+      window.removeEventListener('resize', hideNow);
     };
-  }, [hide, position]);
+  }, [hideNow, position]);
 
   const trigger = cloneElement(children, {
     'aria-describedby': position ? id : children.props['aria-describedby'],
@@ -118,11 +127,11 @@ export function Tooltip({
     },
     onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => {
       children.props.onPointerLeave?.(event);
-      hide();
+      scheduleHide();
     },
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
       children.props.onPointerDown?.(event);
-      hide();
+      hideNow();
     },
     onFocus: (event: FocusEvent<HTMLElement>) => {
       children.props.onFocus?.(event);
@@ -130,39 +139,42 @@ export function Tooltip({
     },
     onBlur: (event: FocusEvent<HTMLElement>) => {
       children.props.onBlur?.(event);
-      hide();
+      hideNow();
     },
   });
 
-  const tooltip = position ? (
-    <div
-      id={id}
-      role="tooltip"
-      className={cn(
-        'pointer-events-none fixed z-[80] max-w-64 animate-fade-in rounded-md border border-line-strong bg-overlay/95 px-2 py-1 text-[11px] font-medium leading-snug text-ink shadow-[0_12px_30px_-12px_rgba(0,0,0,0.9)] backdrop-blur-sm',
-        className,
-      )}
-      style={{
-        top: position.top,
-        left: position.left,
-        transform:
-          position.placement === 'top'
-            ? 'translate(-50%, -100%)'
-            : position.placement === 'bottom'
-              ? 'translate(-50%, 0)'
-              : position.placement === 'left'
-                ? 'translate(-100%, -50%)'
-                : 'translate(0, -50%)',
-      }}
-    >
-      {label}
-    </div>
-  ) : null;
+  const root = position ? overlayRoot(triggerRef.current) : null;
+
+  const tooltip =
+    position && root ? (
+      <div
+        id={id}
+        role="tooltip"
+        className={cn(
+          'pointer-events-none fixed z-[80] max-w-64 animate-fade-micro rounded-[5px] border border-line-strong bg-overlay px-2 py-1 text-[11px] font-medium leading-4 text-ink shadow-popover',
+          className,
+        )}
+        style={{
+          top: position.top,
+          left: position.left,
+          transform:
+            position.placement === 'top'
+              ? 'translate(-50%, -100%)'
+              : position.placement === 'bottom'
+                ? 'translate(-50%, 0)'
+                : position.placement === 'left'
+                  ? 'translate(-100%, -50%)'
+                  : 'translate(0, -50%)',
+        }}
+      >
+        {label}
+      </div>
+    ) : null;
 
   return (
     <>
       {trigger}
-      {tooltip ? createPortal(tooltip, document.body) : null}
+      {root && tooltip ? createPortal(tooltip, root) : null}
     </>
   );
 }

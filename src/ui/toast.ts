@@ -16,9 +16,11 @@ export interface ToastItem extends Required<Pick<ToastInput, 'title' | 'tone' | 
   duration: number;
 }
 
-const MAX_TOASTS = 4;
+const MAX_TOASTS = 3;
 const listeners = new Set<() => void>();
 const timers = new Map<string, number>();
+const remaining = new Map<string, number>();
+const startedAt = new Map<string, number>();
 let items: ToastItem[] = [];
 let sequence = 0;
 
@@ -34,6 +36,8 @@ function clearTimer(id: string): void {
 
 function scheduleDismiss(id: string, duration: number): void {
   clearTimer(id);
+  remaining.set(id, duration);
+  startedAt.set(id, Date.now());
   if (duration <= 0) return;
   const timer = window.setTimeout(() => dismissToast(id), duration);
   timers.set(id, timer);
@@ -41,15 +45,34 @@ function scheduleDismiss(id: string, duration: number): void {
 
 export function dismissToast(id: string): void {
   clearTimer(id);
+  remaining.delete(id);
+  startedAt.delete(id);
   const next = items.filter((item) => item.id !== id);
   if (next.length === items.length) return;
   items = next;
   emit();
 }
 
+/** Stop the dismiss timer while the pointer rests on a toast. */
+export function pauseToast(id: string): void {
+  if (!timers.has(id)) return;
+  clearTimer(id);
+  const left = remaining.get(id) ?? 0;
+  const elapsed = Date.now() - (startedAt.get(id) ?? Date.now());
+  remaining.set(id, Math.max(400, left - elapsed));
+}
+
+/** Resume from the remaining duration, never from the full duration. */
+export function resumeToast(id: string): void {
+  if (timers.has(id)) return;
+  const left = remaining.get(id);
+  if (left === undefined) return;
+  scheduleDismiss(id, left);
+}
+
 export function showToast(input: ToastInput): string {
   const id = input.id ?? `toast-${Date.now().toString(36)}-${sequence++}`;
-  const defaults = input.tone === 'error' ? 8000 : 4800;
+  const defaults = input.tone === 'error' ? 8000 : 5000;
   const item: ToastItem = {
     id,
     title: input.title,
@@ -63,7 +86,11 @@ export function showToast(input: ToastInput): string {
     items = [...items, item];
     if (items.length > MAX_TOASTS) {
       const overflow = items.slice(0, items.length - MAX_TOASTS);
-      for (const dropped of overflow) clearTimer(dropped.id);
+      for (const dropped of overflow) {
+        clearTimer(dropped.id);
+        remaining.delete(dropped.id);
+        startedAt.delete(dropped.id);
+      }
       items = items.slice(-MAX_TOASTS);
     }
   } else {
@@ -104,6 +131,8 @@ export function useToasts(): ToastItem[] {
 /** Test-only reset so specs do not leak state between cases. */
 export function resetToasts(): void {
   for (const id of timers.keys()) clearTimer(id);
+  remaining.clear();
+  startedAt.clear();
   items = [];
   emit();
 }

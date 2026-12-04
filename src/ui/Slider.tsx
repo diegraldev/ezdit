@@ -19,7 +19,7 @@ export interface SliderProps {
   hideValue?: boolean;
 }
 
-/** Range input with a live fill and an optional label/value row. */
+/** 2px steel track, 10px bone thumb, live value in tabular mono. */
 export function Slider({
   label,
   value,
@@ -45,14 +45,16 @@ export function Slider({
       {label || !hideValue ? (
         <div className="mb-1.5 flex items-center justify-between gap-2">
           {label ? (
-            <label htmlFor={id} className="text-[11px] text-muted">
+            <label htmlFor={id} className="text-[11px] leading-4 text-muted">
               {label}
             </label>
           ) : (
             <span />
           )}
           {hideValue ? null : (
-            <span className="font-mono text-[10.5px] tabular-nums text-faint">{display}</span>
+            <span className="font-mono text-[10.5px] tabular-nums leading-4 text-faint">
+              {display}
+            </span>
           )}
         </div>
       ) : null}
@@ -68,7 +70,7 @@ export function Slider({
         aria-valuetext={display}
         onChange={(event) => onValueChange(Number(event.target.value))}
         style={style}
-        className={cn('block w-full', disabled && 'cursor-not-allowed')}
+        className="block w-full disabled:cursor-not-allowed"
       />
     </div>
   );

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from './cn';
+import { overlayRoot } from './portal';
 
 type Placement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end';
 
@@ -37,20 +38,12 @@ interface Coords {
 }
 
 const GAP = 6;
+const MARGIN = 8;
 
-function coordsFor(rect: DOMRect, placement: Placement): Coords {
-  const top = placement.startsWith('top') ? rect.top - GAP : rect.bottom + GAP;
-  const left = placement.endsWith('end') ? rect.right : rect.left;
-  return {
-    top,
-    left,
-    origin: `${placement.startsWith('top') ? 'bottom' : 'top'} ${
-      placement.endsWith('end') ? 'right' : 'left'
-    }`,
-  };
-}
-
-/** Anchored floating panel with outside-click and Escape dismissal. */
+/**
+ * Anchored floating panel: opaque `panel-raised`, 8px radius, 12px padding,
+ * 140ms pop, collision flip and focus-first. Portals into the top dialog.
+ */
 export function Popover({
   trigger,
   children,
@@ -78,8 +71,38 @@ export function Popover({
   const close = useCallback(() => setOpen(false), [setOpen]);
 
   const reposition = useCallback(() => {
-    if (!triggerRef.current) return;
-    setCoords(coordsFor(triggerRef.current.getBoundingClientRect(), placement));
+    const triggerElement = triggerRef.current;
+    if (!triggerElement) return;
+    const rect = triggerElement.getBoundingClientRect();
+    const panel = panelRef.current;
+    const width = panel?.offsetWidth ?? 240;
+    const height = panel?.offsetHeight ?? 0;
+
+    const belowTop = rect.bottom + GAP;
+    const aboveTop = rect.top - GAP - height;
+    const fitsBelow = belowTop + height <= window.innerHeight - MARGIN;
+    const fitsAbove = aboveTop >= MARGIN;
+    const preferTop = placement.startsWith('top');
+
+    let top = preferTop ? aboveTop : belowTop;
+    let originBlock = preferTop ? 'bottom' : 'top';
+    if (preferTop && !fitsAbove && fitsBelow) {
+      top = belowTop;
+      originBlock = 'top';
+    } else if (!preferTop && !fitsBelow && fitsAbove) {
+      top = aboveTop;
+      originBlock = 'bottom';
+    }
+    top = Math.max(MARGIN, Math.min(top, window.innerHeight - height - MARGIN));
+
+    let left = placement.endsWith('end') ? rect.right - width : rect.left;
+    left = Math.max(MARGIN, Math.min(left, window.innerWidth - width - MARGIN));
+
+    setCoords({
+      top,
+      left,
+      origin: `${originBlock} ${placement.endsWith('end') ? 'right' : 'left'}`,
+    });
   }, [placement]);
 
   useLayoutEffect(() => {
@@ -88,7 +111,14 @@ export function Popover({
       return;
     }
     reposition();
-    const frame = requestAnimationFrame(() => panelRef.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = panel.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      (focusable ?? panel).focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(frame);
   }, [isOpen, reposition]);
 
@@ -120,23 +150,30 @@ export function Popover({
     };
   }, [close, isOpen, reposition]);
 
-  const panel =
-    isOpen && coords ? (
-      <div
-        ref={panelRef}
-        id={panelId}
-        role="dialog"
-        aria-label={label}
-        tabIndex={-1}
-        className={cn(
-          'fixed z-[70] animate-scale-in rounded-xl border border-line-strong bg-panel-raised/95 p-3 text-ink shadow-[0_24px_70px_-20px_rgba(0,0,0,0.95)] outline-none backdrop-blur-xl',
-          className,
-        )}
-        style={{ top: coords.top, left: coords.left, transformOrigin: coords.origin }}
-      >
-        {typeof children === 'function' ? children(close) : children}
-      </div>
-    ) : null;
+  const root = isOpen ? overlayRoot(triggerRef.current) : null;
+
+  const panel = isOpen ? (
+    <div
+      ref={panelRef}
+      id={panelId}
+      role="dialog"
+      data-slot="popover"
+      aria-label={label}
+      tabIndex={-1}
+      className={cn(
+        'fixed z-[70] animate-pop-in rounded-md border border-line-strong bg-panel-raised p-3 text-ink shadow-popover outline-none',
+        className,
+      )}
+      style={{
+        top: coords?.top ?? 0,
+        left: coords?.left ?? 0,
+        transformOrigin: coords?.origin,
+        visibility: coords ? undefined : 'hidden',
+      }}
+    >
+      {typeof children === 'function' ? children(close) : children}
+    </div>
+  ) : null;
 
   return (
     <>
@@ -149,7 +186,7 @@ export function Popover({
         'aria-haspopup': 'dialog',
         'aria-controls': isOpen ? panelId : undefined,
       })}
-      {panel ? createPortal(panel, document.body) : null}
+      {root && panel ? createPortal(panel, root) : null}
     </>
   );
 }
