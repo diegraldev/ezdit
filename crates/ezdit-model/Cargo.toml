@@ -16,3 +16,6 @@ workspace = true
 ezdit-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
+# Fresh ids for ops that create clips/tracks and for migrated defaults.
+uuid = { version = "1.29", features = ["v4"] }
