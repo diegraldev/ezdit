@@ -1,7 +1,7 @@
 //! Media registry: copy or link source files, fingerprint them and relink missing assets.
 
 use crate::bundle::{copy_into_media, extension_of};
-use crate::{BundlePaths, ImportOutcome, MediaRegistry, StorageError};
+use crate::{BundlePaths, ImportOutcome, MediaRegistry, StorageError, is_safe_relative};
 use ezdit_core::AssetId;
 use ezdit_model::{AssetMetadata, MediaKind, Project, ProjectAsset};
 use std::fs::{self, File};
@@ -13,8 +13,9 @@ const FINGERPRINT_SAMPLE: u64 = 64 * 1024;
 
 /// Computes a stable fingerprint for a media file.
 ///
-/// The fingerprint mixes the file length, modification time and a sample of its leading bytes, so
-/// a replaced file is detected while a simple `touch` on an edited project still round-trips.
+/// The fingerprint mixes the file length, modification time and the first 64 KiB of bytes, so a
+/// replaced or truncated file is detected without hashing a whole video. The trade-off is that
+/// editing metadata (a `touch`) also reads as a change.
 pub fn fingerprint_file(path: &Path) -> Result<String, StorageError> {
     let metadata = fs::metadata(path).map_err(|error| StorageError::io(path, &error))?;
     if !metadata.is_file() {
@@ -149,6 +150,7 @@ impl FileRegistry {
         let path = entry
             .rel_path
             .as_deref()
+            .filter(|relative| is_safe_relative(Path::new(relative)))
             .map(|relative| self.paths.resolve_relative(Path::new(relative)))
             .or_else(|| entry.abs_path.as_deref().map(PathBuf::from))
             .ok_or_else(|| StorageError::MissingMedia {
@@ -319,7 +321,11 @@ pub fn delete_managed_file(
     let Some(relative) = asset.rel_path.as_deref() else {
         return Ok(false);
     };
-    let path = paths.resolve_relative(Path::new(relative));
+    let relative = Path::new(relative);
+    if !is_safe_relative(relative) {
+        return Ok(false);
+    }
+    let path = paths.resolve_relative(relative);
     if !path.starts_with(paths.media_dir()) {
         return Ok(false);
     }
@@ -445,5 +451,48 @@ mod tests {
         let seeded = FileRegistry::from_project(paths, &project);
         assert_eq!(seeded.assets().len(), 1);
         assert_eq!(seeded.assets()[0].id, AssetId::from("a1"));
+    }
+
+    #[test]
+    fn a_traversing_relative_path_is_never_resolved_or_deleted() {
+        let (dir, paths) = fixture();
+        let outside = dir.path().join("keep.txt");
+        fs::write(&outside, b"user data").expect("outside");
+
+        let asset = ProjectAsset {
+            id: AssetId::from("evil"),
+            name: "Evil".to_owned(),
+            rel_path: Some("media/../../keep.txt".to_owned()),
+            abs_path: None,
+            fingerprint: String::new(),
+            metadata: AssetMetadata {
+                kind: MediaKind::Video,
+                duration: 0.0,
+                width: 0,
+                height: 0,
+                fps: None,
+                video_codec: None,
+                audio_codec: None,
+                has_video: true,
+                has_audio: true,
+                rotation: 0,
+                sample_rate: None,
+                channels: None,
+                bitrate: None,
+                file_size: 0,
+                mime_type: "video/mp4".to_owned(),
+            },
+            extra: serde_json::Map::new(),
+        };
+        let mut project = Project::blank(ProjectId::from("p1"), "Demo");
+        project.assets = Some(vec![asset.clone()]);
+
+        let registry = FileRegistry::from_project(paths.clone(), &project);
+        assert!(matches!(
+            registry.media_path(&asset.id),
+            Err(StorageError::MissingMedia { .. })
+        ));
+        assert!(!delete_managed_file(&paths, &asset).expect("delete"));
+        assert!(outside.exists(), "files outside the bundle are untouched");
     }
 }

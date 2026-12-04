@@ -269,6 +269,18 @@ impl BundlePaths {
     }
 }
 
+/// Returns `true` when a stored relative path stays inside the bundle root.
+///
+/// `project.json` can be edited by hand, so a `relPath` such as `../../notes.txt` must never be
+/// resolved or deleted outside the bundle.
+#[must_use]
+pub(crate) fn is_safe_relative(relative: &Path) -> bool {
+    !relative.as_os_str().is_empty()
+        && relative
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+}
+
 /// The on-disk operations the UI needs from a project bundle.
 pub trait ProjectBundle {
     /// Writes the project atomically.

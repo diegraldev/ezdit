@@ -21,6 +21,7 @@ type SaveFn = Box<dyn Fn(&Project) -> Result<(), StorageError> + Send + 'static>
 enum Command {
     Schedule(Box<Project>),
     Flush(Sender<Result<(), StorageError>>),
+    Cancel,
     Stop,
 }
 
@@ -79,6 +80,17 @@ impl Autosave {
             .send(Command::Schedule(Box::new(project.clone())))
             .is_err()
         {
+            self.pending.store(false, Ordering::SeqCst);
+            self.set_status(SaveStatus::Error(
+                "Autosave stopped; save this project manually.".to_owned(),
+            ));
+        }
+    }
+
+    /// Drops the pending snapshot without writing it; a write already in flight finishes.
+    pub fn cancel(&self) {
+        self.pending.store(false, Ordering::SeqCst);
+        if self.sender.send(Command::Cancel).is_err() {
             self.set_status(SaveStatus::Error(
                 "Autosave stopped; save this project manually.".to_owned(),
             ));
@@ -187,6 +199,11 @@ fn run_worker(
                         let _ = reply.send(result);
                         break;
                     }
+                    Ok(Command::Cancel) => {
+                        pending = None;
+                        pending_flag.store(false, Ordering::SeqCst);
+                        break;
+                    }
                     Ok(Command::Stop) => return,
                     Err(RecvTimeoutError::Timeout) => {
                         let _ = save_pending(&mut pending, &save, status, pending_flag);
@@ -207,6 +224,7 @@ fn run_worker(
                 pending_flag.store(false, Ordering::SeqCst);
                 let _ = reply.send(Ok(()));
             }
+            Ok(Command::Cancel) => {}
             Ok(Command::Stop) | Err(_) => return,
         }
     }
@@ -327,6 +345,33 @@ mod tests {
             panic!("expected an error status");
         };
         assert!(message.contains("the disk went away"));
+    }
+
+    #[test]
+    fn cancel_discards_the_pending_snapshot_but_keeps_working() {
+        let saved = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = Arc::clone(&saved);
+        let autosave = Autosave::new(
+            move |project| {
+                sink.lock().expect("sink").push(project.name.clone());
+                Ok(())
+            },
+            Duration::from_millis(150),
+        )
+        .expect("autosave");
+
+        autosave.schedule(&project("discarded"));
+        autosave.cancel();
+        thread::sleep(Duration::from_millis(220));
+        assert!(saved.lock().expect("saved").is_empty());
+        assert!(!autosave.is_pending());
+
+        autosave.schedule(&project("kept"));
+        autosave.flush().expect("flush");
+        assert_eq!(
+            saved.lock().expect("saved").clone(),
+            vec!["kept".to_owned()]
+        );
     }
 
     #[test]

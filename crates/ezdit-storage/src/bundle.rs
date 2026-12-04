@@ -2,7 +2,7 @@
 
 use crate::atomic::{copy_atomic, ensure_dir, read_file, recover_stale_temps, write_atomic};
 use crate::registry::FileRegistry;
-use crate::{BundlePaths, ImportOutcome, ProjectBundle, StorageError};
+use crate::{BundlePaths, ImportOutcome, ProjectBundle, StorageError, is_safe_relative};
 use ezdit_core::AssetId;
 use ezdit_model::{PROJECT_VERSION, Project};
 use std::fs;
@@ -102,7 +102,8 @@ impl Bundle {
         let path = stored
             .rel_path
             .as_deref()
-            .map(|relative| self.paths.resolve_relative(Path::new(&relative)))
+            .filter(|relative| is_safe_relative(Path::new(relative)))
+            .map(|relative| self.paths.resolve_relative(Path::new(relative)))
             .or_else(|| stored.abs_path.as_deref().map(PathBuf::from))
             .ok_or_else(|| StorageError::MissingMedia {
                 asset: asset.to_string(),
