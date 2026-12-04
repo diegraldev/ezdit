@@ -57,6 +57,15 @@ impl Hub {
         self.session.load(Ordering::Relaxed)
     }
 
+    /// Number of paired editor sessions. The panel polls this to turn the
+    /// status pill from Listening to Connected without any extra plumbing.
+    pub fn connected_clients(&self) -> usize {
+        self.clients
+            .lock()
+            .map(|clients| clients.len())
+            .unwrap_or(0)
+    }
+
     pub fn set_session(&self, active: bool) {
         self.session.store(active, Ordering::Relaxed);
         println!(
@@ -191,5 +200,19 @@ mod tests {
         };
         assert!(relative);
         assert!(!absolute);
+    }
+
+    #[test]
+    fn tracks_paired_clients_for_the_status_panel() {
+        let hub = Hub::new("TEST-2345".into(), "test".into(), false);
+        assert_eq!(hub.connected_clients(), 0);
+        let (tx, _rx) = mpsc::sync_channel(8);
+        let first = hub.add_client(tx.clone());
+        let second = hub.add_client(tx);
+        assert_eq!(hub.connected_clients(), 2);
+        hub.remove_client(first);
+        assert_eq!(hub.connected_clients(), 1);
+        hub.remove_client(second);
+        assert_eq!(hub.connected_clients(), 0);
     }
 }

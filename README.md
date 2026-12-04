@@ -46,7 +46,8 @@ Requires Node 22.12+ and pnpm 11.
 ## Desktop mouse companion
 
 Browsers cannot see the pointer outside their tab. For global auto-zoom, run the optional
-`ezdit-companion` binary, paste its pairing token into **Record → Desktop mouse**, and record.
+`ezdit-companion` tray app (Linux also shows a compact panel); ezdit detects and pairs with it
+automatically, so there is no token to copy.
 See [docs/COMPANION.md](docs/COMPANION.md) for Linux (X11/Wayland), macOS and Windows permissions.
 
 ## Documentation

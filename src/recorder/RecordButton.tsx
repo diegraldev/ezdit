@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   type CompanionSettings,
   createCompanionTelemetryProvider,
+  discoverCompanion,
   isAutoZoomEnabled,
   loadCompanionSettings,
   saveAutoZoomEnabled,
@@ -72,6 +73,10 @@ export function RecordButton() {
   const root = useRef<HTMLDivElement | null>(null);
   const settingsButton = useRef<HTMLButtonElement | null>(null);
   const settingsPanel = useRef<HTMLDivElement | null>(null);
+  const companionRef = useRef(companion);
+  companionRef.current = companion;
+  const connectionRef = useRef(connection);
+  connectionRef.current = connection;
   const settingsPanelId = `rec-settings-${useId()}`;
   const companionTokenId = `rec-token-${useId()}`;
 
@@ -113,6 +118,92 @@ export function RecordButton() {
     return () => media.removeEventListener('devicechange', onChange);
   }, [refreshDevices]);
 
+  // Auto-pair: the companion answers /pair on its loopback port, so ezdit can
+  // pick up the token without asking the user to copy it. Probe on mount, on
+  // focus/visibility and when the settings open; keep a slow refresh only after
+  // the companion has been detected, and pause during a recording.
+  useEffect(() => {
+    if (snapshot) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    let probing = false;
+
+    const schedule = (delay: number) => {
+      if (cancelled) return;
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => void probe(), delay);
+    };
+
+    const probe = async () => {
+      if (cancelled) return;
+      if (probing) {
+        schedule(500);
+        return;
+      }
+      // Local-network permission prompts are tied to user activation. Wait for
+      // the first click/key press instead of surprising people on page load.
+      const activation = navigator.userActivation;
+      if (activation && !activation.hasBeenActive) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        schedule(20_000);
+        return;
+      }
+
+      probing = true;
+      try {
+        const found = await discoverCompanion();
+        if (cancelled) return;
+        const current = companionRef.current;
+
+        if (found) {
+          const tokenChanged = found.token !== current.token.trim();
+          const shouldEnable = current.enabled || !current.token.trim();
+          const next = { enabled: shouldEnable, token: found.token };
+          if (tokenChanged || next.enabled !== current.enabled) {
+            companionRef.current = next;
+            setCompanion(next);
+            saveCompanionSettings(next);
+          }
+          if (shouldEnable && (tokenChanged || connectionRef.current.phase !== 'connected')) {
+            setConnection({ phase: 'connecting' });
+            void testCompanionConnection({ token: found.token, url: found.url }).then((result) => {
+              if (cancelled) return;
+              setConnection(
+                result.ok
+                  ? { phase: 'connected', message: result.message }
+                  : { phase: 'error', message: result.message },
+              );
+            });
+          }
+          schedule(20_000);
+        } else {
+          setConnection((previous) =>
+            previous.phase === 'connected' ? { phase: 'idle' } : previous,
+          );
+          if (companionRef.current.enabled) schedule(20_000);
+        }
+      } finally {
+        probing = false;
+      }
+    };
+
+    const kick = () => schedule(0);
+    window.addEventListener('focus', kick);
+    window.addEventListener('pointerdown', kick, { once: true });
+    window.addEventListener('keydown', kick, { once: true });
+    document.addEventListener('visibilitychange', kick);
+    schedule(settingsOpen ? 0 : 700);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', kick);
+      window.removeEventListener('pointerdown', kick);
+      window.removeEventListener('keydown', kick);
+      document.removeEventListener('visibilitychange', kick);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [snapshot, settingsOpen]);
+
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => setSaved(null), 8000);
@@ -146,7 +237,10 @@ export function RecordButton() {
   const runConnectionTest = () => {
     const token = companion.token.trim();
     if (!token) {
-      setConnection({ phase: 'error', message: 'Enter the token shown by ezdit-companion.' });
+      setConnection({
+        phase: 'error',
+        message: 'Start ezdit-companion; ezdit pairs with it automatically.',
+      });
       return;
     }
     setConnection({ phase: 'connecting' });
@@ -168,11 +262,20 @@ export function RecordButton() {
 
   const start = async () => {
     if (starting || snapshot) return;
-    const companionToken = companion.token.trim();
+    let companionToken = companion.token.trim();
+    if (companion.enabled && !companionToken) {
+      const found = await discoverCompanion();
+      if (found) {
+        companionToken = found.token;
+        const next = { enabled: true, token: found.token };
+        setCompanion(next);
+        saveCompanionSettings(next);
+      }
+    }
     if (companion.enabled && !companionToken) {
       setSettingsOpen(true);
       setError(
-        'Desktop mouse is on but no companion token is set. Paste the token from ezdit-companion or turn Desktop mouse off.',
+        'Desktop mouse is on but ezdit-companion was not detected. Start the companion and try again, or turn Desktop mouse off.',
       );
       return;
     }
@@ -419,7 +522,7 @@ export function RecordButton() {
               </p>
               <Toggle
                 label="Use desktop companion"
-                description="Capture global clicks outside this tab."
+                description="Auto-detects ezdit-companion when it is running."
                 checked={companion.enabled}
                 onCheckedChange={(enabled) => updateCompanion({ enabled })}
               />
@@ -434,7 +537,7 @@ export function RecordButton() {
                   id={companionTokenId}
                   inputSize="sm"
                   value={companion.token}
-                  placeholder="ABCD-2345"
+                  placeholder="Detecting…"
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(event) => updateCompanion({ token: event.currentTarget.value })}
@@ -450,6 +553,11 @@ export function RecordButton() {
                 >
                   Test connection
                 </Button>
+                {connection.phase === 'connecting' ? (
+                  <p role="status" className="text-[10.5px] leading-4 text-muted">
+                    Detecting the companion…
+                  </p>
+                ) : null}
                 {connection.phase === 'connected' ? (
                   <p role="status" className="text-[10.5px] leading-4 text-success">
                     {connection.message}
@@ -466,7 +574,9 @@ export function RecordButton() {
                 <code className="rounded-xs bg-sunken px-1 py-0.5 font-mono text-[10px] text-muted">
                   ezdit-companion
                 </code>{' '}
-                and paste the token it prints. On Wayland, add your user to the{' '}
+                and ezdit will detect it automatically—no token to copy. You can also paste the
+                token shown in its panel or tray. If the browser asks for local network access,
+                allow it so ezdit can reach the loopback companion. On Wayland, add your user to the{' '}
                 <code className="rounded-xs bg-sunken px-1 py-0.5 font-mono text-[10px] text-muted">
                   input
                 </code>{' '}
