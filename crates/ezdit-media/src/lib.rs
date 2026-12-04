@@ -6,12 +6,33 @@
 
 #![forbid(unsafe_code)]
 
+mod audio;
+mod cache;
+mod color;
+mod decode;
+mod engine;
+mod filmstrip;
+pub mod filmstrip_math;
+pub mod fingerprint;
+pub mod frame_math;
+mod image_source;
+mod media_kind;
+mod probe;
+pub mod waveform_math;
+
 use ezdit_core::AssetId;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use thiserror::Error;
 
+pub use color::{ColorInfo, ColorMatrix, ColorRange, ColorTransfer};
+pub use engine::MediaEngine;
 pub use ezdit_model::{AssetMetadata, MediaKind, Rotation};
+pub use frame_math::{
+    DEFAULT_FRAME_CACHE_BYTES, DEFAULT_FRAME_CACHE_ENTRIES, DEFAULT_LOOK_AHEAD_FRAMES, frame_key,
+};
+pub use waveform_math::{MAX_PEAK_BUCKETS, MIN_PEAK_BUCKETS, PEAKS_PER_SECOND};
 
 #[cfg(feature = "demo")]
 pub mod demo;
@@ -44,9 +65,54 @@ pub enum MediaError {
         message: String,
     },
 
+    /// The asset was not registered with the engine.
+    #[error("That media asset is no longer in the project.")]
+    NotFound,
+
+    /// The asset has no video track.
+    #[error("\"{name}\" has no video frames.")]
+    NoVideo {
+        /// Asset display name.
+        name: String,
+    },
+
+    /// The asset has no audio track.
+    #[error("\"{name}\" has no audio track.")]
+    NoAudio {
+        /// Asset display name.
+        name: String,
+    },
+
+    /// A derived cache file could not be written.
+    #[error("Could not write the media cache in {path}: {message}")]
+    Cache {
+        /// Cache directory involved.
+        path: String,
+        /// Underlying reason.
+        message: String,
+    },
+
     /// The request was cancelled by the caller.
     #[error("The media operation was cancelled.")]
     Cancelled,
+}
+
+impl MediaError {
+    /// Builds a [`MediaError::Open`] from a path and any error display.
+    pub(crate) fn open(path: &Path, error: impl std::fmt::Display) -> Self {
+        Self::Open {
+            path: path.display().to_string(),
+            message: error.to_string(),
+        }
+    }
+
+    /// Builds a [`MediaError::Decode`] at a source time.
+    pub(crate) fn decode(time: f64, error: impl std::fmt::Display) -> Self {
+        Self::Decode {
+            time,
+            message: error.to_string(),
+        }
+    }
 }
 
 /// Decoded pixels handed to the renderer.
@@ -84,13 +150,32 @@ impl FramePixels {
             }
         }
     }
+
+    /// Returns the approximate decoded size in bytes.
+    #[must_use]
+    pub fn byte_len(&self) -> usize {
+        match self {
+            Self::Rgba8 { pixels, .. } => pixels.len(),
+            Self::Nv12 { y, uv, .. } => y.len() + uv.len(),
+        }
+    }
+
+    /// Returns the RGBA bytes when this is an RGBA frame.
+    #[must_use]
+    pub fn as_rgba(&self) -> Option<&[u8]> {
+        match self {
+            Self::Rgba8 { pixels, .. } => Some(pixels),
+            Self::Nv12 { .. } => None,
+        }
+    }
 }
 
 /// A borrowed handle to a decoded frame.
 ///
-/// The provider keeps its own reference while the frame is cached, so callers may use the pixels
-/// for as long as they hold the lease. Call [`FrameLease::release`] when done.
-#[derive(Debug)]
+/// The cache keeps its own reference while the frame is cached, so callers may use the pixels for
+/// as long as they hold the lease. The pixels stay alive even when the cache evicts the entry;
+/// they are freed when the last lease is dropped.
+#[derive(Clone, Debug)]
 pub struct FrameLease {
     /// Asset the frame came from.
     pub asset_id: AssetId,
@@ -100,14 +185,16 @@ pub struct FrameLease {
     pub duration: f64,
     /// `true` when this really is the frame at the requested time.
     pub exact: bool,
-    /// Decoded pixels.
-    pub pixels: FramePixels,
+    /// Decoded pixels. Cheap to clone; the bytes are shared.
+    pub pixels: Arc<FramePixels>,
+    /// Colour matrix and transfer function from the stream/frame metadata.
+    pub color: ColorInfo,
 }
 
 impl FrameLease {
-    /// Releases the lease back to the cache.
+    /// Releases the lease back to the cache. The lease is also released on drop.
     pub fn release(self) {
-        // The real cache returns its slot here; the contract is deliberately consuming.
+        drop(self);
     }
 
     /// Returns the frame size in pixels.
@@ -166,6 +253,8 @@ pub struct FilmstripFrame {
     pub time: f64,
     /// Encoded PNG bytes written to the bundle cache.
     pub png: Vec<u8>,
+    /// File written under the bundle's `cache/` directory, when one is configured.
+    pub path: Option<PathBuf>,
 }
 
 /// A filmstrip for a clip's source.
@@ -246,6 +335,16 @@ pub struct AudioDecodeOptions {
     pub end: Option<f64>,
 }
 
+/// How a frame request should trade latency for exactness.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameRequest {
+    /// Decode the exact frame displayed at the requested time.
+    #[default]
+    Exact,
+    /// Return the nearest preceding keyframe first, then warm the exact frame.
+    Scrub,
+}
+
 /// The media-engine seam consumed by render, audio, export and the UI.
 ///
 /// Implementations must be safe to call from several worker threads.
@@ -275,80 +374,6 @@ pub trait MediaProvider: Send + Sync {
         asset: &AssetId,
         options: &AudioDecodeOptions,
     ) -> Result<AudioBuffer, MediaError>;
-}
-
-/// The FFmpeg-backed engine. Construction is lazy and cheap; decoding allocates workers on demand.
-pub struct MediaEngine {
-    options: MediaEngineOptions,
-    cache_dir: Option<PathBuf>,
-}
-
-impl MediaEngine {
-    /// Creates an engine with cache options.
-    #[must_use]
-    pub fn new(options: MediaEngineOptions) -> Self {
-        Self {
-            options,
-            cache_dir: None,
-        }
-    }
-
-    /// Sets where regenerable caches (filmstrips, peaks) are written.
-    pub fn set_cache_dir(&mut self, path: Option<PathBuf>) {
-        self.cache_dir = path;
-    }
-
-    /// Returns the configured options.
-    #[must_use]
-    pub fn options(&self) -> &MediaEngineOptions {
-        &self.options
-    }
-
-    /// Returns the current cache directory.
-    #[must_use]
-    pub fn cache_dir(&self) -> Option<&Path> {
-        self.cache_dir.as_deref()
-    }
-}
-
-impl MediaProvider for MediaEngine {
-    fn probe(&self, path: &Path) -> Result<AssetMetadata, MediaError> {
-        let _ = path;
-        unimplemented!("T2.1 implements FFmpeg probing")
-    }
-
-    fn frame_lease(&self, asset: &AssetId, source_time: f64) -> Result<FrameLease, MediaError> {
-        let _ = (asset, source_time);
-        unimplemented!("T2.1 implements decoding")
-    }
-
-    fn prefetch(&self, asset: &AssetId, from: f64, frames: usize) -> Result<(), MediaError> {
-        let _ = (asset, from, frames);
-        unimplemented!("T2.1 implements prefetching")
-    }
-
-    fn filmstrip(
-        &self,
-        asset: &AssetId,
-        options: &FilmstripOptions,
-    ) -> Result<Filmstrip, MediaError> {
-        let _ = (asset, options);
-        unimplemented!("T2.1 implements filmstrips")
-    }
-
-    fn waveform(&self, asset: &AssetId, options: &WaveformOptions) -> Result<Waveform, MediaError> {
-        let _ = (asset, options);
-        unimplemented!("T2.1 implements waveforms")
-    }
-
-    fn decode_audio(
-        &self,
-        asset: &AssetId,
-        options: &AudioDecodeOptions,
-    ) -> Result<AudioBuffer, MediaError> {
-        let _ = (asset, options);
-        unimplemented!("T2.1 implements audio decode")
-    }
 }
 
 /// Fingerprint used to reuse persisted caches: name, size and last-modified time.
@@ -385,5 +410,6 @@ mod tests {
             pixels: vec![0; 32],
         };
         assert_eq!(pixels.size(), (4, 2));
+        assert_eq!(pixels.byte_len(), 32);
     }
 }

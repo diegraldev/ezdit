@@ -102,6 +102,8 @@ jobs:
         run: |
           vcpkg install ffmpeg:x64-windows
           "FFMPEG_DIR=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows" >> $env:GITHUB_ENV
+          # FFmpeg is linked dynamically here, so the media tests need its DLLs on PATH.
+          "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" >> $env:GITHUB_PATH
 
       - uses: taiki-e/install-action@v2
         with:

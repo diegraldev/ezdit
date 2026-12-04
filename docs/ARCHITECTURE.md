@@ -722,6 +722,29 @@ Cross-crate contracts are traits so engines and UI can be developed in parallel:
 The `ezdit-media` `demo` feature (enabled by default) renders procedural screen and webcam frames
 from the ported `demoScene.ts`, so preview, render and UI work without FFmpeg.
 
+#### Media engine (T2.1)
+
+`MediaEngine` owns the asset registry, one serialised FFmpeg decoder worker per asset and a
+byte-budgeted frame cache. Decoding always happens off the caller's thread; the UI only receives
+prepared frames.
+
+- `import(path)` probes and registers a file; `register(id, path, metadata)` restores a project
+  asset. `probe(path)` is also available through `MediaProvider`.
+- `get_frame` / `get_frame_lease` decode the exact frame at a source time, `scrub_frame` returns the
+  preceding keyframe first and warms the exact frame in the background, and `prefetch` decodes a
+  short look-ahead run.
+- `FrameLease.pixels` is an `Arc<FramePixels>`: cloning it is cheap, and the bytes stay valid after
+  the cache evicts the entry until the last lease is dropped. `FrameLease.color` carries the
+  `ColorMatrix`, `ColorTransfer` and `ColorRange` read from the stream, with a resolution-based
+  fallback only when the stream says `unspecified`; never assume BT.709.
+- `filmstrip` writes PNG thumbnails under the configured bundle `cache/` directory, `waveform`
+  returns interleaved min/max peaks and `decode_audio` returns interleaved f32 PCM for a range.
+- Decode work runs on the asset's worker thread, but `get_frame`, `scrub_frame`, `prefetch`,
+  `filmstrip` and `decode_audio` wait for the answer on the calling thread. Call them from a
+  decode/render worker, never the UI thread; cache hits stay synchronous and cheap.
+- Software decode is the default. `decode::try_hardware_decoder` is the single hwaccel seam;
+  FFmpeg 9.1 in this workspace exposes no hardware API yet, so every file takes the software path.
+
 ### ML captions
 
 `ezdit-ml` exposes the caption pipeline as plain synchronous functions and one worker-friendly
