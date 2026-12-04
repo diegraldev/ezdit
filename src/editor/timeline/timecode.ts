@@ -8,10 +8,23 @@ export function formatTimecode(seconds: number, withCentis = false): string {
   return withCentis ? `${base}.${String(centis).padStart(2, '0')}` : base;
 }
 
-/** Format seconds as `0:00` (used in the timeline ruler). */
-export function formatRulerTime(seconds: number): string {
+/**
+ * Format seconds for the ruler. Pass `fractionDigits` to show a decimal when
+ * the zoom level needs sub-second ticks.
+ */
+export function formatRulerTime(seconds: number, fractionDigits = 0): string {
   const safe = Math.max(0, seconds);
   const minutes = Math.floor(safe / 60);
   const secs = Math.floor(safe % 60);
-  return `${minutes}:${String(secs).padStart(2, '0')}`;
+  const base = `${minutes}:${String(secs).padStart(2, '0')}`;
+  if (fractionDigits <= 0) return base;
+  const fraction = Math.floor((safe % 1) * 10 ** fractionDigits);
+  return `${base}.${String(fraction).padStart(fractionDigits, '0')}`;
+}
+
+/** Compact duration label for clip headers. */
+export function formatDuration(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  if (safe >= 60) return formatRulerTime(safe, safe < 600 ? 1 : 0);
+  return `${safe.toFixed(1)}s`;
 }
