@@ -2,13 +2,23 @@
 
 # ezdit
 
-A fast, beautiful video editor for software demos that runs entirely in your browser.
-Record your screen, webcam, mic and system audio; add auto-zoom, a custom cursor, backgrounds,
-word-level subtitles and webcam background removal; export a hardware-encoded MP4. No uploads.
+**https://ezdit.gotors.dev** — a fast, local-first video editor for software demos. Record your
+screen, webcam, mic and system audio; edit with auto-zoom, cursor effects, backgrounds, word-level
+subtitles and webcam background removal; export a hardware-encoded MP4. Nothing is uploaded.
 
-> **Status:** early scaffold. The editor shell, WebGL2 preview, timeline model, recorder panel,
-> auto-zoom planner, ML adapters and MP4 exporter are in place; the first end-to-end capture →
-> edit → export flow is milestone 3.
+## What it does
+
+- **Record** screen, tab or window, webcam, microphone and system audio, with a floating control
+  panel and chunked writes to OPFS.
+- **Auto-zoom** from real clicks: the desktop companion streams global mouse telemetry, the editor
+  turns click clusters into editable zoom blocks on the Effects lane.
+- **Look**: animated backgrounds, padding, shadows, device frames, webcam shapes and a virtual
+  green screen (on-device matte).
+- **Captions**: word-level transcripts, editable in the timeline and burned into preview/export.
+- **Edit**: multi-track timeline, split, trim, snapping, fades, crossfade, voiceover, blur and
+  redaction blocks.
+- **Export**: frame-accurate WebCodecs pipeline to H.264/AAC MP4 (VP9/Opus WebM fallback), 16:9,
+  9:16 or 1:1, with synced audio mixdown, progress, ETA and cancel.
 
 ## Quick start
 
@@ -30,12 +40,19 @@ Requires Node 22.12+ and pnpm 11.
 | `pnpm test`      | Vitest unit tests                      |
 | `pnpm test:e2e`  | Playwright smoke tests                 |
 
+## Desktop mouse companion
+
+Browsers cannot see the pointer outside their tab. For global auto-zoom, run the optional
+`ezdit-companion` binary, paste its pairing token into **Record → Desktop mouse**, and record.
+See [docs/COMPANION.md](docs/COMPANION.md) for Linux (X11/Wayland), macOS and Windows permissions.
+
 ## Documentation
 
 - [Product requirements](docs/PRODUCT.md)
 - [Stack and rationale](docs/STACK.md)
 - [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap and parallel workstreams](docs/ROADMAP.md)
+- [Roadmap](docs/ROADMAP.md)
+- [UI direction](docs/UI_PLAN.md)
 - [Agent conventions](AGENTS.md)
 
 ## Stack at a glance
