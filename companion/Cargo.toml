@@ -1,0 +1,29 @@
+[package]
+name = "ezdit-companion"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Opt-in desktop input telemetry bridge for the ezdit browser editor"
+license = "MIT"
+repository = "https://github.com/diegraldev/ezdit"
+publish = false
+
+[dependencies]
+ctrlc = "3.4"
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tungstenite = "0.30"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+rdev = "0.5"
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+rdev = "0.5"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+strip = true
