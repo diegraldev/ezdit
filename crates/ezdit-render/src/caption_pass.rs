@@ -1,0 +1,342 @@
+//! Burned-in captions, ported from `captionPass.ts` + `CAPTION_VERTEX`/`CAPTION_FRAGMENT`.
+//!
+//! Text is rasterised into one CPU buffer and uploaded to a GPU texture only when the active
+//! caption set, its style, the highlighted word or the texture size changes. Between those
+//! changes the compositor reuses the texture and updates one opacity uniform, so scrubbing and
+//! 60 fps playback never re-rasterise or re-upload.
+
+use crate::RenderError;
+use crate::text::{RasterImage, TextFace, TextQuad, TextRasterizer, TextSurface, parse_color};
+use ezdit_model::{Caption, CaptionFont};
+use ezdit_scene::{
+    CaptionLayoutOptions, active_word_index, caption_fade_alpha, layout_caption_blocks,
+};
+
+/// Caption text is rasterised at project resolution, capped like a 1080p master.
+pub(crate) const MAX_TEXTURE_WIDTH: f64 = 1920.0;
+
+/// Graphite & Bone palette used by burned-in captions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CaptionTheme {
+    /// Inactive words.
+    pub text: [f32; 4],
+    /// Karaoke word.
+    pub active_word: [f32; 4],
+    /// Translucent plate behind the block.
+    pub plate: [f32; 4],
+    /// Hairline around the plate.
+    pub plate_stroke: [f32; 4],
+}
+
+impl Default for CaptionTheme {
+    fn default() -> Self {
+        Self {
+            text: parse_color("#e9e4d8"),
+            active_word: parse_color("#a9bcc9"),
+            plate: parse_color("rgba(8, 10, 13, 0.78)"),
+            plate_stroke: parse_color("rgba(233, 228, 216, 0.1)"),
+        }
+    }
+}
+
+fn face_for(font: CaptionFont) -> TextFace {
+    match font {
+        CaptionFont::Mono => TextFace::Mono,
+        CaptionFont::Sans | CaptionFont::Serif => TextFace::Sans,
+    }
+}
+
+/// The caption rasteriser and its reusable GPU surface.
+pub(crate) struct CaptionPass {
+    rasterizer: TextRasterizer,
+    image: RasterImage,
+    surface: TextSurface,
+    quad: TextQuad,
+    active: Vec<Caption>,
+    active_words: Vec<i32>,
+    fingerprints: Vec<u64>,
+    cached: Vec<u64>,
+    cached_scale: f64,
+    cached_theme: CaptionTheme,
+    cached_width: u32,
+    cached_height: u32,
+}
+
+impl CaptionPass {
+    pub(crate) fn new(device: &wgpu::Device) -> Result<Self, RenderError> {
+        Ok(Self {
+            rasterizer: TextRasterizer::new()?,
+            image: RasterImage {
+                width: 0,
+                height: 0,
+                pixels: Vec::new(),
+            },
+            surface: TextSurface::new(),
+            quad: TextQuad::new(device),
+            active: Vec::new(),
+            active_words: Vec::new(),
+            fingerprints: Vec::new(),
+            cached: Vec::new(),
+            cached_scale: f64::NAN,
+            cached_theme: CaptionTheme::default(),
+            cached_width: 0,
+            cached_height: 0,
+        })
+    }
+
+    fn texture_size(canvas_width: f64, canvas_height: f64) -> (u32, u32) {
+        let project_width = canvas_width.max(1.0);
+        let project_height = canvas_height.max(1.0);
+        let width = project_width.min(MAX_TEXTURE_WIDTH).round().max(1.0);
+        let height = (width * project_height / project_width).round().max(1.0);
+        (width as u32, height as u32)
+    }
+
+    fn changed(&self, width: u32, height: u32, scale: f64, theme: &CaptionTheme) -> bool {
+        if width != self.cached_width || height != self.cached_height {
+            return true;
+        }
+        if scale != self.cached_scale || theme != &self.cached_theme {
+            return true;
+        }
+        self.fingerprints.len() != self.cached.len()
+            || self
+                .fingerprints
+                .iter()
+                .zip(&self.cached)
+                .any(|(live, cached)| live != cached)
+    }
+
+    /// Collects active captions and updates the texture when their identity changes.
+    ///
+    /// Returns the combined fade opacity, or 0 when nothing is visible.
+    #[allow(clippy::too_many_arguments)]
+    fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        captions: &[Caption],
+        time: f64,
+        scale: f64,
+        theme: &CaptionTheme,
+        canvas_width: f64,
+        canvas_height: f64,
+    ) -> f64 {
+        self.active_words.clear();
+        self.fingerprints.clear();
+        let mut opacity = 1.0f64;
+        for caption in captions {
+            if time < caption.start || time >= caption.end {
+                continue;
+            }
+            let word = active_word_index(caption, time);
+            self.active_words.push(word);
+            self.fingerprints.push(caption_fingerprint(caption, word));
+            opacity = opacity.min(caption_fade_alpha(caption, time, 0.12));
+        }
+        if self.fingerprints.is_empty() {
+            return 0.0;
+        }
+
+        let (width, height) = Self::texture_size(canvas_width, canvas_height);
+        if self.changed(width, height, scale, theme) {
+            self.active.clear();
+            for caption in captions {
+                if time >= caption.start && time < caption.end {
+                    self.active.push(caption.clone());
+                }
+            }
+            self.rasterise(width, height, scale, theme);
+            self.surface.upload(device, queue, &self.image);
+            self.cached.clear();
+            self.cached.extend_from_slice(&self.fingerprints);
+            self.cached_scale = scale;
+            self.cached_theme = *theme;
+            self.cached_width = width;
+            self.cached_height = height;
+        }
+        opacity
+    }
+
+    fn rasterise(&mut self, width: u32, height: u32, scale: f64, theme: &CaptionTheme) {
+        self.image.resize(width, height);
+        let rasterizer = &self.rasterizer;
+        let measure = |text: &str, style: &ezdit_scene::ResolvedCaptionStyle| {
+            rasterizer.measure(face_for(style.font), style.size, text)
+        };
+        let mut options = CaptionLayoutOptions::new(f64::from(width), f64::from(height), &measure);
+        options.scale = if scale > 0.0 { scale } else { 1.0 };
+        let blocks = layout_caption_blocks(&self.active, &options);
+        for (index, block) in blocks.iter().enumerate() {
+            let active_word = self.active_words.get(index).copied().unwrap_or(-1);
+            let style = block.style;
+            self.image.rounded_rect(
+                block.x,
+                block.y,
+                block.width,
+                block.height,
+                block.radius,
+                theme.plate,
+                Some(theme.plate_stroke),
+            );
+            let face = face_for(style.font);
+            for (line_index, line) in block.lines.iter().enumerate() {
+                let line_x = block.x + (block.width - line.width) * 0.5;
+                let line_center =
+                    block.y + block.padding_y + block.line_height * (line_index as f64 + 0.5);
+                let baseline = self
+                    .rasterizer
+                    .middle_baseline(face, style.size, line_center);
+                for token in &line.tokens {
+                    let highlighted = token.word_index >= 0 && token.word_index == active_word;
+                    let color = if highlighted {
+                        theme.active_word
+                    } else {
+                        theme.text
+                    };
+                    self.rasterizer.draw_text(
+                        &mut self.image,
+                        face,
+                        style.size,
+                        &token.text,
+                        line_x + token.x,
+                        baseline,
+                        color,
+                        true,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Draws the cached caption texture over a target rect.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        captions: &[Caption],
+        time: f64,
+        scale: f64,
+        theme: &CaptionTheme,
+        canvas_width: f64,
+        canvas_height: f64,
+        rect: [f32; 4],
+        resolution: [f32; 2],
+        blackout: f64,
+        target: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) {
+        let opacity = self.prepare(
+            device,
+            queue,
+            captions,
+            time,
+            scale,
+            theme,
+            canvas_width,
+            canvas_height,
+        );
+        if opacity <= 0.002 {
+            return;
+        }
+        let fade = opacity * (1.0 - blackout).max(0.0);
+        if fade <= 0.002 {
+            return;
+        }
+        let Some(view) = self.surface.view.as_ref() else {
+            return;
+        };
+        self.quad.draw(
+            device,
+            queue,
+            encoder,
+            view,
+            rect,
+            resolution,
+            fade as f32,
+            target,
+            load,
+        );
+    }
+}
+
+/// Stable, allocation-free fingerprint of a caption and its highlighted word.
+///
+/// The caption pass re-rasterises only when this value changes.
+#[must_use]
+pub fn caption_fingerprint(caption: &Caption, active_word: i32) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    caption.id.hash(&mut hasher);
+    caption.text.hash(&mut hasher);
+    caption.start.to_bits().hash(&mut hasher);
+    caption.end.to_bits().hash(&mut hasher);
+    for word in &caption.words {
+        word.text.hash(&mut hasher);
+        word.start.to_bits().hash(&mut hasher);
+        word.end.to_bits().hash(&mut hasher);
+    }
+    if let Some(style) = &caption.style {
+        style.size.to_bits().hash(&mut hasher);
+        std::mem::discriminant(&style.font).hash(&mut hasher);
+        std::mem::discriminant(&style.position).hash(&mut hasher);
+        style.highlight_word.hash(&mut hasher);
+    }
+    active_word.hash(&mut hasher);
+    hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caption(id: &str, start: f64, end: f64, text: &str) -> Caption {
+        Caption {
+            id: ezdit_model::CaptionId::from(id),
+            start,
+            end,
+            text: text.to_owned(),
+            words: vec![ezdit_model::CaptionWord {
+                text: text.to_owned(),
+                start,
+                end,
+            }],
+            style: None,
+            extra: Default::default(),
+        }
+    }
+
+    #[test]
+    fn texture_size_caps_at_1080p_master_width() {
+        assert_eq!(CaptionPass::texture_size(3840.0, 2160.0), (1920, 1080));
+        assert_eq!(CaptionPass::texture_size(640.0, 360.0), (640, 360));
+    }
+
+    #[test]
+    fn default_theme_matches_graphite_and_bone() {
+        let theme = CaptionTheme::default();
+        assert!((theme.active_word[2] - 201.0 / 255.0).abs() < 1e-5);
+        assert!((theme.plate[3] - 0.78).abs() < 1e-5);
+    }
+
+    #[test]
+    fn fingerprints_change_with_the_active_word() {
+        let caption = caption("c", 0.0, 2.0, "hello world");
+        let first = caption_fingerprint(&caption, 0);
+        let second = caption_fingerprint(&caption, 1);
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn inactive_captions_are_not_visible() {
+        let captions = [caption("c", 2.0, 3.0, "later")];
+        let opacity = captions
+            .iter()
+            .map(|caption| caption_fade_alpha(caption, 0.5, 0.12))
+            .fold(1.0f64, f64::min);
+        assert_eq!(opacity, 0.0);
+    }
+}

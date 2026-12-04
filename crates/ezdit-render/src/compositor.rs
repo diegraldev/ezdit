@@ -5,13 +5,22 @@
 //! target.
 
 use crate::background::{BackgroundPass, BlurChain, blur_levels_for};
+use crate::blur_pass::BlurPass;
+use crate::caption_pass::CaptionPass;
+use crate::cursor_pass::{CursorDrawInput, CursorPass};
 use crate::fade::FadePass;
+use crate::keystroke_pass::KeystrokePass;
 use crate::layers::LayerPass;
+use crate::post::{PostParams, PostPass};
 use crate::targets::TargetSet;
 use crate::texture::{MatteCache, TextureCache, TextureHandle};
 use crate::{FrameSource, RenderError, RenderOptions, RenderTarget};
-use ezdit_core::Viewport;
-use ezdit_scene::Scene;
+use ezdit_core::{Point, Viewport};
+use ezdit_scene::blur::{BlurContext, write_blur_sample};
+use ezdit_scene::math::MotionBlurSample;
+use ezdit_scene::math::write_motion_blur_sample;
+use ezdit_scene::{BlurSample, Scene};
+use tracing::warn;
 
 /// Adaptive preview resolutions, from full quality down to half.
 pub const RENDER_SCALES: [f64; 4] = [1.0, 0.85, 0.7, 0.55];
@@ -146,6 +155,16 @@ pub struct Compositor {
     layers: LayerPass,
     fade: FadePass,
     present: PresentPass,
+    post: PostPass,
+    cursor: CursorPass,
+    captions: Option<CaptionPass>,
+    keystrokes: Option<KeystrokePass>,
+    blur_pass: Option<BlurPass>,
+    cursor_input: CursorDrawInput,
+    post_params: PostParams,
+    motion_blur: MotionBlurSample,
+    blur_sample: BlurSample,
+    blur_context: BlurContext,
     layer_textures: Vec<Option<TextureHandle>>,
     layer_mattes: Vec<Option<crate::texture::MatteHandle>>,
 }
@@ -159,6 +178,8 @@ impl Compositor {
         let layers = LayerPass::new(&device);
         let fade = FadePass::new(&device);
         let present = PresentPass::new(&device);
+        let post = PostPass::new(&device);
+        let cursor = CursorPass::new(&device);
         Self {
             device,
             queue,
@@ -172,6 +193,16 @@ impl Compositor {
             layers,
             fade,
             present,
+            post,
+            cursor,
+            captions: None,
+            keystrokes: None,
+            blur_pass: None,
+            cursor_input: CursorDrawInput::default(),
+            post_params: PostParams::default(),
+            motion_blur: MotionBlurSample::default(),
+            blur_sample: BlurSample::default(),
+            blur_context: BlurContext::default(),
             layer_textures: Vec::new(),
             layer_mattes: Vec::new(),
         }
@@ -217,8 +248,12 @@ impl Compositor {
             self.width = width;
             self.height = height;
             self.targets = Some(TargetSet::new(&self.device, width, height)?);
-            // Views from the previous target set are gone; never reuse their bind group.
+            // Views from the previous target set are gone; never reuse their bind groups.
             self.present.cached = None;
+            self.post.invalidate();
+            if let Some(pass) = self.blur_pass.as_mut() {
+                pass.invalidate();
+            }
         }
         Ok(())
     }
@@ -366,15 +401,167 @@ impl Compositor {
             );
         }
 
-        {
-            self.present.present(
-                &self.device,
-                &mut encoder,
-                &targets.scene.view,
-                target.view,
-                target.format,
-            );
+        // Post pass: camera motion blur and the zoom spotlight. It reads the composited scene
+        // without a flip so overlays share its y-down pixel space.
+        write_motion_blur_sample(
+            &mut self.motion_blur,
+            &scene.camera,
+            1.0 / options.fps.max(1.0),
+            viewport.scale,
+            viewport.scale,
+            f64::from(target.width),
+            f64::from(target.height),
+            scene.motion_blur,
+        );
+        self.post_params
+            .write_motion_blur(&self.motion_blur, target.width, target.height);
+        self.post_params.write_spotlight(
+            &scene.spotlight,
+            viewport.offset_x,
+            viewport.offset_y,
+            viewport.scale,
+        );
+        self.post.draw(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &targets.scene.view,
+            &targets.overlay.view,
+            &self.post_params,
+        );
+
+        // The cursor sits above the post pass but below captions and redactions.
+        if let Some(cursor) = options.cursor {
+            self.cursor_input
+                .write(scene, viewport, cursor, target.width, target.height);
+            if self.cursor_input.visible(scene, cursor) {
+                self.cursor.draw(
+                    &self.queue,
+                    &mut encoder,
+                    &self.cursor_input,
+                    &targets.overlay.view,
+                    wgpu::LoadOp::Load,
+                );
+            }
         }
+
+        let resolution = [target.width as f32, target.height as f32];
+        if let Some(overlays) = options.overlays {
+            let canvas_width = overlays.canvas_width.max(1.0);
+            let canvas_height = overlays.canvas_height.max(1.0);
+            let rect = [
+                viewport.offset_x as f32,
+                viewport.offset_y as f32,
+                (canvas_width * viewport.scale) as f32,
+                (canvas_height * viewport.scale) as f32,
+            ];
+
+            if options.captions && !overlays.captions.is_empty() {
+                if self.captions.is_none() {
+                    match CaptionPass::new(&self.device) {
+                        Ok(pass) => self.captions = Some(pass),
+                        Err(error) => warn!("{error}"),
+                    }
+                }
+                if let Some(pass) = self.captions.as_mut() {
+                    pass.draw(
+                        &self.device,
+                        &self.queue,
+                        &mut encoder,
+                        overlays.captions,
+                        scene.time,
+                        options.caption_scale,
+                        &overlays.caption_theme,
+                        canvas_width,
+                        canvas_height,
+                        rect,
+                        resolution,
+                        scene.blackout,
+                        &targets.overlay.view,
+                        wgpu::LoadOp::Load,
+                    );
+                }
+            }
+
+            if options.keystrokes && !overlays.keystrokes.is_empty() {
+                if self.keystrokes.is_none() {
+                    match KeystrokePass::new(&self.device) {
+                        Ok(pass) => self.keystrokes = Some(pass),
+                        Err(error) => warn!("{error}"),
+                    }
+                }
+                if let Some(pass) = self.keystrokes.as_mut() {
+                    pass.draw(
+                        &self.device,
+                        &self.queue,
+                        &mut encoder,
+                        overlays.keystrokes,
+                        overlays.keystroke_style,
+                        scene.time,
+                        options.keystroke_scale,
+                        canvas_width,
+                        canvas_height,
+                        rect,
+                        resolution,
+                        scene.blackout,
+                        &targets.overlay.view,
+                        wgpu::LoadOp::Load,
+                    );
+                }
+            }
+
+            if !overlays.blurs.is_empty() {
+                self.blur_context.width = canvas_width;
+                self.blur_context.height = canvas_height;
+                self.blur_context.cursor =
+                    options.cursor.map(|cursor| Point::new(cursor.x, cursor.y));
+                self.blur_context.zoom_focus = Some(Point::new(
+                    scene.camera.center_x / canvas_width,
+                    scene.camera.center_y / canvas_height,
+                ));
+                if self.blur_pass.is_none() {
+                    match BlurPass::new(&self.device) {
+                        Ok(pass) => self.blur_pass = Some(pass),
+                        Err(error) => warn!("{error}"),
+                    }
+                }
+                for block in overlays.blurs.iter().take(ezdit_scene::MAX_BLUR_BLOCKS) {
+                    write_blur_sample(&mut self.blur_sample, block, scene.time, &self.blur_context);
+                    let Some(pass) = self.blur_pass.as_mut() else {
+                        break;
+                    };
+                    if !pass.prepare(
+                        &self.blur_sample,
+                        viewport.offset_x,
+                        viewport.offset_y,
+                        viewport.scale,
+                        target.width,
+                        target.height,
+                    ) {
+                        continue;
+                    }
+                    pass.draw(
+                        &self.device,
+                        &self.queue,
+                        &mut encoder,
+                        &targets.scene.view,
+                        &targets.overlay.view,
+                        target.width,
+                        target.height,
+                        wgpu::LoadOp::Load,
+                    );
+                }
+            }
+        }
+
+        // One final present pass converts the overlay target into the requested format.
+        self.present.present(
+            &self.device,
+            &mut encoder,
+            &targets.overlay.view,
+            target.view,
+            target.format,
+        );
 
         self.queue.submit(Some(encoder.finish()));
         Ok(())
@@ -387,6 +574,9 @@ impl Compositor {
         self.mattes.clear();
         self.layer_textures.clear();
         self.layer_mattes.clear();
+        self.captions = None;
+        self.keystrokes = None;
+        self.blur_pass = None;
     }
 }
 

@@ -20,6 +20,8 @@ wgpu.workspace = true
 bytemuck.workspace = true
 pollster = "1.0.3"
 thiserror.workspace = true
+tracing.workspace = true
+ab_glyph = "0.2.32"
 
 [dev-dependencies]
 image.workspace = true

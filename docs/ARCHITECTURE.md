@@ -784,8 +784,15 @@ compositor.render(&scene, &frames, &options, &target)?; // preview texture or of
   fixtures in `ezdit-media` key their frames by clip id, so the same `FrameSource` serves both
   without a special case.
 - Pass order: background (solid/gradient/six presets/media cover + dual-Kawase blur) →
-  SDF layers (mask morph, shadow, crop, device frame, matte alpha) → fade-to-black → present.
-  T2.2b adds the overlay passes between present and the final target.
+  SDF layers (mask morph, shadow, crop, device frame, matte alpha) → fade-to-black → post
+  (camera motion blur + zoom spotlight) → cursor → captions → keystrokes → redaction blocks →
+  present. The overlay passes write into an internal `Rgba8Unorm` overlay target, so the final
+  present is the only pass that converts to the requested target format.
+- `RenderOptions::overlays` carries the project-owned overlay content (`Overlays`: captions,
+  caption theme, keystroke chips and style, redaction blocks, canvas size). `RenderOptions::fps`
+  drives the motion-blur shutter. Captions and keystroke chips rasterise with the bundled Geist
+  fonts into a CPU buffer and upload only when their fingerprint changes; redaction blocks use two
+  fixed 512² scratch targets, capped at eight per frame.
 - `next_render_scale` steps preview resolution through `1 / 0.85 / 0.7 / 0.55` from the measured
   compositor frame time; export always renders at project resolution.
 

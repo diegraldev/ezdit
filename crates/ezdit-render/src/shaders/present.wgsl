@@ -18,7 +18,9 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     );
     let a = corners[index];
     var out: VertexOut;
-    out.uv = a;
+    // WebGPU samples texture row 0 at uv.y = 0 and maps NDC y = +1 to row 0, so the quad flips
+    // v to keep the scene's top row on screen at the top.
+    out.uv = vec2<f32>(a.x, 1.0 - a.y);
     out.position = vec4<f32>(a * 2.0 - 1.0, 0.0, 1.0);
     return out;
 }

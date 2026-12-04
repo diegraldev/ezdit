@@ -24,18 +24,26 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod background;
+pub mod blur_pass;
+pub mod caption_pass;
 pub mod compositor;
+pub mod cursor_pass;
 pub mod device;
 mod fade;
+pub mod keystroke_pass;
 mod layers;
+pub mod post;
 pub mod targets;
+mod text;
 pub mod texture;
 pub mod yuv;
 
 use ezdit_core::{AssetId, Viewport};
+use ezdit_model::{BlurBlock, Caption, KeystrokeChip, KeystrokeOverlayStyle};
 use ezdit_scene::{MatteSource, RenderCursor, Scene};
 use thiserror::Error;
 
+pub use caption_pass::CaptionTheme;
 pub use compositor::{Compositor, RENDER_SCALES, next_render_scale};
 pub use device::GpuContext;
 pub use targets::OffscreenTarget;
@@ -228,22 +236,62 @@ impl<'a> RenderTarget<'a> {
     }
 }
 
+/// Burned-in overlay content for one frame.
+///
+/// Captions, keystroke chips and redaction blocks live on the project, not the resolved
+/// [`Scene`], so the compositor receives them here. The scene still drives their timing: its
+/// `time`, camera and spotlight are what the passes read.
+pub struct Overlays<'a> {
+    /// Caption list from the project.
+    pub captions: &'a [Caption],
+    /// Caption palette; defaults to Graphite & Bone.
+    pub caption_theme: CaptionTheme,
+    /// Keystroke chips from the project.
+    pub keystrokes: &'a [KeystrokeChip],
+    /// Keystroke overlay presentation, including the enabled flag.
+    pub keystroke_style: Option<&'a KeystrokeOverlayStyle>,
+    /// Redaction blur blocks from the project.
+    pub blurs: &'a [BlurBlock],
+    /// Project canvas width in project pixels; caption and chip textures are authored here.
+    pub canvas_width: f64,
+    /// Project canvas height in project pixels.
+    pub canvas_height: f64,
+}
+
+impl Default for Overlays<'_> {
+    fn default() -> Self {
+        Self {
+            captions: &[],
+            caption_theme: CaptionTheme::default(),
+            keystrokes: &[],
+            keystroke_style: None,
+            blurs: &[],
+            canvas_width: 1920.0,
+            canvas_height: 1080.0,
+        }
+    }
+}
+
 /// Options for one frame.
 pub struct RenderOptions<'a> {
     /// Project → target mapping in target pixels; `None` renders 1:1 project pixels.
     pub viewport: Option<Viewport>,
-    /// Synthetic cursor overlay (drawn by the overlay pass, T2.2b).
+    /// Synthetic cursor overlay (drawn by the overlay pass).
     pub cursor: Option<&'a RenderCursor>,
-    /// Burn captions into the frame (T2.2b).
+    /// Burn captions into the frame.
     pub captions: bool,
     /// Multiplies authored caption sizes.
     pub caption_scale: f64,
-    /// Burn keystroke chips into the frame (T2.2b).
+    /// Burn keystroke chips into the frame.
     pub keystrokes: bool,
     /// Multiplies authored keystroke sizes.
     pub keystroke_scale: f64,
     /// Webcam alpha masks.
     pub matte_source: Option<&'a dyn MatteSource>,
+    /// Project overlay content (captions, chips and redaction blocks).
+    pub overlays: Option<&'a Overlays<'a>>,
+    /// Project frame rate; drives the camera motion-blur shutter.
+    pub fps: f64,
 }
 
 impl Default for RenderOptions<'_> {
@@ -256,6 +304,8 @@ impl Default for RenderOptions<'_> {
             keystrokes: true,
             keystroke_scale: 1.0,
             matte_source: None,
+            overlays: None,
+            fps: 60.0,
         }
     }
 }
