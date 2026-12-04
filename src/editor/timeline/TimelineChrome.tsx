@@ -170,7 +170,7 @@ export function TimelineToolbar({
       </ToolButton>
 
       <div className="mx-0.5 h-4 w-px bg-white/10" />
-      <Button size="sm" variant="ghost" onClick={onSplit} title="Split at playhead (S)">
+      <Button size="sm" variant="ghost" onClick={onSplit} title="Split at current time (S)">
         <Scissors className="size-3.5" />
         Split
       </Button>

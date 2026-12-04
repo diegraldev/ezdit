@@ -13,9 +13,9 @@ interface WaveformCanvasProps {
   className?: string;
 }
 
-/** Canvas waveform so long clips stay cheap at any zoom level. */
+/** Waveform renderer: draws to an off-DOM canvas and shows the result as an image. */
 export function WaveformCanvas({ clipId, peaks, width, height, className }: WaveformCanvasProps) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const ref = useRef<HTMLImageElement>(null);
   const data = useMemo(() => {
     if (peaks && peaks.length > 0) return peaks;
     const bars = Math.max(24, Math.min(512, Math.round(width / 2)));
@@ -23,11 +23,12 @@ export function WaveformCanvas({ clipId, peaks, width, height, className }: Wave
   }, [clipId, peaks, width]);
 
   useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
+    const image = ref.current;
+    if (!image) return;
     const cssWidth = Math.max(1, Math.min(4096, Math.round(width)));
     const cssHeight = Math.max(1, Math.min(256, Math.round(height)));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(cssWidth * dpr));
     canvas.height = Math.max(1, Math.round(cssHeight * dpr));
     const context = canvas.getContext('2d');
@@ -61,13 +62,16 @@ export function WaveformCanvas({ clipId, peaks, width, height, className }: Wave
 
     context.fillStyle = 'rgba(255,255,255,0.12)';
     context.fillRect(0, Math.round(centre), cssWidth, 1);
+    image.src = canvas.toDataURL('image/png');
   }, [data, width, height]);
 
   return (
-    <canvas
+    <img
       ref={ref}
+      alt=""
       className={className}
-      style={{ width: '100%', height: '100%', display: 'block' }}
+      style={{ width: '100%', height: '100%', display: 'block', objectFit: 'fill' }}
+      draggable={false}
     />
   );
 }

@@ -79,7 +79,7 @@ export function CaptionLane({
         </span>
         <div className="ml-auto flex items-center gap-0.5">
           <HeaderButton
-            label="Split caption at playhead"
+            label="Split caption at current time"
             disabled={!selectedId}
             onClick={() => selectedId && onSplit(selectedId, transport.time)}
           >
@@ -92,7 +92,7 @@ export function CaptionLane({
           >
             <GitMerge className="size-3" />
           </HeaderButton>
-          <HeaderButton label="Add a caption at the playhead" onClick={() => onAdd(transport.time)}>
+          <HeaderButton label="Add a caption at current time" onClick={() => onAdd(transport.time)}>
             <Plus className="size-3" />
           </HeaderButton>
         </div>

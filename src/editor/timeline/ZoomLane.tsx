@@ -52,7 +52,7 @@ export function ZoomLane({
           type="button"
           onClick={() => onAdd(transport.time)}
           className="ml-auto flex items-center gap-1 rounded-md border border-white/5 bg-white/[0.03] px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.07] hover:text-zinc-100"
-          title="Add a zoom segment at the playhead"
+          title="Add a zoom segment at the current time"
         >
           <Plus className="size-3" />
           Zoom
