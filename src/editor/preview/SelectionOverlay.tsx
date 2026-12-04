@@ -8,6 +8,7 @@ import type { Camera } from '@/engine/render/types';
 import { useProjectStore } from '@/state/projectStore';
 import { type Clip, findClip, type Transform } from '@/state/schema';
 import { transport } from '@/state/transport';
+import { Button, IconButton } from '@/ui';
 import {
   BUBBLE_CORNERS,
   type BubbleCorner,
@@ -920,8 +921,8 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
               if (element) boxRefs.current.set(clip.id, element);
               else boxRefs.current.delete(clip.id);
             }}
-            className={`absolute cursor-move border border-emerald-400/90 ${
-              single ? '' : 'border-emerald-400/40'
+            className={`absolute cursor-move border border-accent/90 ${
+              single ? '' : 'border-accent/40'
             }`}
             style={{
               left: viewport.offsetX + rect.x * viewport.scale,
@@ -937,7 +938,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
               touchAction: 'none',
             }}
           >
-            <span className="pointer-events-none absolute -bottom-6 left-0 max-w-full truncate rounded bg-emerald-400 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-950 shadow">
+            <span className="pointer-events-none absolute -bottom-6 left-0 max-w-full truncate rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-ink shadow">
               {clip.name}
             </span>
             {single ? (
@@ -954,7 +955,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
                       touchAction: 'none',
                     }}
                   >
-                    <span className="pointer-events-none size-2.5 rounded-[3px] border border-emerald-950/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.55)]" />
+                    <span className="pointer-events-none size-2.5 rounded-[3px] border border-accent-ink/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.55)]" />
                   </span>
                 ))}
                 <div
@@ -962,8 +963,8 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
                   className="absolute left-1/2 top-0 flex h-8 w-6 -translate-x-1/2 -translate-y-8 cursor-grab items-start justify-center active:cursor-grabbing"
                   style={{ touchAction: 'none' }}
                 >
-                  <span className="pointer-events-none absolute bottom-0 h-5 w-px bg-emerald-400/70" />
-                  <span className="pointer-events-none size-3 rounded-full border-2 border-emerald-500 bg-white shadow" />
+                  <span className="pointer-events-none absolute bottom-0 h-5 w-px bg-accent/70" />
+                  <span className="pointer-events-none size-3 rounded-full border-2 border-accent-dim bg-white shadow" />
                 </div>
               </>
             ) : null}
@@ -974,7 +975,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       <div
         ref={unionRef}
         data-union
-        className="pointer-events-none absolute border border-dashed border-emerald-300/70"
+        className="pointer-events-none absolute border border-dashed border-accent-bright/70"
         style={{
           display: unionRect ? 'block' : 'none',
           left: unionRect ? viewport.offsetX + unionRect.x * viewport.scale : 0,
@@ -983,7 +984,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
           height: unionRect ? unionRect.height * viewport.scale : 0,
         }}
       >
-        <span className="absolute -top-5 left-0 rounded bg-emerald-300/90 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-950">
+        <span className="absolute -top-5 left-0 rounded bg-accent-bright/90 px-1.5 py-0.5 text-[10px] font-semibold text-accent-ink">
           {selectedClips.length} clips
         </span>
       </div>
@@ -1004,7 +1005,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       <div
         ref={marqueeRef}
         data-marquee
-        className="pointer-events-none absolute border border-emerald-300/80 bg-emerald-400/10"
+        className="pointer-events-none absolute border border-accent-bright/80 bg-accent/10"
         style={{ display: 'none' }}
       />
 
@@ -1012,7 +1013,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
         <div
           ref={zoomAreaRef}
           data-zoom-area
-          className="pointer-events-none absolute border border-dashed border-amber-300/70 bg-amber-300/[0.04]"
+          className="pointer-events-none absolute border border-dashed border-warning/70 bg-warning/[0.04]"
           style={{
             left: viewport.offsetX + zoomArea.x * viewport.scale,
             top: viewport.offsetY + zoomArea.y * viewport.scale,
@@ -1020,11 +1021,11 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
             height: zoomArea.height * viewport.scale,
           }}
         >
-          <span className="absolute -top-5 left-0 rounded bg-amber-300 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-950">
+          <span className="absolute -top-5 left-0 rounded bg-warning px-1.5 py-0.5 font-mono text-[10px] font-semibold text-canvas">
             {zoom.scale.toFixed(2)}×
           </span>
-          <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-amber-200/25" />
-          <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-amber-200/25" />
+          <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-warning/25" />
+          <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-warning/25" />
           <div
             data-zoom-drag
             className="pointer-events-auto absolute top-1/2 left-1/2 grid size-10 -translate-x-1/2 -translate-y-1/2 cursor-crosshair place-items-center rounded-full"
@@ -1032,8 +1033,8 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
             title="Drag to aim the zoom, scroll to change its scale"
             role="presentation"
           >
-            <span className="pointer-events-none absolute size-6 rounded-full border-2 border-amber-300 bg-amber-300/20 shadow-[0_0_14px_rgba(252,211,77,0.7)]" />
-            <span className="pointer-events-none size-1.5 rounded-full bg-amber-100" />
+            <span className="pointer-events-none absolute size-6 rounded-full border-2 border-warning bg-warning/20 shadow-[0_0_14px_rgba(251,191,36,0.7)]" />
+            <span className="pointer-events-none size-1.5 rounded-full bg-warning" />
           </div>
         </div>
       ) : null}
@@ -1041,29 +1042,30 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       {zooms.length > 0 ? (
         <div
           data-ui
-          className="pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/65 p-1 text-[10px] font-medium text-zinc-300 backdrop-blur"
+          className="pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-line bg-panel/85 p-1 text-[10px] font-medium text-muted backdrop-blur"
         >
-          <span className="px-2 tracking-[0.14em] text-zinc-500 uppercase">Focus</span>
+          <span className="px-2 tracking-[0.14em] text-ghost uppercase">Focus</span>
           {zooms.map((segment, index) => {
             const active = segment.id === zoomId;
             return (
-              <button
+              <Button
                 key={segment.id}
-                type="button"
+                size="xs"
+                variant="ghost"
                 aria-pressed={active}
                 onClick={() => {
                   const next = active ? null : segment.id;
                   setZoomId(next);
                   if (next) setSelection([]);
                 }}
-                className={`rounded-full px-2 py-1 transition-colors ${
+                className={
                   active
-                    ? 'bg-amber-300 text-amber-950'
-                    : 'text-zinc-300 hover:bg-white/10 hover:text-white'
-                }`}
+                    ? 'h-6 rounded-full bg-warning px-2 text-canvas hover:bg-warning/90'
+                    : 'h-6 rounded-full px-2'
+                }
               >
                 Zoom {index + 1}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -1072,41 +1074,44 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
       {selectedClips.length === 1 && primaryClip?.kind === 'webcam' ? (
         <div
           data-ui
-          className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-black/65 p-1 pr-1.5 pl-2.5 backdrop-blur"
+          className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-line bg-panel/85 p-1 pr-1.5 pl-2.5 backdrop-blur"
         >
-          <span className="text-[10px] font-medium tracking-[0.14em] text-zinc-500 uppercase">
+          <span className="text-[10px] font-medium tracking-[0.14em] text-ghost uppercase">
             Bubble
           </span>
-          <button
-            type="button"
-            title="Make the webcam bubble smaller"
-            aria-label="Make the webcam bubble smaller"
+          <IconButton
+            label="Make the webcam bubble smaller"
+            tooltip={false}
+            size="xs"
+            variant="ghost"
+            className="rounded-full text-sm"
             onClick={() => resizeSelectedBubble(0.82)}
-            className="grid size-6 place-items-center rounded-full text-sm text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
           >
             −
-          </button>
-          <button
-            type="button"
-            title="Make the webcam bubble larger"
-            aria-label="Make the webcam bubble larger"
+          </IconButton>
+          <IconButton
+            label="Make the webcam bubble larger"
+            tooltip={false}
+            size="xs"
+            variant="ghost"
+            className="rounded-full text-sm"
             onClick={() => resizeSelectedBubble(1.22)}
-            className="grid size-6 place-items-center rounded-full text-sm text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
           >
             +
-          </button>
-          <span className="mx-0.5 h-4 w-px bg-white/10" />
+          </IconButton>
+          <span className="mx-0.5 h-4 w-px bg-line" />
           {BUBBLE_CORNERS.map((corner) => (
-            <button
+            <IconButton
               key={corner}
-              type="button"
-              title={`Snap webcam to ${corner}`}
-              aria-label={`Snap webcam to the ${corner} corner`}
+              label={`Snap webcam to the ${corner} corner`}
+              tooltip={false}
+              size="xs"
+              variant="ghost"
+              className="rounded-full text-sm"
               onClick={() => applyBubblePreset(corner)}
-              className="grid size-6 place-items-center rounded-full text-sm text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
             >
               {BUBBLE_ARROWS[corner]}
-            </button>
+            </IconButton>
           ))}
         </div>
       ) : null}
