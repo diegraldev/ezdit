@@ -97,6 +97,7 @@ export function BackgroundSection({ project }: { project: Project }) {
       <Tabs
         aria-label="Background type"
         value={background.type}
+        className="[&_[role=tab]]:px-1.5"
         onValueChange={(value) => {
           const next = value as Background['type'];
           if ((next === 'image' || next === 'video') && !background.url) {
