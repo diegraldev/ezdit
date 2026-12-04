@@ -1,3 +1,4 @@
+import { ShieldCheck } from 'lucide-react';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
 import { allClips, projectDuration } from '@/state/schema';
@@ -7,6 +8,7 @@ interface StatusBarProps {
   onOpenCheatsheet: () => void;
 }
 
+/** 24px status rail: trust signals, document counts, timecode, shortcuts. */
 export function StatusBar({ onOpenCheatsheet }: StatusBarProps) {
   const project = useProjectStore((state) => state.project);
   const clips = allClips(project);
@@ -14,30 +16,33 @@ export function StatusBar({ onOpenCheatsheet }: StatusBarProps) {
   const audioTracks = project.tracks.length - videoTracks;
 
   return (
-    <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-line bg-surface/80 px-3 text-[9.5px] text-ghost">
-      <span className="flex items-center gap-1.5">
-        <span className="size-1.5 rounded-full bg-accent/80" />
-        Local-first · nothing uploaded
+    <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-panel px-3 text-[10.5px] leading-none text-faint">
+      <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+        <ShieldCheck className="size-3" aria-hidden />
+        On-device · local-first
       </span>
-      <span className="hidden items-center gap-2 sm:flex">
+      <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap md:flex">
+        <span aria-hidden>·</span>
         <span>
-          {videoTracks} video / {audioTracks} audio track
-          {videoTracks + audioTracks === 1 ? '' : 's'}
+          {videoTracks} video / {audioTracks} audio
         </span>
-        <span className="text-ghost/50">·</span>
-        <span>{clips.length} clips</span>
-        <span className="text-ghost/50">·</span>
-        <span className="font-mono tabular-nums">{formatTimecode(projectDuration(project))}</span>
+        <span aria-hidden>·</span>
+        <span>
+          {clips.length} clip{clips.length === 1 ? '' : 's'}
+        </span>
       </span>
-      <div className="ml-auto flex items-center gap-2">
-        <span className="hidden md:inline">WebGL2 preview</span>
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+        <span className="hidden font-mono text-[10.5px] tabular-nums text-muted sm:inline">
+          {formatTimecode(projectDuration(project))}
+        </span>
+        <span className="hidden lg:inline">WebGL2</span>
         <button
           type="button"
           onClick={onOpenCheatsheet}
-          className="flex items-center gap-1 rounded px-1 py-0.5 text-ghost transition-colors hover:text-muted"
+          className="flex items-center gap-1 rounded-xs px-1 py-0.5 text-faint transition-colors duration-[140ms] hover:bg-raised hover:text-ink"
         >
-          <Kbd className="h-4 min-w-4 text-[9px]">?</Kbd>
-          Shortcuts
+          <Kbd>?</Kbd>
+          <span className="hidden sm:inline">Shortcuts</span>
         </button>
       </div>
     </footer>

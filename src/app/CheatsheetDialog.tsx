@@ -35,19 +35,19 @@ export function CheatsheetDialog({ open, onOpenChange }: CheatsheetDialogProps) 
         </>
       }
     >
-      <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-x-10 gap-y-5">
         {SHORTCUT_GROUPS.map((group) => (
           <section key={group.title}>
-            <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">
+            <h3 className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-faint">
               {group.title}
             </h3>
-            <ul className="space-y-1.5">
+            <ul>
               {group.items.map((item) => (
                 <li
                   key={item.label}
-                  className="flex items-center justify-between gap-3 rounded-md px-1 py-1 text-[11.5px] text-muted transition-colors hover:bg-white/[0.03] hover:text-ink"
+                  className="flex h-8 items-center justify-between gap-3 rounded-xs px-1 text-[11.5px] text-muted transition-colors duration-[140ms] hover:bg-raised hover:text-ink"
                 >
-                  <span className="min-w-0">{item.label}</span>
+                  <span className="min-w-0 truncate">{item.label}</span>
                   <span className="flex shrink-0 items-center gap-1">
                     {formatShortcut(item.keys, platform).map((key) => (
                       <Kbd key={`${item.label}-${key}`}>{key}</Kbd>
@@ -59,8 +59,8 @@ export function CheatsheetDialog({ open, onOpenChange }: CheatsheetDialogProps) 
           </section>
         ))}
       </div>
-      <div className="mt-6 rounded-lg border border-line bg-black/20 px-3 py-2.5">
-        <p className="text-[10.5px] leading-relaxed text-faint">
+      <div className="mt-5 rounded-sm border border-line bg-surface px-3 py-2.5">
+        <p className="text-[10.5px] leading-4 text-faint">
           <span className="font-medium text-muted">Pro tip.</span> Drag any numeric value in the
           inspector to scrub it. Hold Shift for coarse steps and Alt for fine ones.
         </p>
