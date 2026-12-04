@@ -1,0 +1,14 @@
+[package]
+name = "scap-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Isolated scap 0.0.8 evaluation (pipewire 0.8, own workspace)."
+
+# Separate workspace because scap pins pipewire 0.8 and the main spike uses
+# pipewire 0.10; both link the native `pipewire-0.3` library.
+[workspace]
+
+[dependencies]
+anyhow = "1.0.105"
+scap = "0.0.8"
