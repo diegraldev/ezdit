@@ -614,6 +614,40 @@ mod tests {
         }
     }
 
+    fn background(width: usize, height: usize) -> Frame {
+        let mut data = vec![0_u8; width * height * 4];
+        for y in 0..height {
+            for x in 0..width {
+                let value = (45 + (x * 13 + y * 7) % 70) as u8;
+                let index = (y * width + x) * 4;
+                data[index] = value;
+                data[index + 1] = value;
+                data[index + 2] = value;
+                data[index + 3] = 255;
+            }
+        }
+        Frame {
+            data,
+            width,
+            height,
+        }
+    }
+
+    fn draw_mask(frame: &mut Frame, mask: &[u8], size: usize, left: usize, top: usize) {
+        for y in 0..size {
+            for x in 0..size {
+                let value = mask[y * size + x];
+                if value == 0 {
+                    continue;
+                }
+                let index = ((top + y) * frame.width + left + x) * 4;
+                frame.data[index] = value;
+                frame.data[index + 1] = value;
+                frame.data[index + 2] = value;
+            }
+        }
+    }
+
     #[test]
     fn mask_is_white_for_fill_and_dark_for_outline() {
         let mask = build_cursor_mask(CursorShape::Arrow, 16);
@@ -663,5 +697,59 @@ mod tests {
             detect_cursor(&frame, None, CursorVisionOptions::default()),
             None
         );
+    }
+
+    #[test]
+    fn detects_an_arrow_that_moved_between_frames() {
+        const SIZE: usize = 16;
+        let mask = build_cursor_mask(CursorShape::Arrow, SIZE);
+        let mut previous = background(320, 180);
+        draw_mask(&mut previous, &mask, SIZE, 90, 60);
+        let mut current = background(320, 180);
+        draw_mask(&mut current, &mask, SIZE, 100, 60);
+
+        let detection = detect_cursor(&current, Some(&previous), CursorVisionOptions::default())
+            .expect("arrow detection");
+        assert_eq!(detection.shape, CursorShape::Arrow);
+        assert!(
+            detection.confidence > 0.8,
+            "confidence {}",
+            detection.confidence
+        );
+        assert!((detection.x * 320.0 - (100.0 + 0.04 * SIZE as f64)).abs() < 1.0);
+        assert!((detection.y * 180.0 - (60.0 + 0.04 * SIZE as f64)).abs() < 1.0);
+    }
+
+    #[test]
+    fn recognises_the_pointer_silhouette() {
+        const SIZE: usize = 16;
+        let mask = build_cursor_mask(CursorShape::Pointer, SIZE);
+        let mut frame = background(320, 180);
+        draw_mask(&mut frame, &mask, SIZE, 150, 40);
+
+        let detection =
+            detect_cursor(&frame, None, CursorVisionOptions::default()).expect("pointer detection");
+        assert_eq!(detection.shape, CursorShape::Pointer);
+        assert!(
+            detection.confidence > 0.7,
+            "confidence {}",
+            detection.confidence
+        );
+    }
+
+    #[test]
+    fn stateful_detector_tracks_across_frames() {
+        const SIZE: usize = 16;
+        let mask = build_cursor_mask(CursorShape::Arrow, SIZE);
+        let mut detector = CursorDetector::new(CursorVisionOptions::default());
+
+        let mut first = background(320, 180);
+        draw_mask(&mut first, &mask, SIZE, 80, 50);
+        assert!(detector.detect(&first).is_some());
+
+        let mut second = background(320, 180);
+        draw_mask(&mut second, &mask, SIZE, 120, 50);
+        let detection = detector.detect(&second).expect("tracked detection");
+        assert!((detection.x * 320.0 - 120.6).abs() < 1.0);
     }
 }
