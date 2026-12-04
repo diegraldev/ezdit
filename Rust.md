@@ -913,7 +913,7 @@ PR: <URL>
 | T2.5L | todo  |                 |                                                                                     |
 | T2.5M | todo  |                 |                                                                                     |
 | T2.5W | todo  |                 |                                                                                     |
-| T2.6a | todo  |                 |                                                                                     |
+| T2.6a | done  | #74 (`7d79488`) | ModelManager (resume/sha256), whisper-rs, VAD/captions, 4 golden @ 1e-9             |
 | T2.6b | todo  |                 |                                                                                     |
 | T3.1  | done  | #71 (`f82d7aa`) | Rune shell, 12 ui/ primitives, Geist+Lucide, Cmd+K, headless 1440/1280, <500ms      |
 | T3.2  | todo  |                 |                                                                                     |
