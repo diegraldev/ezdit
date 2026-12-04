@@ -723,6 +723,32 @@ transcriber:
 Callers run these on a worker thread and forward progress over a channel; nothing here touches the
 preview path.
 
+### Render (Rust)
+
+`ezdit-render` ports the WebGL2 compositor to wgpu behind a window-less API:
+
+```rust
+let mut compositor = Compositor::new(device.clone(), queue.clone());
+compositor.resize(width, height)?;                  // preview backing size, 1× target
+compositor.render(&scene, &frames, &options, &target)?; // preview texture or offscreen target
+```
+
+- `RenderTarget` names the destination view, its size and its format (`Rgba8Unorm`,
+  `Bgra8Unorm` and their sRGB variants). `render_frame` creates a throwaway compositor for
+  thumbnails and export.
+- `FrameSource::frame` returns CPU RGBA, NV12/I420 planes, or a texture the media engine already
+  uploaded. CPU planes convert with BT.709 limited-range maths in `yuv.rs` at upload time. The
+  cache is keyed by asset id and a per-frame identity (`frame_key`, else the borrowed buffer
+  identity): unchanged frames never re-upload, and a missing frame keeps the last good texture.
+- `SceneLayer::asset_id` is `clip.media_id` for real media and `clip.id` for demo clips. Demo
+  fixtures in `ezdit-media` key their frames by clip id, so the same `FrameSource` serves both
+  without a special case.
+- Pass order: background (solid/gradient/six presets/media cover + dual-Kawase blur) →
+  SDF layers (mask morph, shadow, crop, device frame, matte alpha) → fade-to-black → present.
+  T2.2b adds the overlay passes between present and the final target.
+- `next_render_scale` steps preview resolution through `1 / 0.85 / 0.7 / 0.55` from the measured
+  compositor frame time; export always renders at project resolution.
+
 ### Conventions
 
 - Pure crates use `#![forbid(unsafe_code)]`; `unsafe` is limited to FFI modules with `// SAFETY:`.

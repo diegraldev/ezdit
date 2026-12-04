@@ -1198,8 +1198,12 @@ dependencies = [
 name = "ezdit-render"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "ezdit-core",
+ "ezdit-model",
  "ezdit-scene",
+ "image",
+ "pollster",
  "thiserror 2.0.21",
  "wgpu",
 ]

@@ -1,0 +1,189 @@
+//! Render targets: the internal composited surface, the blur chain and readback.
+
+use crate::{RenderError, RenderTarget};
+
+/// Number of dual-Kawase blur levels, matching the web compositor.
+pub(crate) const BLUR_LEVELS: usize = 3;
+
+/// An owned offscreen colour target.
+pub struct OffscreenTarget {
+    texture: wgpu::Texture,
+    /// View used for rendering and sampling.
+    pub view: wgpu::TextureView,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Texture format.
+    pub format: wgpu::TextureFormat,
+}
+
+impl OffscreenTarget {
+    /// Creates a target with the given format.
+    pub fn new(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Result<Self, RenderError> {
+        if width == 0 || height == 0 {
+            return Err(RenderError::InvalidTarget { width, height });
+        }
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ezdit-target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Ok(Self {
+            texture,
+            view,
+            width,
+            height,
+            format,
+        })
+    }
+
+    /// Borrows this target as a [`RenderTarget`].
+    #[must_use]
+    pub fn render_target(&self) -> RenderTarget<'_> {
+        RenderTarget::new(&self.view, self.width, self.height, self.format)
+    }
+
+    /// Copies the target back to CPU RGBA8, un-padding the 256-byte row alignment.
+    ///
+    /// Blocks the calling thread; use it for thumbnails and tests, never in the preview loop.
+    pub fn read_rgba(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+        let unpadded = self.width as usize * 4;
+        let padded = unpadded.div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ezdit-readback"),
+            size: (padded * self.height as usize) as wgpu::BufferAddress,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("ezdit-readback"),
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded as u32),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(encoder.finish()));
+        buffer.map_async(wgpu::MapMode::Read, .., |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+
+        let mut out = vec![0u8; unpadded * self.height as usize];
+        if let Ok(mapped) = buffer.get_mapped_range(..) {
+            for row in 0..self.height as usize {
+                let source = &mapped[row * padded..row * padded + unpadded];
+                out[row * unpadded..(row + 1) * unpadded].copy_from_slice(source);
+            }
+        }
+        buffer.unmap();
+        out
+    }
+}
+
+/// Internal targets recreated only on resize.
+pub(crate) struct TargetSet {
+    /// The composited scene at render resolution.
+    pub scene: OffscreenTarget,
+    /// Half, quarter and eighth resolution blur levels.
+    pub blur: Vec<OffscreenTarget>,
+}
+
+impl TargetSet {
+    pub(crate) fn new(device: &wgpu::Device, width: u32, height: u32) -> Result<Self, RenderError> {
+        let scene = OffscreenTarget::new(device, width, height, wgpu::TextureFormat::Rgba8Unorm)?;
+        let mut blur = Vec::with_capacity(BLUR_LEVELS);
+        let mut level_width = (width / 2).max(1);
+        let mut level_height = (height / 2).max(1);
+        for _ in 0..BLUR_LEVELS {
+            blur.push(OffscreenTarget::new(
+                device,
+                level_width,
+                level_height,
+                wgpu::TextureFormat::Rgba8Unorm,
+            )?);
+            level_width = (level_width / 2).max(1);
+            level_height = (level_height / 2).max(1);
+        }
+        Ok(Self { scene, blur })
+    }
+
+    pub(crate) fn matches(&self, width: u32, height: u32) -> bool {
+        self.scene.width == width && self.scene.height == height
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::GpuContext;
+
+    #[test]
+    fn zero_sized_targets_are_rejected() {
+        let context = GpuContext::new().expect("headless device");
+        let error = OffscreenTarget::new(&context.device, 0, 10, wgpu::TextureFormat::Rgba8Unorm)
+            .err()
+            .expect("invalid target");
+        assert!(matches!(
+            error,
+            RenderError::InvalidTarget {
+                width: 0,
+                height: 10
+            }
+        ));
+    }
+
+    #[test]
+    fn targets_are_recreated_only_on_resize() {
+        let context = GpuContext::new().expect("headless device");
+        let targets = TargetSet::new(&context.device, 64, 36).expect("targets");
+        assert!(targets.matches(64, 36));
+        assert!(!targets.matches(63, 36));
+        assert_eq!(targets.blur.len(), BLUR_LEVELS);
+        assert_eq!(targets.blur[0].width, 32);
+        assert_eq!(targets.blur[2].width, 8);
+    }
+
+    #[test]
+    fn targets_read_back_as_rgba() {
+        let context = GpuContext::new().expect("headless device");
+        let target = OffscreenTarget::new(&context.device, 4, 4, wgpu::TextureFormat::Rgba8Unorm)
+            .expect("target");
+        let render_target = target.render_target();
+        assert_eq!(render_target.width, 4);
+        let pixels = target.read_rgba(&context.device, &context.queue);
+        assert_eq!(pixels.len(), 4 * 4 * 4);
+    }
+}
