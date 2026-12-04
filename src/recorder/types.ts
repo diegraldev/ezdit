@@ -87,6 +87,8 @@ export interface RecordingOptions {
   countdownSeconds?: number;
   camDeviceId?: string;
   micDeviceId?: string;
+  /** Monitor/loopback input used for desktop sound when the shared surface has no audio. */
+  systemAudioDeviceId?: string;
   videoBitsPerSecond?: number;
   audioBitsPerSecond?: number;
   /**

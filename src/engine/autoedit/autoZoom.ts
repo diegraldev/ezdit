@@ -33,16 +33,20 @@ export interface AutoZoomOptions {
   midScale?: number;
   /** Deepest automatic zoom. */
   maxScale?: number;
-  /** Wide-shot lead-in before the first click, seconds. */
+  /**
+   * Lead-in before the first click, seconds. The camera reaches full zoom exactly at the first
+   * click, so the zoom never lands after the action. Default 1 s.
+   */
   leadIn?: number;
-  /** Wide-shot tail after the last click, seconds. */
+  /**
+   * Tail after the last click, seconds. It is also the ramp back to 1x, so the block ends one
+   * tail after the last click. Default 1 s.
+   */
   tail?: number;
-  /** Minimum time spent at full scale, seconds. */
+  /** Extra time at full scale for very short clusters, seconds. Default 0. */
   minHold?: number;
   /** Minimum wide shot between two zooms before they are merged into a pan. */
   wideGap?: number;
-  /** Ramp back to 1x, seconds. */
-  rampOut?: number;
   /** Clicks this close to an explicit recording end are ignored (Stop button). */
   stopGuard?: number;
   /** A press that moves farther than this is a drag, not a click. */
@@ -241,10 +245,6 @@ function clusterClicks(
   return shots;
 }
 
-function rampInForScale(scale: number): number {
-  return clamp(0.6 + 0.55 * Math.log(Math.max(1, scale)), 0.3, 2.5);
-}
-
 function segmentFromShot(
   shot: ClickShot,
   index: number,
@@ -267,15 +267,15 @@ function segmentFromShot(
   }
 
   const scale = pickScale(shot.bounds, options);
-  const leadIn = Math.max(0, options.leadIn ?? 0.5);
-  const tail = Math.max(0, options.tail ?? 1.5);
-  const minHold = Math.max(0, options.minHold ?? 1.8);
-  const rampOut = Math.max(0.05, options.rampOut ?? 1);
-  const rampIn = rampInForScale(scale);
+  const leadIn = Math.max(0, options.leadIn ?? 1);
+  const tail = Math.max(0.05, options.tail ?? 1);
+  const minHold = Math.max(0, options.minHold ?? 0);
   const start = Math.max(0, first.t - leadIn);
-  const holdStart = start + rampIn;
-  const holdEnd = Math.max(last.t + tail, holdStart + minHold);
-  const end = holdEnd + rampOut;
+  // Reach full scale exactly at the first click, even when the clip starts near 0.
+  const rampIn = Math.max(0, first.t - start);
+  const holdEnd = Math.max(last.t, first.t + minHold);
+  const end = holdEnd + tail;
+  const rampOut = tail;
   const center = clampCenter(
     shot.bounds.x + shot.bounds.w / 2,
     shot.bounds.y + shot.bounds.h / 2,
@@ -290,6 +290,8 @@ function segmentFromShot(
     focus: { mode: 'auto', x: center.cx, y: center.cy },
     spotlight: { enabled: false, dim: 0.55, radius: 0.55, feather: 0.35 },
     ease: 'spring',
+    rampIn,
+    rampOut,
     focusWidth: shot.bounds.w,
     focusHeight: shot.bounds.h,
     clicks: shot.clicks.length,
@@ -300,10 +302,11 @@ function mergeCloseSegments(segments: readonly ZoomSegment[], wideGap: number): 
   const merged: ZoomSegment[] = [];
   for (const segment of segments) {
     const previous = merged.at(-1);
-    if (previous && segment.start - previous.end < wideGap) {
+    if (previous && segment.start - previous.end <= wideGap) {
       const previousClicks = Math.max(1, previous.clicks ?? 0);
       const nextClicks = Math.max(1, segment.clicks ?? 0);
       const total = previousClicks + nextClicks;
+      if (segment.end >= previous.end) previous.rampOut = segment.rampOut ?? previous.rampOut;
       previous.end = Math.max(previous.end, segment.end);
       previous.scale = Math.min(previous.scale, segment.scale);
       const center = clampCenter(
@@ -437,8 +440,12 @@ export function cameraAt(
   const targetScale = clamp(Number.isFinite(segment.scale) ? segment.scale : 1, 1, 8);
   if (span <= 0 || targetScale <= 1.0001) return state;
 
-  const rampIn = Math.min(0.6 + 0.55 * Math.log(targetScale), span * 0.45);
-  const rampOut = Math.min(1, span * 0.45);
+  const rampIn = clamp(
+    segment.rampIn ?? Math.min(0.6 + 0.55 * Math.log(targetScale), span * 0.45),
+    0,
+    span,
+  );
+  const rampOut = clamp(segment.rampOut ?? Math.min(1, span * 0.45), 0, span);
   const inProgress = rampIn > 0 ? clamp01((t - start) / rampIn) : 1;
   const outProgress = rampOut > 0 ? clamp01((end - t) / rampOut) : 1;
   const weight = easeWeight(Math.min(inProgress, outProgress), segment.ease ?? 'spring');
@@ -453,7 +460,10 @@ export function cameraAt(
     const path = options.cursorPath ?? buildCursorPath(telemetry);
     if (path.count > 0 && t >= path.start) {
       const cursor = sampleCursor(path, t, options.cursor);
-      const follow = smoothstep(inProgress);
+      // Hold the click anchor through the ramp so the focus lands on the click, then follow the
+      // smoothed pointer. Without this the spring lag makes the camera chase a stale position.
+      const settle = Math.max(0.25, rampIn * 0.5);
+      const follow = smoothstep((t - (start + rampIn)) / settle);
       cx = lerp(anchorX, cursor.x, follow);
       cy = lerp(anchorY, cursor.y, follow);
       velocity = Math.hypot(cursor.vx, cursor.vy) * follow;

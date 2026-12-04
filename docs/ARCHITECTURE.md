@@ -194,6 +194,14 @@ renderFrame(canvas, project, time, frameSource, { width, height, dpr: 1 });
 
 - `render(project, t, frameSource)` is a pure function of the project, time and frames. It never reads
   wall-clock time or playback state, so export can iterate `index / fps` offline.
+- `RenderOptions.cursor` draws a synthetic cursor over the composed scene, under captions and
+  redaction blocks and above camera motion blur. Pass `CursorOverlay.sample(t)` from
+  `engine/autoedit` plus the screen clip's `clipId`; the compositor maps the normalized telemetry
+  through that clip's crop/placed rect. Styles are `precise` (graphite arrow, bone outline), `soft`
+  (bone dot with a graphite halo) and `outline` (hollow bone glyph). Click ripples and
+  velocity-gated directional blur are part of the same pass. `engine/render/cursorPass.ts` owns the
+  SDF shader; it uploads no textures and allocates nothing per frame. See
+  [`docs/CURSOR_INTEGRATION.md`](./CURSOR_INTEGRATION.md) for the preview/export wiring.
 - `createLeasedFrameSource(() => provider)` adapts `FrameProvider.getFrameLease` (WS-2) to the
   synchronous `FrameSource` API: it pins the current frame, decodes at most one frame per asset at a
   time, keeps the last good frame while seeking, and reports a new `frameKey` only when a fresh lease
@@ -270,10 +278,13 @@ place, so steady-state frames allocate nothing. The stable math lives in `math.t
    motion blur along the camera velocity (gated below 0.5 px/frame, capped at 16 px). When a
    spotlight is active, the same pass samples 8 taps outside the focus SDF, blurs and dims that
    region, and keeps the focus area sharp. A still camera with no spotlight skips both tap loops.
-5. **Captions**: active captions are rasterised with Canvas2D into a project-resolution texture
+5. **Cursor**: when a visible clip has `effects.cursor` and the caller supplies `RenderOptions.cursor`,
+   one SDF pass draws the themed glyph and an optional click ring. It runs after the post pass so
+   camera blur/spotlight cannot smear it, and before captions so text stays on top.
+6. **Captions**: active captions are rasterised with Canvas2D into a project-resolution texture
    (capped at 1920 px wide) and composited over the presented frame through the viewport rect. The
    transition from black respects `scene.blackout`; redaction blocks still run afterwards.
-6. **Redaction blocks**: each active `Project.blurs` entry captures only its rotated AABB into a
+7. **Redaction blocks**: each active `Project.blurs` entry captures only its rotated AABB into a
    512 px scratch target at a strength-derived resolution, runs one horizontal and one vertical
    9-tap Gaussian, then composites through the rounded, feathered SDF mask. Up to 8 blocks per
    frame, two scratch textures total, zero per-frame allocations. The same pass runs in preview and
@@ -291,6 +302,9 @@ steady-state loop.
   `duration?: number`, `padding?: number`.
 - `Clip.crop?: CropRect`, `Clip.shadow?: Shadow`, `Clip.mask?: MaskStyle`,
   `Clip.frame?: DeviceFrame`.
+- `Clip.effects.cursorStyle?: 'precise' | 'soft' | 'outline'`, `cursorSize?: number` and
+  `cursorIdleHide?: number` are additive cursor settings; old projects default to the precise
+  theme, 1× size and a 1.5 s idle hide.
 - `Project.zooms` uses the canonical `ZoomSegment` type from `engine/autoedit/types`; there is no
   second renderer-only zoom type.
 - `Project.blurs?: BlurBlock[]` stores timeline redaction blocks. A block carries `start`,
@@ -310,19 +324,20 @@ frame, and a size-derived soft shadow.
 contract (`TelemetryTrack`, normalized coordinates) and returns plain data, is deterministic, and
 never touches React. Preview, export and thumbnails therefore share the same values.
 
-| API                                                           | Purpose                                                                                             |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `planAutoZoom(track, opts)`                                   | Click cluster → editable `ZoomSegment[]` + sampled `CameraKeyframe[]`.                              |
-| `buildZoomSegments` / `buildCameraKeyframes`                  | The separate halves, for the Effects lane and precomputed render tracks.                            |
-| `zoomSegmentsForClip(clip, track, opts)`                      | Remap planner blocks from recording time onto one clip's visible timeline window.                   |
-| `applyAutoZoomToProject(project, clipId, track, opts)`        | Pure append/replace of those blocks in `Project.zooms`; returns `{ project, added }`.               |
-| `cameraAt(segments, track, t, opts)`                          | Camera `{ scale, cx, cy, velocity, spotlight }` at any `t` from the current (user-edited) segments. |
-| `buildCursorPath` / `sampleCursor`                            | Offline spring-smoothed cursor, sampled at any `t`; `idleHide`, shape and velocity included.        |
-| `buildClickEffects` / `cursorMotionBlur` / `cursorAppearance` | Ripple + squash timing, velocity-gated blur, sprite size/hotspot.                                   |
-| `planSpeedSegments` / `createSpeedMap`                        | Idle ranges from activity + speech/VAD → `SpeedSegment[]` and a monotonic source↔output time map.   |
-| `buildKeystrokeChips`                                         | Shortcut/typing/named-key overlay chips with merge, hold and visibility limits.                     |
-| `planSfx(track, opts)`                                        | Debounced click hits and grouped typing bursts, ready to become audio clips.                        |
-| `planReframe` / `sampleReframe`                               | Smooth 9:16 or 1:1 export crop that follows the cursor and zoom focus.                              |
+| API                                                           | Purpose                                                                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `planAutoZoom(track, opts)`                                   | Click cluster → editable `ZoomSegment[]` + sampled `CameraKeyframe[]`.                                    |
+| `buildZoomSegments` / `buildCameraKeyframes`                  | The separate halves, for the Effects lane and precomputed render tracks.                                  |
+| `zoomSegmentsForClip(clip, track, opts)`                      | Remap planner blocks from recording time onto one clip's visible timeline window.                         |
+| `applyAutoZoomToProject(project, clipId, track, opts)`        | Pure append/replace of those blocks in `Project.zooms`; returns `{ project, added }`.                     |
+| `cameraAt(segments, track, t, opts)`                          | Camera `{ scale, cx, cy, velocity, spotlight }` at any `t` from the current (user-edited) segments.       |
+| `buildCursorPath` / `sampleCursor`                            | Offline spring-smoothed cursor, sampled at any `t`; `idleHide`, shape and velocity included.              |
+| `CursorOverlay` / `createCursorOverlay`                       | Per-frame cursor visual: theme, shape, squash, click ripple and blur; pass `out` to stay allocation-free. |
+| `buildClickEffects` / `cursorMotionBlur` / `cursorAppearance` | Ripple + squash timing, velocity-gated blur, sprite size/hotspot.                                         |
+| `planSpeedSegments` / `createSpeedMap`                        | Idle ranges from activity + speech/VAD → `SpeedSegment[]` and a monotonic source↔output time map.         |
+| `buildKeystrokeChips`                                         | Shortcut/typing/named-key overlay chips with merge, hold and visibility limits.                           |
+| `planSfx(track, opts)`                                        | Debounced click hits and grouped typing bursts, ready to become audio clips.                              |
+| `planReframe` / `sampleReframe`                               | Smooth 9:16 or 1:1 export crop that follows the cursor and zoom focus.                                    |
 
 `Project.zooms` (optional, additive) stores the `ZoomSegment` blocks. A segment has `start`, `end`,
 `scale`, `focus { mode: 'auto' | 'fixed', x, y }`, optional `spotlight { enabled, dim, radius,
@@ -339,6 +354,13 @@ or replaces only that clip's auto blocks with `replaceExisting`; value-identical
 skipped and user blocks are never modified. It returns `{ project, added }` so the caller can
 report "N zooms added". Generated ids are namespaced by clip, so two clips from the same recording
 carry independent blocks.
+
+Auto-zoom timing is click-aligned: a click cluster starts `leadIn` (default 1 s) before its first
+click and reaches full scale exactly on that click, then holds through the last click and ramps
+back over `tail` (default 1 s) after it. Generated blocks store the resolved `rampIn`/`rampOut`, so
+`cameraAt` uses the same envelope even after trimming; `zoomSegmentsForClip` shortens the stored
+ramps when it clamps a block to the clip window. The focus anchor is the click bbox centre and is
+held through the ramp, so a spring-lagged pointer cannot pull the camera off the click.
 
 The speed map is the only time mapping: `sourceToOutput` for video/audio, `outputToSource` for
 editing on the compressed timeline, and `speedAt` for UI labels. Never advance speed physics in
@@ -452,13 +474,27 @@ dynamically imported, requires cross-origin isolation, and is labelled slower in
 ## Recording
 
 `startDisplayCapture` requests `getDisplayMedia` with `selfBrowserSurface: 'exclude'`,
-`surfaceSwitching: 'exclude'`, `preferCurrentTab: false`, system audio included when available, and
-60 fps ideal. The returned stream keeps video and system audio tracks separate.
+`surfaceSwitching: 'exclude'`, `preferCurrentTab: false`, a 60 fps ideal video track, and an audio
+track constrained with `echoCancellation`, `noiseSuppression` and `autoGainControl` off so desktop
+sound is not treated as a voice call. `systemAudio: 'include'` and, on builds that support it,
+`windowAudio: 'system'` ask the picker for sound. The returned stream keeps video and system audio
+tracks separate.
 
-The floating panel is an HTML element moved into a Document PiP window, which floats above other
-apps. Chromium excludes that PiP window from capture; this is currently Windows-only. Elsewhere the
-panel renders as a compact in-app overlay and the recorded frame is cropped/inset after the take.
-The UI states which mode is active rather than silently shipping a panel in the video.
+Display audio is platform-dependent: Chromium returns it for Windows/ChromeOS screens, tab audio on
+every desktop platform, and nothing from Linux/macOS screens or windows. `src/recorder/systemAudio.ts`
+owns that capability matrix and the warning copy. When the shared surface returns no audio, the
+session opens the selected monitor/loopback input through `getUserMedia`, or auto-selects the first
+one, and reports which source was used. If no loopback exists the take still records, but a precise
+pre-recording warning explains the platform limit and how to create a loopback (see
+`docs/RECORDER.md`). A system-audio track that ends mid-take is reported without stopping the video.
+
+The floating panel is an HTML element moved into a Document PiP window requested at 300×44 (288×40
+collapsed, 64×64 dot). The window is moved to the bottom-right and measured after the compositor
+settles; if niri/Hyprland tiles it into a large window, the PiP is closed and the same HUD renders as
+an in-page overlay instead. Tab and window captures do not include the separate PiP window; a
+full-screen capture can, so the HUD collapses to a dot and its rect is sampled into
+`telemetry.hudRects` for masking. The UI states which mode is active rather than silently shipping a
+panel in the video.
 
 Recording writes encoded chunks incrementally to OPFS (MediaRecorder/WebCodecs), so a 30-minute
 take does not need to fit in RAM.

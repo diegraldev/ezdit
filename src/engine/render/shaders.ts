@@ -414,6 +414,159 @@ void main() {
 }
 `;
 
+/**
+ * Cursor quad: `a_pos` is the sprite-local 0..1 coordinate, `u_hotspot` the fractional
+ * position of the click point inside the sprite. The fragment shader draws both the sprite
+ * and the click ripple with SDFs, so no textures or per-frame allocations are involved.
+ */
+export const CURSOR_VERTEX = `#version 300 es
+in vec2 a_pos;
+uniform vec2 u_center;   // hotspot in device pixels
+uniform vec2 u_size;     // sprite size in device pixels
+uniform vec2 u_hotspot;  // hotspot as a fraction of the sprite
+uniform vec2 u_resolution;
+out vec2 v_local;
+
+void main() {
+  vec2 px = u_center + (a_pos - u_hotspot) * u_size;
+  v_local = a_pos;
+  gl_Position = vec4(
+    px.x / u_resolution.x * 2.0 - 1.0,
+    1.0 - px.y / u_resolution.y * 2.0,
+    0.0,
+    1.0
+  );
+}
+`;
+
+export const CURSOR_FRAGMENT = `#version 300 es
+precision highp float;
+
+in vec2 v_local;
+uniform vec2 u_size;        // sprite size in device pixels
+uniform vec2 u_hotspot;     // hotspot fraction, matches the vertex shader
+uniform vec2 u_blur;        // directional blur offset in device pixels
+uniform float u_opacity;
+uniform int u_style;        // 0 precise, 1 soft, 2 outline
+uniform int u_shape;        // 0 arrow, 1 text, 2 crosshair, 3 dot/ring
+uniform int u_mode;         // 0 cursor, 1 click ripple
+uniform float u_rippleProgress;
+out vec4 out_color;
+
+const vec3 GRAPHITE = vec3(0.078, 0.075, 0.063);
+const vec3 BONE = vec3(0.914, 0.894, 0.847);
+
+float sdSegment(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+// Classic pointer polygon with the tip at (0, 0), in sprite units.
+float sdArrow(vec2 p) {
+  const int N = 7;
+  vec2 v[7];
+  v[0] = vec2(0.0, 0.0);
+  v[1] = vec2(0.62, 0.50);
+  v[2] = vec2(0.34, 0.52);
+  v[3] = vec2(0.47, 0.82);
+  v[4] = vec2(0.37, 0.86);
+  v[5] = vec2(0.24, 0.56);
+  v[6] = vec2(0.06, 0.74);
+
+  float d = dot(p - v[0], p - v[0]);
+  float s = 1.0;
+  for (int i = 0, j = N - 1; i < N; j = i, i++) {
+    vec2 e = v[j] - v[i];
+    vec2 w = p - v[i];
+    vec2 b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+    d = min(d, dot(b, b));
+    bvec3 c = bvec3(p.y >= v[i].y, p.y < v[j].y, e.x * w.y > e.y * w.x);
+    if (all(c) || all(not(c))) s *= -1.0;
+  }
+  return s * sqrt(d);
+}
+
+float sdShape(vec2 p, int shape) {
+  if (shape == 1) {
+    float stem = sdSegment(p, vec2(0.0, -0.34), vec2(0.0, 0.34)) - 0.032;
+    float top = sdSegment(p, vec2(-0.20, -0.36), vec2(0.20, -0.36)) - 0.032;
+    float bottom = sdSegment(p, vec2(-0.20, 0.36), vec2(0.20, 0.36)) - 0.032;
+    return min(min(stem, top), bottom);
+  }
+  if (shape == 2) {
+    float horizontal = sdSegment(p, vec2(-0.34, 0.0), vec2(0.34, 0.0)) - 0.024;
+    float vertical = sdSegment(p, vec2(0.0, -0.34), vec2(0.0, 0.34)) - 0.024;
+    return min(horizontal, vertical);
+  }
+  if (shape == 3) {
+    return length(p) - 0.20;
+  }
+  return sdArrow(p);
+}
+
+void main() {
+  if (u_mode == 1) {
+    // Click ripple: one expanding, fading bone ring. The quad is 2.2x the cursor sprite.
+    float radius = mix(0.16, 0.95, clamp(u_rippleProgress, 0.0, 1.0));
+    float thickness = max(1.25 / max(u_size.x, 1.0), 0.008);
+    float distance = abs(length(v_local - u_hotspot) - radius) - thickness;
+    float aa = 1.25 / max(u_size.x, 1.0);
+    float alpha = (1.0 - smoothstep(-aa, aa, distance)) * u_opacity;
+    vec3 color = BONE;
+    out_color = vec4(color * alpha, alpha);
+    return;
+  }
+
+  float unit = max(u_size.x, 1.0);
+  float aa = 1.25 / unit;
+  float line = (u_style == 2 ? 2.0 : 1.35) / unit;
+
+  if (u_style == 1) {
+    // Soft dot: a compact bone core with a faint graphite halo that keeps it readable on light UI.
+    vec2 p = v_local - u_hotspot;
+    float dist = length(p);
+    float core = 1.0 - smoothstep(0.135 - aa, 0.135 + aa, dist);
+    float halo = (1.0 - smoothstep(0.0, 0.30, dist)) * 0.26;
+    float alpha = max(core, halo) * u_opacity;
+    vec3 color = mix(GRAPHITE, BONE, core);
+    out_color = vec4(color * alpha, alpha);
+    return;
+  }
+
+  vec2 p = v_local - u_hotspot;
+  vec2 blur = u_blur / unit;
+  float fill = 0.0;
+  float outline = 0.0;
+
+  if (dot(blur, blur) > 1e-8) {
+    float total = 0.0;
+    for (int i = 0; i < 5; i++) {
+      float u = (float(i) - 2.0) * 0.5;
+      float weight = exp(-1.4 * u * u);
+      vec2 q = p + blur * u;
+      float distance = sdShape(q, u_shape);
+      fill += (1.0 - smoothstep(-aa, aa, distance)) * weight;
+      outline += (1.0 - smoothstep(line - aa, line + aa, abs(distance))) * weight;
+      total += weight;
+    }
+    fill /= total;
+    outline /= total;
+  } else {
+    float distance = sdShape(p, u_shape);
+    fill = 1.0 - smoothstep(-aa, aa, distance);
+    outline = 1.0 - smoothstep(line - aa, line + aa, abs(distance));
+  }
+
+  float fillAlpha = u_style == 2 ? 0.0 : fill * 0.92;
+  float outlineAlpha = u_style == 2 ? outline * 0.96 : outline;
+  vec3 color = mix(GRAPHITE, BONE, outlineAlpha);
+  float alpha = max(fillAlpha, outlineAlpha) * u_opacity;
+  out_color = vec4(color * alpha, alpha);
+}
+`;
+
 export const POST_FRAGMENT = `#version 300 es
 precision highp float;
 

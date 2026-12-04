@@ -596,7 +596,7 @@ loading, selected (where relevant), invalid (where relevant).
 
 #### Recorder HUD
 
-- 280×40 floating bar (PiP can use 264×36), `panel` at 92% + 20px blur, 1px `line-strong`, radius 8,
+- 300×44 floating bar (288×40 collapsed, 64×64 dot for full-screen takes), `panel` at 92% + 20px blur, 1px `line-strong`, radius 8,
   `shadow-dialog`.
 - Contents: 6px `danger` dot, `REC 00:14` 12 mono, divider, pause 28, stop 28 (danger icon + word on
   hover), 6-dot drag handle. Auto-hide to 2s idle in full-screen capture; never pulse under reduced

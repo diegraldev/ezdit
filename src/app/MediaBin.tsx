@@ -6,8 +6,11 @@ import {
   Loader2,
   Mic,
   PanelLeftClose,
+  Play,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { type DragEvent, useRef, useState } from 'react';
@@ -24,6 +27,7 @@ import {
   type MediaAsset,
   type VoiceoverTake,
 } from './media/types';
+import { useAssetPreview } from './media/useAssetPreview';
 import { VoiceoverDialog } from './media/VoiceoverDialog';
 
 export interface MediaBinProps {
@@ -54,6 +58,31 @@ const KIND_LABEL = {
   audio: 'Audio',
 } as const;
 
+/** Small "this card is playing" meter, static under reduced motion. */
+function PreviewIndicator() {
+  return (
+    <span
+      className="absolute right-1.5 top-1.5 z-20 flex h-4 items-center gap-1 rounded-xs border border-line-strong bg-scrim/85 px-1.5"
+      data-testid="preview-indicator"
+      role="status"
+      title="Playing preview"
+    >
+      <span className="flex h-2 items-end gap-px" aria-hidden>
+        <span className="h-1.5 w-0.5 rounded-full bg-accent motion-safe:animate-pulse" />
+        <span
+          className="h-2 w-0.5 rounded-full bg-accent motion-safe:animate-pulse"
+          style={{ animationDelay: '140ms' }}
+        />
+        <span
+          className="h-1 w-0.5 rounded-full bg-accent motion-safe:animate-pulse"
+          style={{ animationDelay: '280ms' }}
+        />
+      </span>
+      <span className="sr-only">Playing preview</span>
+    </span>
+  );
+}
+
 function AssetCard({
   asset,
   selected,
@@ -69,8 +98,19 @@ function AssetCard({
 }) {
   const Icon = KIND_ICON[asset.kind];
   const duration = formatDuration(asset.duration);
+  const preview = useAssetPreview(asset);
+  const previewing = preview.phase === 'playing';
+  const canPlayManually = preview.phase === 'paused' || preview.phase === 'blocked';
   return (
-    <article className="group min-w-0" data-testid={`asset-${asset.id}`}>
+    <article
+      className="group min-w-0"
+      data-testid={`asset-${asset.id}`}
+      data-preview-state={preview.phase}
+      onPointerEnter={preview.onPointerEnter}
+      onPointerLeave={preview.onPointerLeave}
+      onFocus={preview.onFocus}
+      onBlur={preview.onBlur}
+    >
       <div
         className={cn(
           'relative aspect-video overflow-hidden rounded-sm border bg-panel transition-[border-color,transform] duration-[140ms] ease-[var(--ease-out)]',
@@ -92,6 +132,21 @@ function AssetCard({
           </div>
         )}
 
+        {preview.showVideo ? (
+          <video
+            ref={preview.videoRef}
+            aria-hidden
+            muted={preview.muted}
+            playsInline
+            disablePictureInPicture
+            data-testid="preview-video"
+            className={cn(
+              'pointer-events-none absolute inset-0 z-[1] size-full bg-scrim object-cover transition-opacity duration-[140ms]',
+              previewing ? 'opacity-100' : 'opacity-0',
+            )}
+          />
+        ) : null}
+
         <button
           type="button"
           draggable
@@ -111,16 +166,60 @@ function AssetCard({
           <span className="rounded-xs bg-scrim/75 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">
             {asset.source === 'voiceover' ? 'VO' : KIND_LABEL[asset.kind]}
           </span>
-          <GripVertical
-            className="size-3 text-faint opacity-0 transition-opacity duration-[140ms] group-hover:opacity-100 group-focus-within:opacity-100"
-            aria-hidden
-          />
+          {previewing ? null : (
+            <GripVertical
+              className="size-3 text-faint opacity-0 transition-opacity duration-[140ms] group-hover:opacity-100 group-focus-within:opacity-100"
+              aria-hidden
+            />
+          )}
         </span>
 
         {duration ? (
           <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 rounded-xs bg-scrim/75 px-1 py-0.5 font-mono text-[10px] tabular-nums text-muted">
             {duration}
           </span>
+        ) : null}
+
+        {previewing && asset.kind === 'audio' ? <PreviewIndicator /> : null}
+
+        {previewing && asset.kind === 'video' ? (
+          <button
+            type="button"
+            aria-label={preview.muted ? 'Unmute preview' : 'Mute preview'}
+            aria-pressed={preview.muted}
+            title={preview.muted ? 'Unmute preview' : 'Mute preview'}
+            onClick={(event) => {
+              event.stopPropagation();
+              preview.toggleMuted();
+            }}
+            className="absolute right-1.5 top-1.5 z-30 grid size-6 place-items-center rounded-xs border border-line-strong bg-scrim/85 text-muted transition-colors duration-[140ms] hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          >
+            {preview.muted ? (
+              <VolumeX className="size-3" aria-hidden />
+            ) : (
+              <Volume2 className="size-3" aria-hidden />
+            )}
+          </button>
+        ) : null}
+
+        {canPlayManually ? (
+          <button
+            type="button"
+            aria-label={
+              preview.phase === 'blocked'
+                ? `Play ${asset.name} preview with sound`
+                : `Play ${asset.name} preview`
+            }
+            title="Play preview"
+            onClick={(event) => {
+              event.stopPropagation();
+              preview.playManually();
+            }}
+            className="absolute bottom-1.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-xs border border-line-strong bg-scrim/90 px-1.5 py-1 text-[10px] font-medium text-ink transition-colors duration-[140ms] hover:border-accent/50 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          >
+            <Play className="size-2.5" aria-hidden />
+            Play
+          </button>
         ) : null}
 
         <button

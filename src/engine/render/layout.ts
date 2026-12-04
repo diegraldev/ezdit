@@ -523,6 +523,8 @@ function writeLayer(
   layer.frameColor = clip.frame?.color ?? '#0b0f14';
   layer.matte = clip.kind === 'webcam' && (clip.effects.matte ?? false);
   layer.matteSoftness = clamp(clip.effects.matteSoftness ?? 0.35, 0, 1);
+  layer.cursorStyle = clip.effects.cursorStyle ?? 'precise';
+  layer.cursorSize = clamp(clip.effects.cursorSize ?? 1, 0.2, 4);
 }
 
 /** Find a visible layer by clip id. Returns null while the clip is hidden. */
@@ -588,6 +590,7 @@ export class SceneBuilder {
     layerCount: 0,
     blackout: 0,
     motionBlur: 0,
+    cursorEnabled: false,
     camera: identityCamera(),
     spotlight: {
       enabled: false,
@@ -646,6 +649,8 @@ export class SceneBuilder {
         frameColor: '#0b0f14',
         matte: false,
         matteSoftness: 0.35,
+        cursorStyle: 'precise',
+        cursorSize: 1,
       };
       this.layers[index] = layer;
     }
@@ -725,6 +730,7 @@ export class SceneBuilder {
     scene.layerCount = 0;
     scene.blackout = 0;
     scene.motionBlur = 0;
+    scene.cursorEnabled = false;
 
     writeBackground(scene, project, time);
     this.resolveCamera(project, time, options);
@@ -764,6 +770,7 @@ export class SceneBuilder {
         );
         layer.opacity = clamp(layer.opacity * alpha, 0, 1);
         if (layer.opacity <= 0) continue;
+        if (clip.effects.cursor) scene.cursorEnabled = true;
         scene.blackout = Math.max(scene.blackout, clipBlackoutAt(track, clip, time));
         scene.motionBlur = Math.max(scene.motionBlur, clamp(clip.effects.motionBlur, 0, 1));
         count += 1;

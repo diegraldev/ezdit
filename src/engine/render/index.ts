@@ -12,6 +12,17 @@ export * from '../captions';
 export * from '../keystrokes';
 export { blurLevelsFor, Compositor, type LayerFrame } from './compositor';
 export {
+  CURSOR_BASE_PX,
+  type CursorMetrics,
+  CursorPass,
+  type CursorPassInput,
+  type CursorPoint,
+  createCursorPassInput,
+  cursorRipplePoint,
+  cursorSpriteMetrics,
+  writeCursorPoint,
+} from './cursorPass';
+export {
   createCompositeFrameSource,
   createFrameSource,
   createLeasedFrameSource,

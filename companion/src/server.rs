@@ -137,13 +137,21 @@ fn handle_pair_request(stream: &mut TcpStream, hub: &Hub, origins: &[String]) ->
     }
 
     let response = match request.method.as_str() {
-        "GET" => pair_response(
+        "GET" => match pair_response(
             request.origin.as_deref(),
             origins,
             &hub.token,
             &hub.platform,
-        )
-        .unwrap_or_else(forbidden_response),
+        ) {
+            Some(response) => {
+                // The editor only asks for the token from an allowed origin, so
+                // this doubles as its presence heartbeat. Keep it even after the
+                // probe socket closes; the panel polls `Hub::connection`.
+                hub.note_editor_presence();
+                response
+            }
+            None => forbidden_response(),
+        },
         "OPTIONS" => {
             pair_preflight(request.origin.as_deref(), origins).unwrap_or_else(forbidden_preflight)
         }

@@ -2,9 +2,26 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::protocol::{DisplayInfo, Modifiers, ServerMessage, WireEvent, PROTOCOL_VERSION};
+
+/// How long a successful `GET /pair` keeps the editor marked as present.
+///
+/// The PWA probes auto-pair every 20 seconds while it is open, so a 60-second
+/// lease survives one missed probe (focus change, a slow tab) and still turns
+/// back to Listening within a minute after the editor closes. Without this, a
+/// paired socket that the editor closes after its status probe would make the
+/// panel flash between Connected and Listening while the editor says Connected.
+const EDITOR_PRESENCE: Duration = Duration::from_secs(60);
+
+/// What the panel and the tray report. `Connected` means a paired editor socket
+/// is open or the editor answered auto-pair within the presence lease.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionState {
+    Listening,
+    Connected,
+}
 
 struct ClientSlot {
     id: u64,
@@ -13,6 +30,7 @@ struct ClientSlot {
 
 pub struct Hub {
     clients: Mutex<Vec<ClientSlot>>,
+    editor_seen_at: Mutex<Option<f64>>,
     next_id: AtomicU64,
     session: AtomicBool,
     started: Instant,
@@ -29,6 +47,7 @@ impl Hub {
     pub fn new(token: String, platform: String, verbose: bool) -> Arc<Self> {
         Arc::new(Self {
             clients: Mutex::new(Vec::new()),
+            editor_seen_at: Mutex::new(None),
             next_id: AtomicU64::new(1),
             session: AtomicBool::new(false),
             started: Instant::now(),
@@ -64,6 +83,42 @@ impl Hub {
             .lock()
             .map(|clients| clients.len())
             .unwrap_or(0)
+    }
+
+    /// Record that the editor answered the auto-pair endpoint. This is the
+    /// long-lived half of the connection state: the PWA closes its probe socket
+    /// after pairing, so the socket alone would report Listening while the
+    /// editor still says Connected. Repeated probes refresh the lease.
+    pub fn note_editor_presence(&self) {
+        self.note_editor_presence_at(self.now());
+    }
+
+    fn note_editor_presence_at(&self, at: f64) {
+        if let Ok(mut seen) = self.editor_seen_at.lock() {
+            *seen = Some(at);
+        }
+    }
+
+    /// Current connection state, polled by the panel and the tray.
+    pub fn connection(&self) -> ConnectionState {
+        self.connection_at(self.now())
+    }
+
+    fn connection_at(&self, now: f64) -> ConnectionState {
+        if self.connected_clients() > 0 {
+            return ConnectionState::Connected;
+        }
+        let present = self
+            .editor_seen_at
+            .lock()
+            .ok()
+            .and_then(|seen| *seen)
+            .is_some_and(|seen| now - seen <= EDITOR_PRESENCE.as_secs_f64());
+        if present {
+            ConnectionState::Connected
+        } else {
+            ConnectionState::Listening
+        }
     }
 
     pub fn set_session(&self, active: bool) {
@@ -214,5 +269,57 @@ mod tests {
         assert_eq!(hub.connected_clients(), 1);
         hub.remove_client(second);
         assert_eq!(hub.connected_clients(), 0);
+    }
+
+    #[test]
+    fn connection_state_follows_pair_and_disconnect() {
+        let hub = Hub::new("TEST-2345".into(), "test".into(), false);
+        assert_eq!(hub.connection(), ConnectionState::Listening);
+
+        let (tx, _rx) = mpsc::sync_channel(8);
+        let client = hub.add_client(tx);
+        assert_eq!(hub.connection(), ConnectionState::Connected);
+
+        hub.remove_client(client);
+        assert_eq!(hub.connection(), ConnectionState::Listening);
+    }
+
+    #[test]
+    fn editor_presence_keeps_connected_between_probe_sockets() {
+        let hub = Hub::new("TEST-2345".into(), "test".into(), false);
+        let lease = EDITOR_PRESENCE.as_secs_f64();
+
+        hub.note_editor_presence_at(1.0);
+        assert_eq!(hub.connection_at(1.0), ConnectionState::Connected);
+        assert_eq!(hub.connection_at(1.0 + lease), ConnectionState::Connected);
+
+        // A second probe refreshes the lease instead of letting it lapse.
+        hub.note_editor_presence_at(1.0 + lease);
+        assert_eq!(
+            hub.connection_at(1.0 + lease * 1.5),
+            ConnectionState::Connected
+        );
+
+        // No editor for one full lease: back to Listening.
+        assert_eq!(
+            hub.connection_at(1.0 + lease * 2.0 + 1.0),
+            ConnectionState::Listening
+        );
+    }
+
+    #[test]
+    fn a_paired_socket_stays_connected_without_the_editor_lease() {
+        let hub = Hub::new("TEST-2345".into(), "test".into(), false);
+        let (tx, _rx) = mpsc::sync_channel(8);
+        let client = hub.add_client(tx);
+        assert_eq!(
+            hub.connection_at(EDITOR_PRESENCE.as_secs_f64() * 10.0),
+            ConnectionState::Connected
+        );
+        hub.remove_client(client);
+        assert_eq!(
+            hub.connection_at(EDITOR_PRESENCE.as_secs_f64() * 10.0),
+            ConnectionState::Listening
+        );
     }
 }

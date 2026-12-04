@@ -1,3 +1,11 @@
+import {
+  type AudioPlatform,
+  type BrowserFamily,
+  describeSystemAudio,
+  readSystemAudioEnvironment,
+  type SystemAudioCapability,
+} from './systemAudio';
+
 export interface RecorderEnvironment {
   secureContext: boolean;
   displayCapture: boolean;
@@ -5,6 +13,11 @@ export interface RecorderEnvironment {
   mediaRecorder: boolean;
   documentPip: boolean;
   opfs: boolean;
+  /** Optional platform/browser hints used for system audio messaging. */
+  platform?: AudioPlatform;
+  browser?: BrowserFamily;
+  /** Number of monitor/loopback audio inputs discovered so far. */
+  loopbackInputs?: number;
 }
 
 export interface RecorderCapabilities {
@@ -17,6 +30,8 @@ export interface RecorderCapabilities {
   canRecord: boolean;
   /** `pip` floats above other apps; `overlay` stays inside the page. */
   panel: 'pip' | 'overlay';
+  /** What this platform can do with system audio, plus a precise explanation. */
+  systemAudio: SystemAudioCapability;
   /** Blocking problems, most important first. */
   errors: string[];
   /** Non-blocking problems and platform caveats. */
@@ -34,6 +49,7 @@ export function readRecorderEnvironment(): RecorderEnvironment {
       opfs: false,
     };
   }
+  const audio = readSystemAudioEnvironment();
   return {
     secureContext: window.isSecureContext,
     displayCapture: typeof navigator.mediaDevices?.getDisplayMedia === 'function',
@@ -41,6 +57,8 @@ export function readRecorderEnvironment(): RecorderEnvironment {
     mediaRecorder: typeof window.MediaRecorder === 'function',
     documentPip: 'documentPictureInPicture' in window,
     opfs: typeof navigator.storage?.getDirectory === 'function',
+    platform: audio.platform,
+    browser: audio.browser,
   };
 }
 
@@ -75,6 +93,17 @@ export function detectRecorderCapabilities(
     );
   }
 
+  const systemAudio = describeSystemAudio({
+    platform: env.platform ?? 'other',
+    browser: env.browser ?? 'other',
+    displayCapture: env.displayCapture,
+    userMedia: env.userMedia,
+    loopbackInputs: env.loopbackInputs ?? 0,
+  });
+  if (env.displayCapture && env.platform && systemAudio.fallback === 'tab-only') {
+    notices.push(systemAudio.message);
+  }
+
   const canRecord = env.secureContext && env.displayCapture && env.mediaRecorder;
 
   return {
@@ -86,6 +115,7 @@ export function detectRecorderCapabilities(
     opfs: env.opfs,
     canRecord,
     panel: env.documentPip ? 'pip' : 'overlay',
+    systemAudio,
     errors,
     notices,
   };

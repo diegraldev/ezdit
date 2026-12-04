@@ -71,6 +71,10 @@ export interface ZoomSegment {
   spotlight?: ZoomSpotlight;
   /** Defaults to `spring` (critically damped). */
   ease?: ZoomEase;
+  /** Ramp-up duration in seconds; defaults to a scale-derived value inside the block. */
+  rampIn?: number;
+  /** Ramp-down duration in seconds; defaults to a span-derived value inside the block. */
+  rampOut?: number;
   /** Auto-generated hint: number of clicks behind the block. */
   clicks?: number;
   /** Auto-generated hint: click bbox before fitting, normalized. */
@@ -127,6 +131,51 @@ export interface ClickEffect {
   ringDuration: number;
   /** Release time when a matching `up` event exists. */
   releaseT?: number;
+}
+
+/**
+ * Minimalist cursor theme, rendered procedurally by the compositor.
+ *
+ * - `precise`: crisp graphite arrow with a bone outline.
+ * - `soft`: soft bone dot with a translucent graphite halo.
+ * - `outline`: hollow bone arrow/ring outline only.
+ */
+export type CursorStyle = 'precise' | 'soft' | 'outline';
+
+export const CURSOR_STYLES: readonly CursorStyle[] = ['precise', 'soft', 'outline'];
+
+export const DEFAULT_CURSOR_STYLE: CursorStyle = 'precise';
+
+/** One frame of resolved cursor overlay data, ready for `RenderOptions.cursor`. */
+export interface CursorOverlaySample {
+  /** Hotspot in normalized source coordinates (0..1). */
+  x: number;
+  y: number;
+  /** Screen clip whose crop/rect maps `x/y`; set from `CursorOverlayOptions.clipId`. */
+  clipId?: string;
+  visible: boolean;
+  /** 0..1; fades to 0 while the cursor is idle or hidden. */
+  opacity: number;
+  style: CursorStyle;
+  shape: CursorShape;
+  /** Multiplier of the base sprite size (3.6 ≈ 98 px arrow at 1080p). */
+  size: number;
+  /** Directional motion blur gated by pointer speed. */
+  blurActive: boolean;
+  /** Radians, 0 = right, positive = down. */
+  blurAngle: number;
+  /** 0..1. */
+  blurStrength: number;
+  /** Normalized units. */
+  blurLength: number;
+  /** Expanding click ring, active inside the ring duration. */
+  rippleActive: boolean;
+  rippleX: number;
+  rippleY: number;
+  /** 0..1 across the ring duration. */
+  rippleProgress: number;
+  /** 0..1 ring alpha envelope. */
+  rippleOpacity: number;
 }
 
 export interface CursorBlur {

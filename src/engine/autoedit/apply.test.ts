@@ -111,22 +111,36 @@ describe('zoomSegmentsForClip', () => {
   });
 
   it('clamps a segment crossing the clip start', () => {
-    const source = track(click(2, 0.5, 0.5));
+    const source = track(click(4.5, 0.5, 0.5));
     const project = withClip(createDemoProject(), 'clip-screen', { start: 10, sourceIn: 4 });
     const segment = onlySegment(zoomSegmentsForClip(clipById(project, 'clip-screen'), source));
 
     expect(segment.start).toBe(10);
-    expect(segment.end).toBeLessThan(12);
-    expect(segment.end).toBeGreaterThan(10);
+    expect(segment.end).toBeCloseTo(11.5, 5);
+    expect(segment.rampIn).toBeCloseTo(0.5, 5);
+    expect(segment.start + (segment.rampIn ?? 0)).toBeCloseTo(10.5, 5);
   });
 
   it('clamps a segment crossing the clip end', () => {
-    const source = track(click(8, 0.5, 0.5));
+    const source = track(click(9.5, 0.5, 0.5));
     const project = withClip(createDemoProject(), 'clip-screen', { duration: 10 });
     const segment = onlySegment(zoomSegmentsForClip(clipById(project, 'clip-screen'), source));
 
-    expect(segment.start).toBeCloseTo(7.5, 5);
+    expect(segment.start).toBeCloseTo(8.5, 5);
     expect(segment.end).toBe(10);
+    expect(segment.rampOut).toBeCloseTo(0.5, 5);
+    expect(segment.end - (segment.rampOut ?? 0)).toBeCloseTo(9.5, 5);
+  });
+
+  it('keeps the click-aligned envelope after clip.start/sourceIn remapping', () => {
+    const source = track([...click(6, 0.4, 0.45), ...click(7.2, 0.45, 0.5)]);
+    const project = withClip(createDemoProject(), 'clip-screen', { start: 10, sourceIn: 4 });
+    const segment = onlySegment(zoomSegmentsForClip(clipById(project, 'clip-screen'), source));
+
+    // offset = 6, so the clicks sit at 12 s and 13.2 s on the timeline.
+    expect(segment.start + (segment.rampIn ?? 0)).toBeCloseTo(12, 5);
+    expect(segment.end).toBeCloseTo(14.2, 5);
+    expect(segment.clicks).toBe(2);
   });
 
   it('returns no segments when the telemetry has no clicks', () => {
