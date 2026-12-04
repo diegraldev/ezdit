@@ -405,6 +405,8 @@ export interface SnapOptions {
   canvas: Size;
   /** Other clips, as axis-aligned boxes. */
   targets?: readonly Rect[];
+  /** Composition safe area (the padded content inset), snapped like canvas edges. */
+  safeArea?: Rect | null;
   /** Snap distance in world pixels (callers divide a screen threshold by viewport scale). */
   threshold: number;
 }
@@ -413,6 +415,24 @@ export interface SnapResult {
   dx: number;
   dy: number;
   guides: SnapGuide[];
+}
+
+/**
+ * Background padding insets the content by `1 − padding/100 × 0.4`, the same
+ * convention the compositor uses. The result is centred on the canvas.
+ */
+export function contentRect(canvas: Size, padding = 0): Rect {
+  const width = Math.max(1, finite(canvas.width, 1));
+  const height = Math.max(1, finite(canvas.height, 1));
+  const factor = 1 - (clamp(finite(padding, 0), 0, 100) / 100) * 0.4;
+  const innerWidth = Math.max(1, width * factor);
+  const innerHeight = Math.max(1, height * factor);
+  return {
+    x: (width - innerWidth) / 2,
+    y: (height - innerHeight) / 2,
+    width: innerWidth,
+    height: innerHeight,
+  };
 }
 
 function isFiniteRect(rect: Rect): boolean {
@@ -450,6 +470,11 @@ export function snapBounds(bounds: Rect, options: SnapOptions): SnapResult {
   const ys = [bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height];
   const targetXs = [0, options.canvas.width / 2, options.canvas.width];
   const targetYs = [0, options.canvas.height / 2, options.canvas.height];
+  const safeArea = options.safeArea;
+  if (safeArea && isFiniteRect(safeArea)) {
+    targetXs.push(safeArea.x, safeArea.x + safeArea.width / 2, safeArea.x + safeArea.width);
+    targetYs.push(safeArea.y, safeArea.y + safeArea.height / 2, safeArea.y + safeArea.height);
+  }
   for (const target of options.targets ?? []) {
     targetXs.push(target.x, target.x + target.width / 2, target.x + target.width);
     targetYs.push(target.y, target.y + target.height / 2, target.y + target.height);

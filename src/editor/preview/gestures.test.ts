@@ -10,6 +10,7 @@ import {
   clampTransformToCanvas,
   clampZoomFocus,
   clipCenter,
+  contentRect,
   effectiveRect,
   hitTestClips,
   MIN_SIZE,
@@ -209,6 +210,28 @@ describe('snapping', () => {
       { canvas: CANVAS, threshold: 4 },
     );
     expect(result).toEqual({ dx: 0, dy: 0, guides: [] });
+  });
+
+  it('derives the padded safe area with the compositor convention', () => {
+    expect(contentRect(CANVAS, 0)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+    expect(contentRect(CANVAS, 50)).toEqual({ x: 192, y: 108, width: 1536, height: 864 });
+    expect(contentRect(CANVAS, 400)).toEqual({ x: 384, y: 216, width: 1152, height: 648 });
+    expect(contentRect({ width: 0, height: 0 }, 50)).toEqual({
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+    });
+  });
+
+  it('magnetises to the padded composition edge', () => {
+    const safeArea = contentRect(CANVAS, 50);
+    const result = snapBounds(
+      { x: 195, y: 500, width: 400, height: 200 },
+      { canvas: CANVAS, safeArea, threshold: 4 },
+    );
+    expect(result.dx).toBeCloseTo(-3);
+    expect(result.guides).toEqual([{ axis: 'x', position: 192 }]);
   });
 });
 
