@@ -5,7 +5,8 @@ import { useProjectStore } from '@/state/projectStore';
 import type { Clip, Keyframe, Project } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { Button, IconButton, NumberScrub } from '@/ui';
-import { EmptyHint, InspectorSection, SectionNote } from '../InspectorSection';
+import { cn } from '@/ui/cn';
+import { EmptyHint, InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
 import { createZoomSegment } from '../zoomSegments';
 
 function PlayheadTime() {
@@ -18,7 +19,7 @@ function PlayheadTime() {
     return transport.subscribe(update);
   }, []);
   return (
-    <span ref={ref} className="font-mono text-[10px] tabular-nums text-faint">
+    <span ref={ref} className="font-mono text-[10.5px] tabular-nums text-faint">
       00:00.00
     </span>
   );
@@ -71,7 +72,7 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
       icon={ZoomIn}
       badge={
         keyframes.length + segments.length > 0 ? (
-          <span className="rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[9px] text-accent">
+          <span className="rounded-xs bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] leading-none text-accent">
             {keyframes.length + segments.length}
           </span>
         ) : null
@@ -87,16 +88,16 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
         </IconButton>
       }
     >
-      <div className="flex items-center justify-between text-[10px] text-faint">
+      <div className="flex h-7 items-center justify-between text-[10.5px] text-faint">
         <span>Playhead</span>
         <PlayheadTime />
       </div>
 
       <div className="space-y-1.5">
-        <div className="flex items-center gap-1.5 text-[10px] font-medium text-muted">
-          <Layers className="size-3 text-ghost" />
-          Segments
-          <span className="font-mono text-[9px] text-faint">{segments.length}</span>
+        <div className="flex items-center gap-1.5">
+          <Layers className="size-3.5 text-ghost" />
+          <InspectorLabel>Segments</InspectorLabel>
+          <span className="ml-auto font-mono text-[10px] text-faint">{segments.length}</span>
         </div>
         {segments.length === 0 ? (
           <EmptyHint>
@@ -108,17 +109,19 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
               <button
                 key={segment.id}
                 type="button"
+                aria-pressed={segment.id === selectedZoomId}
                 onClick={() => onSelectZoom(segment.id === selectedZoomId ? null : segment.id)}
-                className={`flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors ${
+                className={cn(
+                  'flex h-7 w-full items-center gap-2 rounded-sm border px-2 text-left outline-none transition-colors duration-[140ms] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
                   segment.id === selectedZoomId
-                    ? 'border-accent/60 bg-accent-soft'
-                    : 'border-line bg-black/20 hover:border-line-strong'
-                }`}
+                    ? 'border-accent/50 bg-accent-soft'
+                    : 'border-line bg-sunken hover:border-line-strong',
+                )}
               >
-                <span className="font-mono text-[9.5px] tabular-nums text-faint">
+                <span className="font-mono text-[10px] tabular-nums text-faint">
                   {formatTimecode(segment.start, true)}
                 </span>
-                <span className="ml-auto font-mono text-[10px] text-accent">
+                <span className="ml-auto font-mono text-[10.5px] text-accent">
                   ×{segment.scale.toFixed(2)}
                 </span>
               </button>
@@ -136,10 +139,10 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
         </Button>
       </div>
 
-      <div className="space-y-1.5 border-t border-line/70 pt-3">
-        <div className="flex items-center justify-between text-[10px] font-medium text-muted">
-          Keyframes
-          <span className="font-mono text-[9px] text-faint">{keyframes.length}</span>
+      <div className="space-y-1.5 border-t border-line pt-3">
+        <div className="flex items-center">
+          <InspectorLabel>Keyframes</InspectorLabel>
+          <span className="ml-auto font-mono text-[10px] text-faint">{keyframes.length}</span>
         </div>
         {keyframes.length === 0 ? (
           <EmptyHint>Optional fine-grained scale keys while editing.</EmptyHint>
@@ -148,17 +151,17 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
             {keyframes.map((frame) => (
               <div
                 key={frame.time}
-                className="flex items-center gap-1.5 rounded-md border border-line bg-black/20 py-1 pl-1.5 pr-1"
+                className="flex h-7 items-center gap-1.5 rounded-sm border border-line bg-sunken pl-2 pr-0.5"
               >
                 <button
                   type="button"
                   onClick={() => transport.seek(frame.time)}
-                  className="shrink-0 font-mono text-[9.5px] tabular-nums text-muted transition-colors hover:text-accent"
+                  className="shrink-0 rounded-xs font-mono text-[10px] tabular-nums text-muted outline-none transition-colors hover:text-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-sunken"
                   title="Seek to keyframe"
                 >
                   {formatTimecode(frame.time, true)}
                 </button>
-                <div className="ml-auto w-[62px] shrink-0">
+                <div className="ml-auto w-[64px] shrink-0">
                   <NumberScrub
                     value={Math.round(frame.value * 100)}
                     min={100}
@@ -174,7 +177,7 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
                   tooltip={false}
                   size="xs"
                   variant="ghost"
-                  className="size-5 text-ghost hover:text-danger"
+                  className="size-7 text-ghost hover:text-danger-ink"
                   onClick={() =>
                     write(keyframes.filter((candidate) => candidate.time !== frame.time))
                   }
@@ -203,7 +206,7 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
         disabled
         leading={<Sparkles className="size-3.5" />}
         trailing={
-          <span className="ml-auto rounded border border-line-strong px-1 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-ghost">
+          <span className="ml-auto rounded-xs border border-line-strong px-1 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
             WS-7
           </span>
         }

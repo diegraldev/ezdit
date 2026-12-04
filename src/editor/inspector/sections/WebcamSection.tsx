@@ -5,7 +5,8 @@ import type { Clip, MaskShape, MaskStyle } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { ColorPicker, IconButton, Slider, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
-import { InspectorSection, SectionNote } from '../InspectorSection';
+import { DEFAULT_MASK_BORDER } from '../defaults';
+import { InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
 import {
   addMaskTransition,
   clearMaskTransitions,
@@ -20,11 +21,11 @@ import {
 } from '../maskTransitions';
 
 const SHAPES: Array<{ id: MaskShape; label: string; preview: string }> = [
-  { id: 'circle', label: 'Circle', preview: 'size-7 rounded-full' },
-  { id: 'rounded', label: 'Rounded', preview: 'size-7 rounded-lg' },
-  { id: 'square', label: 'Square', preview: 'size-7 rounded-[3px]' },
-  { id: 'rectangle', label: 'Rectangle', preview: 'h-6 w-8 rounded-[2px]' },
-  { id: 'full', label: 'Full', preview: 'size-8 rounded-[1px]' },
+  { id: 'circle', label: 'Circle', preview: 'size-6 rounded-full' },
+  { id: 'rounded', label: 'Rounded', preview: 'size-6 rounded-sm' },
+  { id: 'square', label: 'Square', preview: 'size-6 rounded-[2px]' },
+  { id: 'rectangle', label: 'Rectangle', preview: 'h-5 w-7 rounded-[2px]' },
+  { id: 'full', label: 'Full', preview: 'size-7 rounded-[1px]' },
 ];
 
 function shapeLabel(shape: MaskShape): string {
@@ -61,10 +62,30 @@ export function WebcamSection({ clip }: { clip: Clip }) {
     });
   };
 
+  const reset = () => {
+    updateClip(clip.id, {
+      mask: undefined,
+      shadow: undefined,
+      effects: { ...effects, matte: undefined, matteSoftness: undefined },
+    });
+  };
+
+  const dirty =
+    mask !== undefined ||
+    clip.shadow !== undefined ||
+    effects.matte !== undefined ||
+    (effects.matteSoftness !== undefined && effects.matteSoftness !== 0.35);
+
   return (
-    <InspectorSection title="Webcam" icon={UserRoundCheck}>
-      <div>
-        <span className="mb-1.5 block text-[11px] text-muted">Shape</span>
+    <InspectorSection
+      title="Webcam"
+      icon={UserRoundCheck}
+      dirty={dirty}
+      onReset={reset}
+      resetLabel="Reset webcam style"
+    >
+      <div className="space-y-1.5">
+        <InspectorLabel>Shape</InspectorLabel>
         <div className="grid grid-cols-5 gap-1">
           {SHAPES.map((option) => {
             const selected = shape === option.id;
@@ -77,35 +98,29 @@ export function WebcamSection({ clip }: { clip: Clip }) {
                 title={option.label}
                 onClick={() => setShape(option.id)}
                 className={cn(
-                  'flex flex-col items-center gap-1 rounded-lg border px-0.5 py-1.5 transition-colors',
+                  'flex h-14 flex-col items-center justify-center gap-1.5 rounded-sm border outline-none transition-colors duration-[140ms] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
                   selected
-                    ? 'border-accent/60 bg-accent-soft'
-                    : 'border-line bg-black/20 hover:border-line-strong',
+                    ? 'border-accent/50 bg-accent-soft text-ink'
+                    : 'border-line bg-sunken text-faint hover:border-line-strong hover:text-muted',
                 )}
               >
-                <span className="grid h-8 place-items-center">
+                <span className="grid h-7 place-items-center">
                   <span
                     className={cn(
-                      'border border-white/20 bg-gradient-to-br from-emerald-400/25 to-sky-500/10',
+                      'border',
                       option.preview,
+                      selected ? 'border-accent bg-accent-soft' : 'border-line-strong bg-raised',
                     )}
                   />
                 </span>
-                <span
-                  className={cn(
-                    'text-[8px] leading-tight',
-                    selected ? 'text-accent' : 'text-faint',
-                  )}
-                >
-                  {option.label}
-                </span>
+                <span className="text-[10px] leading-3">{option.label}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="border-t border-line/70 pt-3">
+      <div className="space-y-2.5 border-t border-line pt-3">
         <Toggle
           label="Animate shape changes"
           description="Morph to the next shape instead of cutting."
@@ -129,17 +144,17 @@ export function WebcamSection({ clip }: { clip: Clip }) {
             {transitions.map((transition) => (
               <div
                 key={transition.time}
-                className="flex items-center gap-1.5 rounded-md border border-line bg-black/20 py-1 pl-1.5 pr-1"
+                className="flex h-7 items-center gap-1.5 rounded-sm border border-line bg-sunken pl-2 pr-0.5"
               >
                 <button
                   type="button"
                   onClick={() => transport.seek(transition.time)}
                   title="Seek to transition"
-                  className="shrink-0 font-mono text-[9.5px] tabular-nums text-muted transition-colors hover:text-accent"
+                  className="shrink-0 rounded-xs font-mono text-[10px] tabular-nums text-muted outline-none transition-colors hover:text-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-sunken"
                 >
                   {formatTimecode(transition.time, true)}
                 </button>
-                <span className="ml-auto truncate text-[9.5px] text-faint">
+                <span className="ml-auto truncate text-[10px] text-faint">
                   {shapeLabel(transition.shape)}
                 </span>
                 <IconButton
@@ -147,7 +162,7 @@ export function WebcamSection({ clip }: { clip: Clip }) {
                   tooltip={false}
                   size="xs"
                   variant="ghost"
-                  className="size-5 text-ghost hover:text-danger"
+                  className="size-7 text-ghost hover:text-danger-ink"
                   onClick={() =>
                     updateClip(clip.id, { mask: removeMaskTransition(mask, transition.time) })
                   }
@@ -158,14 +173,14 @@ export function WebcamSection({ clip }: { clip: Clip }) {
             ))}
           </div>
         ) : (
-          <p className="text-[9.5px] leading-relaxed text-ghost">
+          <p className="text-[10.5px] leading-4 text-faint">
             Turn on animation, then pick a shape to morph at the playhead over{' '}
             {(DEFAULT_MASK_TRANSITION * 1000).toFixed(0)} ms.
           </p>
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 border-t border-line/70 pt-3">
+      <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
         <Slider
           label="Border"
           value={borderWidth}
@@ -175,11 +190,11 @@ export function WebcamSection({ clip }: { clip: Clip }) {
           suffix="px"
           onValueChange={(value) => patchMask({ borderWidth: value })}
         />
-        <div>
-          <span className="mb-1.5 block text-[11px] text-muted">Border colour</span>
+        <div className="space-y-1">
+          <InspectorLabel>Border colour</InspectorLabel>
           <ColorPicker
             label="Webcam border colour"
-            value={mask?.borderColor ?? '#ffffff'}
+            value={mask?.borderColor ?? DEFAULT_MASK_BORDER}
             onValueChange={(borderColor) => patchMask({ borderColor })}
           />
         </div>
@@ -196,7 +211,7 @@ export function WebcamSection({ clip }: { clip: Clip }) {
         }
       />
 
-      <div className="border-t border-line/70 pt-3">
+      <div className="space-y-2.5 border-t border-line pt-3">
         <Toggle
           label="Remove background"
           description="On-device person segmentation; nothing is uploaded."
@@ -217,9 +232,9 @@ export function WebcamSection({ clip }: { clip: Clip }) {
         />
       </div>
 
-      <SectionNote badge="WS-8">
-        The segmentation model and spill suppression ship with the ML workstream. These controls
-        persist the intent so the renderer can pick it up without another pass.
+      <SectionNote>
+        The matte runs on-device at up to 24 fps. Until the first mask lands, the compositor keeps
+        drawing the unmasked frame.
       </SectionNote>
     </InspectorSection>
   );

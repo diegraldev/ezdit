@@ -1,3 +1,4 @@
+import { Clapperboard, MonitorX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { MediaEngine } from '@/engine/media';
 import { ensureMediaAsset, getMediaEngine } from '@/engine/media/session';
@@ -13,7 +14,9 @@ import type { MatteFrameProvider, WebcamMatteController } from '@/ml/mattePipeli
 import { useProjectStore } from '@/state/projectStore';
 import type { Project } from '@/state/schema';
 import { transport } from '@/state/transport';
+import { EmptyState } from '@/ui';
 import { createDemoFrameSource, createDemoTextures } from './demoScene';
+import './preview.css';
 import { SelectionOverlay } from './SelectionOverlay';
 import { writeFitProject } from './viewport';
 
@@ -255,31 +258,50 @@ export function PreviewCanvas() {
     };
   }, []);
 
+  const empty = project.tracks.every((track) => track.clips.length === 0);
+
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-[#04070b]">
+    <div className="preview-stage relative flex min-h-0 flex-1 flex-col">
       <div ref={wrapperRef} className="relative min-h-0 flex-1 overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 size-full" aria-label="Video preview" />
+        <div className="preview-grain pointer-events-none absolute inset-0" aria-hidden />
         {error ? (
-          <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-zinc-400">
-            <p>{error}</p>
+          <div className="absolute inset-0 z-10 grid place-items-center bg-scrim/45 p-8">
+            <EmptyState
+              icon={<MonitorX />}
+              title="Preview unavailable"
+              description={error}
+              className="max-w-sm rounded-md border border-line bg-panel px-6 py-6"
+            />
+          </div>
+        ) : empty ? (
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center p-8">
+            <EmptyState
+              icon={<Clapperboard />}
+              title="Nothing on the stage"
+              description="Import a recording or drag a clip onto the timeline to see it here."
+              className="max-w-[320px]"
+            />
           </div>
         ) : null}
         {notice ? (
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute left-3 top-3 max-w-xs rounded-lg border border-amber-400/20 bg-amber-950/70 px-3 py-2 text-[11px] leading-snug text-amber-200/90 backdrop-blur"
+            className="absolute top-3 left-3 z-20 max-w-xs rounded-sm border border-warning/30 bg-warning-soft px-2.5 py-2 text-[11px] leading-4 text-warning"
           >
             {notice}
           </div>
         ) : null}
         <SelectionOverlay viewport={viewport} />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-        <div className="rounded-full border border-white/5 bg-black/40 px-3 py-1 text-[11px] font-medium tracking-wide text-zinc-500 backdrop-blur">
-          {project.canvas.width} × {project.canvas.height} · {project.canvas.fps} fps · WebGL2
+      {!error ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
+          <div className="rounded-sm border border-line bg-panel-raised px-2.5 py-1 font-mono text-[10.5px] tracking-[0.02em] tabular-nums text-faint">
+            {project.canvas.width} × {project.canvas.height} · {project.canvas.fps} fps · WebGL2
+          </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

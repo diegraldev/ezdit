@@ -5,11 +5,11 @@ import { editCaptionText } from '@/ml/captionEdit';
 import { useProjectStore } from '@/state/projectStore';
 import type { Caption, CaptionStyle, Project } from '@/state/schema';
 import { transport } from '@/state/transport';
-import { Button, NumberScrub, Select, Slider, Tabs, Toggle } from '@/ui';
+import { Button, NumberScrub, Select, Tabs, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { resolveCaptionStyle } from '../captionStyle';
 import { MIN_CAPTION_DURATION, retimeCaption } from '../captionTiming';
-import { EmptyHint, InspectorSection, SectionNote } from '../InspectorSection';
+import { EmptyHint, InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
 
 interface CaptionsSectionProps {
   project: Project;
@@ -30,18 +30,19 @@ function CaptionRow({
   return (
     <button
       type="button"
+      aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        'flex w-full items-start gap-2 rounded-md border px-2 py-1.5 text-left transition-colors',
+        'flex h-7 w-full items-center gap-2 rounded-sm border px-2 text-left outline-none transition-colors duration-[140ms] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
         selected
-          ? 'border-accent/60 bg-accent-soft'
-          : 'border-line bg-black/20 hover:border-line-strong',
+          ? 'border-accent/50 bg-accent-soft'
+          : 'border-line bg-sunken hover:border-line-strong',
       )}
     >
-      <span className="shrink-0 pt-px font-mono text-[9px] tabular-nums text-faint">
+      <span className="shrink-0 font-mono text-[10px] tabular-nums text-faint">
         {formatTimecode(caption.start)}
       </span>
-      <span className="min-w-0 flex-1 truncate text-[10.5px] text-zinc-300">{caption.text}</span>
+      <span className="min-w-0 flex-1 truncate text-[11px] leading-4 text-ink">{caption.text}</span>
     </button>
   );
 }
@@ -80,7 +81,7 @@ export function CaptionsSection({
       icon={CaptionsIcon}
       badge={
         captions.length > 0 ? (
-          <span className="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] text-faint">
+          <span className="rounded-xs border border-line px-1.5 py-0.5 font-mono text-[10px] leading-none text-faint">
             {captions.length}
           </span>
         ) : null
@@ -135,8 +136,8 @@ export function CaptionsSection({
           </div>
 
           {active && style ? (
-            <div className="space-y-3 border-t border-line/70 pt-3">
-              <div className="flex items-center justify-between text-[10px] text-faint">
+            <div className="space-y-3 border-t border-line pt-3">
+              <div className="flex h-7 items-center justify-between text-[10.5px] text-faint">
                 <span>Selected caption</span>
                 <span className="font-mono tabular-nums">
                   {formatTimecode(active.start, true)} → {formatTimecode(active.end, true)}
@@ -181,14 +182,12 @@ export function CaptionsSection({
                 onBlur={() => {
                   if (active && draft !== active.text) writeText(draft);
                 }}
-                className="w-full resize-y rounded-md border border-line bg-black/25 px-2 py-1.5 text-[11.5px] leading-relaxed text-ink outline-none transition-colors focus:border-accent/50 focus:ring-2 focus:ring-accent/15"
+                className="w-full resize-y rounded-sm border border-line-control bg-field px-2 py-1.5 text-xs leading-5 text-ink shadow-control outline-none transition-[border-color,box-shadow] duration-[140ms] hover:border-faint focus-visible:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
               />
 
               <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <span className="mb-1 block text-[10px] uppercase tracking-wider text-faint">
-                    Font
-                  </span>
+                <div className="space-y-1">
+                  <InspectorLabel>Font</InspectorLabel>
                   <Select
                     aria-label="Caption font"
                     value={style.font}
@@ -200,26 +199,19 @@ export function CaptionsSection({
                     ]}
                   />
                 </div>
-                <div>
-                  <span className="mb-1 block text-[10px] uppercase tracking-wider text-faint">
-                    Size
-                  </span>
-                  <Slider
-                    aria-label="Caption size"
-                    value={style.size}
-                    min={16}
-                    max={96}
-                    step={1}
-                    suffix="px"
-                    onValueChange={(size) => patchStyle({ size })}
-                  />
-                </div>
+                <NumberScrub
+                  label="Size"
+                  value={style.size}
+                  min={16}
+                  max={96}
+                  step={1}
+                  suffix="px"
+                  onValueChange={(size) => patchStyle({ size })}
+                />
               </div>
 
-              <div>
-                <span className="mb-1 block text-[10px] uppercase tracking-wider text-faint">
-                  Position
-                </span>
+              <div className="space-y-1.5">
+                <InspectorLabel>Position</InspectorLabel>
                 <Tabs
                   aria-label="Caption position"
                   value={style.position}

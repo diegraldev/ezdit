@@ -330,10 +330,10 @@ class RecordingSession implements RecordingController {
     view.update(this.buildPanelState());
     try {
       const panel = await mountFloatingPanel(view.element, {
-        width: 352,
-        height: 124,
-        collapsedWidth: 238,
-        collapsedHeight: 52,
+        width: 280,
+        height: 40,
+        collapsedWidth: 208,
+        collapsedHeight: 36,
         dotWidth: 64,
         dotHeight: 64,
         onClose: () => this.onPanelClosed(),

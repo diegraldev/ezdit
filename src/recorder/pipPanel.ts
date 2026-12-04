@@ -200,8 +200,10 @@ export async function mountFloatingPanel(
       copyStyles(pipWindow.document);
       pipWindow.document.documentElement.style.colorScheme = 'dark';
       pipWindow.document.title = 'ezdit recorder';
+      // A Document PiP window has its own stylesheet, so Graphite & Bone values
+      // are repeated here. Keep them in sync with src/app/styles.css.
       pipWindow.document.body.style.cssText =
-        'margin:0;background:#05070a;color:#e4e4e7;overflow:hidden;';
+        'margin:0;background:#10100f;color:#f2efe9;overflow:hidden;';
       pipWindow.document.body.append(element);
       return new Panel('pip', element, pipWindow, options);
     } catch {

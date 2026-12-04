@@ -81,6 +81,13 @@ export function Inspector({
   const captionId = selectedCaptionId === undefined ? timelineCaptionId : selectedCaptionId;
   const segment = project.zooms?.find((candidate) => candidate.id === zoomId);
 
+  const scrollToTop = (smooth = false) => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    node.scrollTo({ top: 0, behavior: smooth && !reduceMotion ? 'smooth' : 'auto' });
+  };
+
   useEffect(() => {
     setTab(selectedClipId ? 'clip' : 'project');
     scrollRef.current?.scrollTo({ top: 0 });
@@ -91,7 +98,7 @@ export function Inspector({
     if (selectedZoomId === undefined) {
       timelineSelection.set(id ? { type: 'zoom', id } : null);
     }
-    if (id) scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    if (id) scrollToTop(true);
   };
 
   const selectCaption = (id: string | null) => {
@@ -111,35 +118,39 @@ export function Inspector({
 
   return (
     <aside
-      className={cn(
-        'flex h-full min-h-0 w-full flex-col border-l border-line bg-surface/60',
-        className,
-      )}
+      className={cn('flex h-full min-h-0 w-full flex-col border-l border-line bg-panel', className)}
       data-testid="inspector"
     >
       <header className="shrink-0 border-b border-line">
         <div className="flex h-11 items-center gap-2 px-4">
-          <SlidersHorizontal className="size-3.5 text-ghost" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+          <SlidersHorizontal className="size-3.5 shrink-0 text-ghost" />
+          <h2 className="text-[10px] font-semibold uppercase leading-3 tracking-[0.08em] text-faint">
             Inspector
           </h2>
-          <span className="ml-auto rounded bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-faint">
+          <span className="ml-auto inline-flex h-[18px] items-center rounded-xs border border-line-strong px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
             {clip ? clip.kind : 'canvas'}
           </span>
           {onClose ? (
-            <IconButton label="Close inspector" size="xs" onClick={onClose}>
+            <IconButton
+              label="Close inspector"
+              size="xs"
+              className="-mr-2 text-faint hover:text-ink"
+              onClick={onClose}
+            >
               <X />
             </IconButton>
           ) : null}
         </div>
         {clip ? (
-          <div className="px-3 pb-2">
+          <div className="px-4 pb-2">
             <Tabs
               aria-label="Inspector scope"
+              variant="underline"
+              className="w-full [&>button]:flex-1 [&>button]:justify-center"
               value={activeTab}
               onValueChange={(value) => {
                 setTab(value as 'clip' | 'project');
-                scrollRef.current?.scrollTo({ top: 0 });
+                scrollToTop();
               }}
               items={[
                 { value: 'clip', label: 'Clip' },
@@ -153,17 +164,17 @@ export function Inspector({
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         {activeTab === 'clip' && clip ? (
           <>
-            <div className="flex items-center gap-2 border-b border-line/70 px-4 py-2.5">
-              <span className="grid size-7 shrink-0 place-items-center rounded-md border border-line bg-black/30 text-muted">
-                {KindIcon ? <KindIcon className="size-3.5" /> : null}
+            <div className="flex items-center gap-2.5 border-b border-line px-4 py-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-sm border border-line-strong bg-panel-raised text-muted [&_svg]:size-4">
+                {KindIcon ? <KindIcon /> : null}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[11.5px] font-medium text-zinc-200">{clip.name}</p>
-                <p className="truncate text-[9.5px] text-faint">
+                <p className="truncate text-xs font-medium leading-4 text-ink">{clip.name}</p>
+                <p className="truncate text-[10.5px] leading-4 text-faint">
                   {track?.name ?? 'Track'} · {clip.duration.toFixed(2)}s
                 </p>
               </div>
-              <span className="shrink-0 font-mono text-[9.5px] tabular-nums text-faint">
+              <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-faint">
                 {formatTimecode(clip.start, true)}
               </span>
             </div>
@@ -213,11 +224,13 @@ export function Inspector({
           </>
         )}
 
-        <p className="px-4 py-3 text-[9.5px] leading-relaxed text-ghost">
-          {activeTab === 'clip' && clip
-            ? 'Edits are undoable. Drag any numeric value to scrub it.'
-            : 'Media stays on this device. Nothing is uploaded, ever.'}
-        </p>
+        <div className="sticky bottom-0 border-t border-line bg-panel px-4 py-2">
+          <p className="text-[10.5px] leading-4 text-faint">
+            {activeTab === 'clip' && clip
+              ? 'Media stays on this device. Every edit is undoable.'
+              : 'Media stays on this device. Nothing is uploaded, ever.'}
+          </p>
+        </div>
       </div>
     </aside>
   );

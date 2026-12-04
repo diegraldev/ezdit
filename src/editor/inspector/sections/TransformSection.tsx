@@ -1,7 +1,7 @@
-import { Move, RotateCcw } from 'lucide-react';
+import { Move } from 'lucide-react';
 import { useProjectStore } from '@/state/projectStore';
 import type { Clip, Project, Transform } from '@/state/schema';
-import { IconButton, NumberScrub, Slider } from '@/ui';
+import { NumberScrub, Slider } from '@/ui';
 import { InspectorSection } from '../InspectorSection';
 
 export function TransformSection({ clip, project }: { clip: Clip; project: Project }) {
@@ -10,6 +10,11 @@ export function TransformSection({ clip, project }: { clip: Clip; project: Proje
 
   const update = (patch: Partial<Transform>) =>
     updateClip(clip.id, { transform: { ...transform, ...patch } });
+
+  const centred = {
+    x: Math.round((project.canvas.width - Math.min(transform.width, project.canvas.width)) / 2),
+    y: Math.round((project.canvas.height - Math.min(transform.height, project.canvas.height)) / 2),
+  };
 
   const reset = () => {
     const width = Math.min(transform.width, project.canvas.width);
@@ -25,15 +30,20 @@ export function TransformSection({ clip, project }: { clip: Clip; project: Proje
     });
   };
 
+  const dirty =
+    transform.scale !== 1 ||
+    transform.rotation !== 0 ||
+    transform.opacity !== 1 ||
+    transform.x !== centred.x ||
+    transform.y !== centred.y;
+
   return (
     <InspectorSection
       title="Transform"
       icon={Move}
-      actions={
-        <IconButton label="Reset transform" tooltip="Centre and reset" size="xs" onClick={reset}>
-          <RotateCcw />
-        </IconButton>
-      }
+      dirty={dirty}
+      onReset={reset}
+      resetLabel="Reset transform"
     >
       <div className="grid grid-cols-2 gap-2">
         <NumberScrub
@@ -84,7 +94,7 @@ export function TransformSection({ clip, project }: { clip: Clip; project: Proje
         onValueChange={(value) => update({ scale: value / 100 })}
       />
 
-      <div className="grid grid-cols-[1fr_84px] items-end gap-2">
+      <div className="grid grid-cols-[1fr_88px] items-end gap-2">
         <Slider
           label="Opacity"
           value={Math.round(transform.opacity * 100)}

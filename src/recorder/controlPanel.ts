@@ -70,7 +70,7 @@ function icon(name: keyof typeof ICONS, size = 15): SVGSVGElement {
   svg.setAttribute('height', String(size));
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.9');
+  svg.setAttribute('stroke-width', '1.75');
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   for (const d of ICONS[name]) {
@@ -97,51 +97,57 @@ function surfaceLabel(surface: CaptureSurface): string {
   return '';
 }
 
+/*
+ * Graphite & Bone HUD. A Document PiP window gets its own stylesheet, so the
+ * token values are duplicated here as constants; keep them in sync with
+ * src/app/styles.css. No gradients, no coloured glows, semantic states only.
+ */
 const STYLE = `
 .ezrec {
-  --ez-line: rgba(255, 255, 255, 0.09);
-  --ez-muted: #8b93a1;
-  --ez-text: #eceef2;
+  --ez-panel: #151513;
+  --ez-raised: #1b1b18;
+  --ez-line: #ffffff1c;
+  --ez-line-strong: #6b6459;
+  --ez-ink: #f2efe9;
+  --ez-muted: #ada79d;
+  --ez-faint: #827c72;
+  --ez-steel: #a9bcc9;
+  --ez-bone: #e9e4d8;
+  --ez-danger: #c97a6b;
+  --ez-danger-ink: #e0a396;
+  --ez-warning: #c9a25f;
   position: relative;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 14px 14px 14px 12px;
-  border-radius: 18px;
-  color: var(--ez-text);
-  background:
-    radial-gradient(120% 160% at 0% 0%, rgba(52, 211, 153, 0.07), transparent 42%),
-    linear-gradient(180deg, rgba(17, 23, 30, 0.97), rgba(6, 9, 13, 0.99));
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 8px;
   border: 1px solid var(--ez-line);
+  background: var(--ez-panel);
+  color: var(--ez-ink);
   box-shadow:
-    0 24px 60px -18px rgba(0, 0, 0, 0.85),
-    0 2px 8px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    0 20px 50px -12px rgb(0 0 0 / 0.85),
+    inset 0 1px 0 rgb(255 255 255 / 0.05);
+  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 12px;
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ezrec[data-mode="overlay"] {
   position: fixed;
   right: 24px;
   bottom: 24px;
   z-index: 80;
-  width: 352px;
-  height: 124px;
-  backdrop-filter: blur(18px);
+  width: 280px;
+  height: 40px;
 }
-.ezrec[data-collapsed="true"] {
-  padding: 0 10px;
-  border-radius: 999px;
-  width: 100%;
-}
-.ezrec[data-mode="overlay"][data-collapsed="true"] {
-  width: 238px;
-  height: 52px;
-}
+.ezrec[data-collapsed="true"] { padding: 0 8px; }
+.ezrec[data-mode="overlay"][data-collapsed="true"] { width: 208px; height: 36px; }
 .ezrec[data-mode="overlay"][data-compact="true"][data-collapsed="true"] {
   width: 64px;
   height: 64px;
@@ -151,44 +157,42 @@ const STYLE = `
 .ezrec[data-compact="true"][data-collapsed="true"] {
   padding: 0;
   border-radius: 999px;
+  justify-content: center;
 }
+.ezrec[data-surface="monitor"][data-idle="true"]:not(:hover):not(:focus-within) { opacity: 0.35; }
 .ezrec * { box-sizing: border-box; }
+
 .ezrec__expanded {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
 }
 .ezrec[data-collapsed="true"] .ezrec__expanded { display: none; }
-.ezrec__pill {
-  display: none;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
+
+.ezrec__drag {
+  flex: none;
+  width: 10px;
+  height: 16px;
+  cursor: grab;
+  opacity: 0.7;
+  background-image: radial-gradient(circle, var(--ez-faint) 1px, transparent 1.2px);
+  background-size: 4px 5px;
+  background-position: center;
 }
-.ezrec[data-collapsed="true"] .ezrec__pill { display: flex; }
-.ezrec[data-compact="true"] .ezrec__pill { justify-content: center; gap: 2px; }
-.ezrec[data-compact="true"] .ezrec__pillTimer,
-.ezrec[data-compact="true"] .ezrec__pillSpacer,
-.ezrec[data-compact="true"] .ezrec__pillBtn:not(.ezrec__pillStop):not(.ezrec__pillDot) {
-  display: none;
-}
-.ezrec[data-compact="true"] .ezrec__pillDot,
-.ezrec[data-compact="true"] .ezrec__pillStop { width: 24px; height: 24px; }
-.ezrec__pillDot { flex: none; }
-.ezrec__pillDot .ezrec__dot { width: 9px; height: 9px; }
+.ezrec[data-collapsed="true"] .ezrec__drag { display: none; }
+.ezrec[data-has-cam="true"] .ezrec__drag { display: none; }
 
 .ezrec__cam {
   position: relative;
   flex: none;
-  width: 48px;
-  height: 48px;
-  border-radius: 15px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
   overflow: hidden;
-  background: radial-gradient(circle at 30% 15%, #1c2731, #080b0f 72%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  background: #0a0a09;
+  border: 1px solid var(--ez-line);
 }
 .ezrec[data-has-cam="false"] .ezrec__cam { display: none; }
 .ezrec__video {
@@ -205,60 +209,75 @@ const STYLE = `
   inset: 0;
   display: none;
   place-items: center;
-  color: #7c8595;
+  color: var(--ez-faint);
 }
 .ezrec[data-cam="false"] .ezrec__camOff { display: grid; }
 
-.ezrec__body { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
-.ezrec__meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ezrec__body {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.ezrec__meta { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .ezrec__dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
-  background: #6b7280;
+  background: var(--ez-faint);
   flex: none;
 }
-.ezrec[data-phase="recording"] .ezrec__dot { background: #f87171; box-shadow: 0 0 10px rgba(248, 113, 113, 0.8); animation: ezrec-pulse 1.7s ease-in-out infinite; }
-.ezrec[data-phase="paused"] .ezrec__dot { background: #fbbf24; box-shadow: 0 0 10px rgba(251, 191, 36, 0.5); }
-.ezrec[data-phase="countdown"] .ezrec__dot { background: #34d399; box-shadow: 0 0 10px rgba(52, 211, 153, 0.7); animation: ezrec-pulse 1s ease-in-out infinite; }
+.ezrec[data-phase="recording"] .ezrec__dot {
+  background: var(--ez-danger);
+  animation: ezrec-pulse 1.7s ease-in-out infinite;
+}
+.ezrec[data-phase="paused"] .ezrec__dot { background: var(--ez-warning); }
+.ezrec[data-phase="countdown"] .ezrec__dot { background: var(--ez-steel); animation: ezrec-pulse 1s ease-in-out infinite; }
 .ezrec__status {
   font-size: 10px;
   font-weight: 600;
+  line-height: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ez-muted);
   white-space: nowrap;
 }
-.ezrec[data-phase="recording"] .ezrec__status { color: #fca5a5; }
-.ezrec[data-phase="paused"] .ezrec__status { color: #fcd34d; }
+.ezrec[data-phase="recording"] .ezrec__status { color: var(--ez-danger-ink); }
+.ezrec[data-phase="paused"] .ezrec__status { color: var(--ez-warning); }
+.ezrec[data-phase="countdown"] .ezrec__status { color: var(--ez-muted); }
 .ezrec__surface {
+  display: none;
   margin-left: auto;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #7c8595;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.03);
+  color: var(--ez-faint);
+  border: 1px solid var(--ez-line);
   border-radius: 999px;
   padding: 2px 7px;
   white-space: nowrap;
 }
-.ezrec__surface:empty { display: none; }
 .ezrec__timer {
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
-  font-size: 23px;
-  line-height: 1;
+  font-family: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  color: #f6f7f9;
-  transition: color 150ms ease;
+  letter-spacing: 0.02em;
+  color: var(--ez-ink);
+  min-width: 36px;
+  white-space: nowrap;
 }
-.ezrec[data-countdown="true"] .ezrec__timer { color: #6ee7b7; font-size: 27px; }
-.ezrec[data-phase="paused"] .ezrec__timer { color: #fcd34d; }
+.ezrec[data-countdown="true"] .ezrec__timer { color: var(--ez-steel); }
+.ezrec[data-phase="paused"] .ezrec__timer { color: var(--ez-warning); }
 .ezrec__meter {
-  height: 3px;
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 3px;
+  height: 2px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgb(255 255 255 / 0.07);
   overflow: hidden;
   opacity: 1;
   transition: opacity 160ms ease;
@@ -272,41 +291,34 @@ const STYLE = `
   transform: scaleX(0);
   transform-origin: left center;
   border-radius: inherit;
-  background: linear-gradient(90deg, #34d399, #a3e635);
+  background: var(--ez-steel);
   transition: transform 70ms linear, opacity 120ms ease;
 }
 .ezrec[data-mic="false"] .ezrec__meterFill { opacity: 0.25; }
 
-.ezrec__controls { display: flex; align-items: center; gap: 3px; flex: none; }
+.ezrec__controls { display: flex; align-items: center; gap: 0; flex: none; }
 .ezrec__btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 6px;
   background: transparent;
-  color: #9aa2b0;
+  color: var(--ez-muted);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, transform 80ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.ezrec__btn:hover { background: rgba(255, 255, 255, 0.08); color: #f4f4f5; }
-.ezrec__btn:active { transform: scale(0.94); }
-.ezrec__btn:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
-.ezrec__btn[data-off="true"] { color: #6b7280; }
-.ezrec__btn--collapse { width: 26px; height: 26px; color: #6b7280; }
-.ezrec__btn--stop {
-  width: 34px;
-  height: 34px;
-  margin-left: 3px;
-  border-radius: 999px;
-  background: #f87171;
-  color: #2a0707;
-  box-shadow: 0 4px 14px -2px rgba(248, 113, 113, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-}
-.ezrec__btn--stop:hover { background: #fca5a5; color: #2a0707; }
+.ezrec__btn:hover { background: rgb(255 255 255 / 0.05); color: var(--ez-ink); }
+.ezrec__btn:active { background: rgb(255 255 255 / 0.08); }
+.ezrec__btn:focus-visible { outline: 2px solid var(--ez-steel); outline-offset: 2px; }
+.ezrec__btn[data-off="true"] { color: var(--ez-faint); }
+.ezrec__btn--collapse { width: 24px; color: var(--ez-faint); }
+.ezrec__btn--stop { color: var(--ez-danger-ink); }
+.ezrec__btn--stop:hover { background: rgb(201 122 107 / 0.12); color: var(--ez-danger-ink); }
+.ezrec__btn--stop svg path { fill: currentColor; }
 .ezrec__iconOff { display: none; }
 .ezrec__btn[data-off="true"] .ezrec__iconOn { display: none; }
 .ezrec__btn[data-off="true"] .ezrec__iconOff { display: block; }
@@ -314,40 +326,63 @@ const STYLE = `
 .ezrec[data-paused="true"] .ezrec__pause { display: none; }
 .ezrec[data-paused="true"] .ezrec__play { display: block; }
 
+.ezrec__pill {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.ezrec[data-collapsed="true"] .ezrec__pill { display: flex; }
+.ezrec[data-compact="true"] .ezrec__pill { justify-content: center; gap: 4px; }
+.ezrec[data-compact="true"] .ezrec__pillTimer,
+.ezrec[data-compact="true"] .ezrec__pillSpacer,
+.ezrec[data-compact="true"] .ezrec__pillBtn:not(.ezrec__pillStop):not(.ezrec__pillDot) {
+  display: none;
+}
+.ezrec[data-compact="true"] .ezrec__pillDot,
+.ezrec[data-compact="true"] .ezrec__pillStop { width: 28px; height: 28px; }
+.ezrec__pillDot { flex: none; }
+.ezrec__pillDot .ezrec__dot { width: 6px; height: 6px; }
+
 .ezrec__pillTimer {
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  font-family: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   font-size: 12px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
-  color: #e4e4e7;
-  min-width: 40px;
+  color: var(--ez-ink);
+  min-width: 36px;
+  white-space: nowrap;
 }
 .ezrec__pill .ezrec__dot { margin-left: 2px; }
 .ezrec__pillBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #9aa2b0;
+  color: var(--ez-muted);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.ezrec__pillBtn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
-.ezrec__pillBtn:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
-.ezrec__pillStop { background: #f87171; color: #2a0707; }
-.ezrec__pillStop:hover { background: #fca5a5; color: #2a0707; }
+.ezrec__pillBtn:hover { background: rgb(255 255 255 / 0.05); color: var(--ez-ink); }
+.ezrec__pillBtn:focus-visible { outline: 2px solid var(--ez-steel); outline-offset: 2px; }
+.ezrec__pillStop { color: var(--ez-danger-ink); }
+.ezrec__pillStop:hover { background: rgb(201 122 107 / 0.12); color: var(--ez-danger-ink); }
+.ezrec__pillStop svg path { fill: currentColor; }
 .ezrec__pill .ezrec__pillSpacer { flex: 1; }
 
 @keyframes ezrec-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.55; transform: scale(0.82); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ezrec,
+  .ezrec * { transition-duration: 1ms !important; }
   .ezrec__dot { animation: none !important; }
-  .ezrec__meterFill { transition: none; }
 }
 `;
 
@@ -364,11 +399,17 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
   element.dataset.cam = 'true';
   element.dataset.hasMic = 'false';
   element.dataset.hasCam = 'false';
+  element.dataset.surface = 'unknown';
+  element.dataset.idle = 'false';
   element.setAttribute('role', 'region');
   element.setAttribute('aria-label', 'Recorder controls');
 
   const style = document.createElement('style');
   style.textContent = STYLE;
+
+  const drag = document.createElement('span');
+  drag.className = 'ezrec__drag';
+  drag.setAttribute('aria-hidden', 'true');
 
   const video = document.createElement('video');
   video.className = 'ezrec__video';
@@ -378,7 +419,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
 
   const camOff = document.createElement('div');
   camOff.className = 'ezrec__camOff';
-  camOff.append(icon('videoOff', 18));
+  camOff.append(icon('videoOff', 12));
 
   const cam = document.createElement('div');
   cam.className = 'ezrec__cam';
@@ -390,6 +431,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
   const status = document.createElement('span');
   status.className = 'ezrec__status';
   status.textContent = 'Ready';
+  status.setAttribute('aria-live', 'polite');
 
   const surface = document.createElement('span');
   surface.className = 'ezrec__surface';
@@ -451,7 +493,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
 
   const expanded = document.createElement('div');
   expanded.className = 'ezrec__expanded';
-  expanded.append(cam, body, controls);
+  expanded.append(drag, cam, body, controls);
 
   const pillDot = document.createElement('span');
   pillDot.className = 'ezrec__dot';
@@ -499,11 +541,31 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
   let lastHasCam: boolean | null = null;
   let lastCountdown: boolean | null = null;
   let currentWebcam: MediaStream | null = null;
+  let idleTimer: number | null = null;
+
+  /*
+   * Full-screen captures collapse to a dot immediately; the expanded HUD still
+   * settles back to 35% opacity after two idle seconds so it never competes
+   * with the take. Any pointer or keyboard activity brings it back.
+   */
+  const armIdle = () => {
+    if (idleTimer !== null) window.clearTimeout(idleTimer);
+    element.dataset.idle = 'false';
+    idleTimer = window.setTimeout(() => {
+      idleTimer = null;
+      element.dataset.idle = 'true';
+    }, 2000);
+  };
+  const onActivity = () => armIdle();
+  element.addEventListener('pointermove', onActivity);
+  element.addEventListener('pointerdown', onActivity);
+  element.addEventListener('focusin', onActivity);
+  armIdle();
 
   const statusFor = (phase: RecorderPhase): string => {
     if (phase === 'countdown') return 'Get ready';
-    if (phase === 'recording') return 'Recording';
-    if (phase === 'paused') return 'Paused';
+    if (phase === 'recording') return 'REC';
+    if (phase === 'paused') return 'Pause';
     if (phase === 'stopping') return 'Saving';
     if (phase === 'stopped') return 'Saved';
     if (phase === 'cancelled') return 'Discarded';
@@ -581,6 +643,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
     if (label !== lastSurface) {
       lastSurface = label;
       surface.textContent = label;
+      element.dataset.surface = state.surface;
     }
   };
 
@@ -604,6 +667,13 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
       element.dataset.compact = String(compact);
     },
     destroy: () => {
+      if (idleTimer !== null) {
+        window.clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+      element.removeEventListener('pointermove', onActivity);
+      element.removeEventListener('pointerdown', onActivity);
+      element.removeEventListener('focusin', onActivity);
       video.srcObject = null;
       currentWebcam = null;
       element.remove();

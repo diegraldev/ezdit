@@ -1,6 +1,6 @@
-import { AlertTriangle, Check, CircleStop, Disc3, Pause, Play, Settings2, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from '@/ui/Button';
+import { AlertTriangle, Check, Pause, Play, Settings2, Square, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Badge, Button, IconButton, Select, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { detectRecorderCapabilities, recordingBlockedMessage } from './capabilities';
 import { type DeviceCatalog, listDevices } from './devices';
@@ -9,6 +9,12 @@ import { startRecording } from './session';
 import type { RecordingController, RecordingResult, RecordingSnapshot } from './types';
 
 const EMPTY_DEVICES: DeviceCatalog = { cameras: [], microphones: [] };
+
+const COUNTDOWN_OPTIONS = [
+  { value: '0', label: 'No countdown' },
+  { value: '3', label: '3 seconds' },
+  { value: '5', label: '5 seconds' },
+];
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
@@ -46,10 +52,38 @@ export function RecordButton() {
   const controller = useRef<RecordingController | null>(null);
   const unsubscribe = useRef<(() => void) | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
+  const settingsButton = useRef<HTMLButtonElement | null>(null);
+  const settingsPanel = useRef<HTMLDivElement | null>(null);
+  const settingsPanelId = `rec-settings-${useId()}`;
 
   const refreshDevices = useCallback(async () => {
     setCatalog(await listDevices());
   }, []);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    requestAnimationFrame(() => settingsPanel.current?.focus({ preventScroll: true }));
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (root.current?.contains(target)) return;
+      // Select menus portal to <body>; pointer events inside them still belong to this panel.
+      if (target.closest('[role="listbox"]')) return;
+      setSettingsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setSettingsOpen(false);
+      settingsButton.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [settingsOpen]);
 
   useEffect(() => {
     const media = navigator.mediaDevices;
@@ -59,15 +93,6 @@ export function RecordButton() {
     media.addEventListener('devicechange', onChange);
     return () => media.removeEventListener('devicechange', onChange);
   }, [refreshDevices]);
-
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setSettingsOpen(false);
-    };
-    window.addEventListener('pointerdown', onPointerDown, true);
-    return () => window.removeEventListener('pointerdown', onPointerDown, true);
-  }, [settingsOpen]);
 
   useEffect(() => {
     if (!saved) return;
@@ -154,206 +179,197 @@ export function RecordButton() {
   const counting = snapshot?.phase === 'countdown';
 
   const cameraOptions = [
-    { id: 'off', label: 'Off' },
-    { id: '', label: 'Default camera' },
+    { value: 'off', label: 'Off' },
+    { value: '', label: 'Default camera' },
     ...catalog.cameras
       .filter((device) => device.id !== '' && device.id !== 'default')
-      .map((device) => ({ ...device })),
+      .map((device) => ({ value: device.id, label: device.label })),
   ];
 
   const microphoneOptions = [
-    { id: 'off', label: 'Off' },
-    { id: '', label: 'Default microphone' },
+    { value: 'off', label: 'Off' },
+    { value: '', label: 'Default microphone' },
     ...catalog.microphones
       .filter((device) => device.id !== '' && device.id !== 'default')
-      .map((device) => ({ ...device })),
+      .map((device) => ({ value: device.id, label: device.label })),
   ];
 
   return (
     <div ref={root} className="relative flex items-center gap-1.5">
       {saved ? (
-        <span className="hidden items-center gap-1 rounded-md border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-medium text-emerald-300 sm:flex">
-          <Check className="size-3" />
+        <Badge tone="success" icon={<Check />} className="hidden sm:inline-flex">
           Saved {formatElapsed(saved.duration)} · {formatBytes(resultBytes(saved))}
-        </span>
+        </Badge>
       ) : null}
 
       {active && snapshot ? (
-        <div className="flex items-center gap-1.5">
+        <fieldset className="m-0 flex h-8 min-w-0 items-center gap-2 rounded-sm border border-line-strong bg-panel-raised p-0 pr-1 pl-2.5">
+          <legend className="sr-only">
+            {paused ? 'Recording paused' : 'Recording in progress'}
+          </legend>
           <span
             className={cn(
-              'flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] font-medium tabular-nums',
-              paused
-                ? 'border-amber-400/25 bg-amber-400/10 text-amber-300'
-                : 'border-red-400/20 bg-red-500/10 text-red-300',
+              'size-1.5 shrink-0 rounded-full',
+              paused ? 'bg-warning' : counting ? 'bg-accent' : 'bg-danger',
+              !paused && !counting && 'motion-safe:animate-pulse',
             )}
-            title={
-              paused
-                ? 'Paused — the timer and the recording are frozen'
-                : 'Recording — the timer excludes paused time'
-            }
+            aria-hidden
+          />
+          <span
+            className={cn(
+              'text-[10px] font-semibold uppercase leading-3 tracking-[0.08em]',
+              paused ? 'text-warning' : counting ? 'text-muted' : 'text-danger-ink',
+            )}
           >
-            <span
-              className={cn(
-                'size-1.5 rounded-full',
-                paused ? 'bg-amber-400' : 'animate-pulse bg-red-400',
-              )}
-            />
-            {formatElapsed(snapshot.elapsed)}
+            {counting ? 'Ready' : paused ? 'Pause' : 'REC'}
           </span>
-          <Button
+          <span className="min-w-8 font-mono text-xs leading-4 tabular-nums text-ink">
+            {counting ? String(snapshot.countdown) : formatElapsed(snapshot.elapsed)}
+          </span>
+          <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
+          <IconButton
+            label={paused ? 'Resume recording' : 'Pause recording'}
+            tooltip={paused ? 'Resume recording' : 'Pause recording'}
             size="sm"
-            variant="ghost"
             onClick={togglePause}
-            title={paused ? 'Resume recording' : 'Pause recording'}
-            aria-label={paused ? 'Resume recording' : 'Pause recording'}
+            disabled={counting}
           >
             {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
-          </Button>
-          <Button size="sm" variant="danger" onClick={stop} title="Stop recording (⌘/Ctrl+Shift+.)">
-            <CircleStop className="size-3.5" />
-            Stop
-          </Button>
-        </div>
+          </IconButton>
+          <IconButton
+            label="Stop recording"
+            tooltip="Stop recording (⌘/Ctrl+Shift+.)"
+            size="sm"
+            className="text-danger-ink hover:bg-danger-soft hover:text-danger-ink"
+            onClick={stop}
+          >
+            <Square className="size-3.5 fill-current" />
+          </IconButton>
+        </fieldset>
       ) : (
         <div className="flex items-center gap-1">
           <Button
             size="sm"
-            variant="subtle"
+            variant="secondary"
             onClick={start}
             disabled={starting || blocked !== null}
             title={blocked ?? 'Record the screen, camera and microphone'}
+            leading={
+              <span
+                className={cn(
+                  'size-1.5 rounded-full bg-danger',
+                  starting && 'motion-safe:animate-pulse',
+                )}
+                aria-hidden
+              />
+            }
           >
-            <Disc3 className={cn('size-3.5 text-red-400', starting && 'animate-pulse')} />
-            {starting ? 'Starting…' : 'Record'}
+            {starting ? 'Starting…' : 'REC'}
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setSettingsOpen((open) => !open)}
-            aria-expanded={settingsOpen}
+          <button
+            ref={settingsButton}
+            type="button"
             aria-label="Recording settings"
+            aria-expanded={settingsOpen}
+            aria-haspopup="dialog"
+            aria-controls={settingsOpen ? settingsPanelId : undefined}
             title="Recording settings"
             disabled={starting}
+            onClick={() => setSettingsOpen((open) => !open)}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-muted outline-none transition-colors duration-[140ms] hover:bg-raised hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5"
           >
-            <Settings2 className="size-3.5" />
-          </Button>
+            <Settings2 />
+          </button>
         </div>
       )}
 
       {settingsOpen && !active ? (
         <div
+          ref={settingsPanel}
+          id={settingsPanelId}
           role="dialog"
           aria-label="Recording settings"
-          className="absolute right-0 top-9 z-50 w-[284px] rounded-xl border border-white/10 bg-[#0a0f15]/95 p-2.5 shadow-[0_24px_70px_-16px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+          tabIndex={-1}
+          className="absolute top-9 right-0 z-50 max-h-[calc(100dvh-60px)] w-[284px] max-w-[calc(100vw-16px)] animate-pop-in overflow-y-auto rounded-md border border-line-strong bg-panel-raised p-3 text-ink shadow-popover outline-none"
         >
-          <div className="flex flex-col gap-1.5">
-            <label className="flex items-center justify-between gap-3 rounded-lg px-1.5 py-1 text-[11px] text-zinc-400">
-              <span>Camera</span>
-              <select
-                value={camera}
-                onChange={(event) => setCamera(event.target.value)}
-                className="h-7 w-[150px] rounded-md border border-white/10 bg-[#0d131a] px-2 text-[11px] text-zinc-200 [color-scheme:dark] focus:border-emerald-400/50 focus:outline-none"
-              >
-                {cameraOptions.map((option) => (
-                  <option key={`camera-${option.id || 'default'}`} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-semibold uppercase leading-3 tracking-[0.08em] text-faint">
+                Capture
+              </p>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-muted">Camera</span>
+                <Select
+                  aria-label="Recording camera"
+                  className="w-[152px]"
+                  value={camera}
+                  options={cameraOptions}
+                  onValueChange={setCamera}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-muted">Microphone</span>
+                <Select
+                  aria-label="Recording microphone"
+                  className="w-[152px]"
+                  value={microphone}
+                  options={microphoneOptions}
+                  onValueChange={setMicrophone}
+                />
+              </div>
+            </div>
 
-            <label className="flex items-center justify-between gap-3 rounded-lg px-1.5 py-1 text-[11px] text-zinc-400">
-              <span>Microphone</span>
-              <select
-                value={microphone}
-                onChange={(event) => setMicrophone(event.target.value)}
-                className="h-7 w-[150px] rounded-md border border-white/10 bg-[#0d131a] px-2 text-[11px] text-zinc-200 [color-scheme:dark] focus:border-emerald-400/50 focus:outline-none"
-              >
-                {microphoneOptions.map((option) => (
-                  <option key={`mic-${option.id || 'default'}`} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="h-px bg-line" />
 
-            <label
-              htmlFor="rec-system-audio"
-              className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-1.5 py-1 text-[11px] text-zinc-400"
-            >
-              <span>System audio</span>
-              <input
-                id="rec-system-audio"
-                type="checkbox"
+            <div className="space-y-2.5">
+              <Toggle
+                label="System audio"
+                description="Include the sound playing on this device."
                 checked={systemAudio}
-                onChange={(event) => setSystemAudio(event.target.checked)}
-                className="size-3.5 accent-emerald-400"
+                onCheckedChange={setSystemAudio}
               />
-            </label>
-
-            <label
-              htmlFor="rec-telemetry"
-              className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-1.5 py-1 text-[11px] text-zinc-400"
-            >
-              <span>
-                Cursor &amp; clicks
-                <span className="ml-1 text-[10px] text-zinc-600">this tab</span>
-              </span>
-              <input
-                id="rec-telemetry"
-                type="checkbox"
+              <Toggle
+                label="Cursor & clicks"
+                description="Capture pointer telemetry from this tab."
                 checked={telemetry}
-                onChange={(event) => setTelemetry(event.target.checked)}
-                className="size-3.5 accent-emerald-400"
+                onCheckedChange={setTelemetry}
               />
-            </label>
-
-            <label
-              htmlFor="rec-self-tab"
-              className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-1.5 py-1 text-[11px] text-zinc-400"
-            >
-              <span>
-                Include this tab
-                <span className="ml-1 text-[10px] text-zinc-600">for telemetry</span>
-              </span>
-              <input
-                id="rec-self-tab"
-                type="checkbox"
+              <Toggle
+                label="Include this tab"
+                description="Allow this tab as a capture target."
                 checked={includeSelfTab}
-                onChange={(event) => setIncludeSelfTab(event.target.checked)}
-                className="size-3.5 accent-emerald-400"
+                onCheckedChange={setIncludeSelfTab}
               />
-            </label>
+            </div>
 
-            <label className="flex items-center justify-between gap-3 rounded-lg px-1.5 py-1 text-[11px] text-zinc-400">
-              <span>Countdown</span>
-              <select
+            <div className="h-px bg-line" />
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[11px] text-muted">Countdown</span>
+              <Select
+                aria-label="Recording countdown"
+                className="w-[152px]"
                 value={String(countdown)}
-                onChange={(event) => setCountdown(Number(event.target.value))}
-                className="h-7 w-[150px] rounded-md border border-white/10 bg-[#0d131a] px-2 text-[11px] text-zinc-200 [color-scheme:dark] focus:border-emerald-400/50 focus:outline-none"
-              >
-                <option value="0">No countdown</option>
-                <option value="3">3 seconds</option>
-                <option value="5">5 seconds</option>
-              </select>
-            </label>
-          </div>
+                options={COUNTDOWN_OPTIONS}
+                onValueChange={(value) => setCountdown(Number(value))}
+              />
+            </div>
 
-          <div className="mt-2 space-y-1.5 border-t border-white/5 px-1.5 pt-2 text-[10px] leading-relaxed text-zinc-500">
-            <p>
-              {capabilities.panel === 'pip'
-                ? 'The floating panel stays above other apps and is kept out of the capture on Windows. Full-screen takes shrink it to a dot.'
-                : 'Floating controls are unavailable here; the panel stays in this tab and can appear in the capture.'}
-            </p>
-            <p>
-              Stop with ⌘/Ctrl+Shift+., pause with ⌘/Ctrl+Shift+,. The shortcut works while this tab
-              or the floating panel has focus.
-            </p>
-            {blocked ? <p className="text-red-400">{blocked}</p> : null}
-            {capabilities.errors.length === 0 && catalog.cameras.length === 0 ? (
-              <p>Device names appear after you allow access once.</p>
-            ) : null}
+            <div className="space-y-1 border-t border-line pt-2 text-[10.5px] leading-4 text-faint">
+              <p>
+                {capabilities.panel === 'pip'
+                  ? 'The floating HUD stays above other apps and is kept out of the capture on Windows.'
+                  : 'Floating controls are unavailable here; the HUD stays in this tab and can appear in the capture.'}
+              </p>
+              <p>
+                Stop with ⌘/Ctrl+Shift+., pause with ⌘/Ctrl+Shift+,. Shortcuts work while this tab
+                or the HUD has focus.
+              </p>
+              {blocked ? <p className="text-danger-ink">{blocked}</p> : null}
+              {capabilities.errors.length === 0 && catalog.cameras.length === 0 ? (
+                <p>Device names appear after you allow access once.</p>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : null}
@@ -361,24 +377,22 @@ export function RecordButton() {
       {counting && snapshot ? (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Recording countdown"
-          className="fixed inset-0 z-[70] grid place-items-center bg-[#04060a]/75 backdrop-blur-md"
+          className="fixed inset-0 z-[70] grid place-items-center bg-scrim/80 backdrop-blur-sm"
         >
           <div className="flex flex-col items-center gap-6">
             <div className="relative grid size-36 place-items-center">
-              <span className="absolute inset-0 animate-ping rounded-full border border-emerald-400/25" />
-              <span className="absolute inset-5 rounded-full border border-emerald-400/15 bg-emerald-400/[0.04]" />
-              <span
-                key={snapshot.countdown}
-                className="text-6xl font-semibold tabular-nums tracking-tight text-emerald-300"
-              >
+              <span className="absolute inset-0 rounded-full border border-accent/30" />
+              <span className="absolute inset-5 rounded-full border border-line-strong bg-panel-raised" />
+              <span className="relative font-mono text-6xl font-[560] tracking-tight tabular-nums text-bone">
                 {snapshot.countdown > 0 ? snapshot.countdown : 'GO'}
               </span>
             </div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-zinc-400">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-muted">
               Get ready to record
             </p>
-            <Button variant="subtle" size="sm" onClick={cancel}>
+            <Button variant="secondary" size="sm" onClick={cancel}>
               Cancel
             </Button>
           </div>
@@ -386,14 +400,17 @@ export function RecordButton() {
       ) : null}
 
       {error ? (
-        <div className="fixed bottom-6 left-1/2 z-[75] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-start gap-2 rounded-xl border border-red-500/25 bg-[#1a0c0e]/95 px-3 py-2 text-[11px] leading-relaxed text-red-200 shadow-2xl backdrop-blur">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-400" />
+        <div
+          role="alert"
+          className="fixed bottom-6 left-1/2 z-[75] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-start gap-2 rounded-md border border-danger/30 bg-panel-raised px-3 py-2 text-[11px] leading-4 text-danger-ink shadow-toast"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-danger" />
           <span className="min-w-0 flex-1">{error}</span>
           <button
             type="button"
             onClick={() => setError(null)}
             aria-label="Dismiss error"
-            className="rounded p-0.5 text-red-300/60 transition-colors hover:bg-white/5 hover:text-red-200"
+            className="rounded-xs p-0.5 text-danger-ink/70 outline-none transition-colors hover:bg-danger-soft hover:text-danger-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel-raised"
           >
             <X className="size-3" />
           </button>
@@ -401,14 +418,17 @@ export function RecordButton() {
       ) : null}
 
       {!error && warning ? (
-        <div className="fixed bottom-6 left-1/2 z-[74] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-start gap-2 rounded-xl border border-amber-400/25 bg-[#1a1408]/95 px-3 py-2 text-[11px] leading-relaxed text-amber-200 shadow-2xl backdrop-blur">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-400" />
+        <div
+          role="status"
+          className="fixed bottom-6 left-1/2 z-[74] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-start gap-2 rounded-md border border-warning/30 bg-panel-raised px-3 py-2 text-[11px] leading-4 text-warning shadow-toast"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <span className="min-w-0 flex-1">{warning}</span>
           <button
             type="button"
             onClick={() => setWarning(null)}
             aria-label="Dismiss warning"
-            className="rounded p-0.5 text-amber-300/60 transition-colors hover:bg-white/5 hover:text-amber-200"
+            className="rounded-xs p-0.5 text-warning/70 outline-none transition-colors hover:bg-warning-soft hover:text-warning focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel-raised"
           >
             <X className="size-3" />
           </button>
