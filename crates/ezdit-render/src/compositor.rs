@@ -1,0 +1,516 @@
+//! The wgpu compositor: one background pass, one draw call per visible layer and a present pass.
+//!
+//! Pass order for T2.2a: background → layers → fade-to-black → present. The overlay loads
+//! (post/cursor/captions/keystrokes/redactions) are added by T2.2b between present and the final
+//! target.
+
+use crate::background::{BackgroundPass, BlurChain, blur_levels_for};
+use crate::fade::FadePass;
+use crate::layers::LayerPass;
+use crate::targets::TargetSet;
+use crate::texture::{MatteCache, TextureCache, TextureHandle};
+use crate::{FrameSource, RenderError, RenderOptions, RenderTarget};
+use ezdit_core::Viewport;
+use ezdit_scene::Scene;
+
+/// Adaptive preview resolutions, from full quality down to half.
+pub const RENDER_SCALES: [f64; 4] = [1.0, 0.85, 0.7, 0.55];
+
+/// Compositor work above this leaves no room for the rest of a 16.6 ms frame.
+const SLOW_FRAME_MS: f64 = 8.0;
+/// Plenty of headroom; climb back toward full resolution.
+const FAST_FRAME_MS: f64 = 4.0;
+
+/// Steps one notch down when compositor work exceeds ~8 ms, one notch up below ~4 ms.
+///
+/// Invalid frame times snap back to full resolution. Callers keep an average and a cooldown so
+/// the scale does not oscillate.
+#[must_use]
+pub fn next_render_scale(current: f64, average_frame_ms: f64) -> f64 {
+    if !average_frame_ms.is_finite() {
+        return 1.0;
+    }
+    let mut index = 0usize;
+    let mut best = f64::INFINITY;
+    for (candidate, scale) in RENDER_SCALES.iter().enumerate() {
+        let distance = (scale - current).abs();
+        if distance < best {
+            best = distance;
+            index = candidate;
+        }
+    }
+    if average_frame_ms > SLOW_FRAME_MS {
+        index = (index + 1).min(RENDER_SCALES.len() - 1);
+    } else if average_frame_ms < FAST_FRAME_MS {
+        index = index.saturating_sub(1);
+    }
+    RENDER_SCALES.get(index).copied().unwrap_or(1.0)
+}
+
+struct PresentPass {
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    module: wgpu::ShaderModule,
+    pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    cached: Option<(usize, wgpu::BindGroup)>,
+}
+
+impl PresentPass {
+    fn new(device: &wgpu::Device) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ezdit-present"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/present.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ezdit-present-layout"),
+            entries: &[
+                crate::background::sampler_entry(0),
+                crate::background::texture_entry(1),
+            ],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ezdit-present-sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            layout,
+            sampler,
+            module,
+            pipelines: Vec::new(),
+            cached: None,
+        }
+    }
+
+    fn pipeline_index(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+        if let Some(index) = self
+            .pipelines
+            .iter()
+            .position(|(candidate, _)| *candidate == format)
+        {
+            return index;
+        }
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ezdit-present-pipeline-layout"),
+            bind_group_layouts: &[Some(&self.layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ezdit-present-pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &self.module,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &self.module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let index = self.pipelines.len();
+        self.pipelines.push((format, pipeline));
+        index
+    }
+}
+
+/// The wgpu compositor: one draw call per visible layer, textures uploaded only when they change.
+pub struct Compositor {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    width: u32,
+    height: u32,
+    textures: TextureCache,
+    mattes: MatteCache,
+    targets: Option<TargetSet>,
+    background: BackgroundPass,
+    blur: BlurChain,
+    layers: LayerPass,
+    fade: FadePass,
+    present: PresentPass,
+    layer_textures: Vec<Option<TextureHandle>>,
+    layer_mattes: Vec<Option<crate::texture::MatteHandle>>,
+}
+
+impl Compositor {
+    /// Creates a compositor for a device and queue.
+    #[must_use]
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        let background = BackgroundPass::new(&device);
+        let blur = BlurChain::new(&device);
+        let layers = LayerPass::new(&device);
+        let fade = FadePass::new(&device);
+        let present = PresentPass::new(&device);
+        Self {
+            device,
+            queue,
+            width: 1920,
+            height: 1080,
+            textures: TextureCache::new(),
+            mattes: MatteCache::new(),
+            targets: None,
+            background,
+            blur,
+            layers,
+            fade,
+            present,
+            layer_textures: Vec::new(),
+            layer_mattes: Vec::new(),
+        }
+    }
+
+    /// Resizes the preview target.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        if width == 0 || height == 0 {
+            return Err(RenderError::InvalidTarget { width, height });
+        }
+        if width != self.width || height != self.height {
+            self.width = width;
+            self.height = height;
+            self.targets = None;
+        }
+        Ok(())
+    }
+
+    /// Returns the current preview size.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Borrows the device.
+    #[must_use]
+    pub fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
+    /// Borrows the queue.
+    #[must_use]
+    pub fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+
+    fn ensure_targets(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        let needs_rebuild = self
+            .targets
+            .as_ref()
+            .is_none_or(|targets| !targets.matches(width, height));
+        if needs_rebuild {
+            self.width = width;
+            self.height = height;
+            self.targets = Some(TargetSet::new(&self.device, width, height)?);
+            // Views from the previous target set are gone; never reuse their bind group.
+            self.present.cached = None;
+        }
+        Ok(())
+    }
+
+    /// Renders one scene into a target.
+    ///
+    /// The scene is composited at the target resolution, so preview and export share every pass.
+    pub fn render(
+        &mut self,
+        scene: &Scene,
+        frames: &dyn FrameSource,
+        options: &RenderOptions<'_>,
+        target: &RenderTarget<'_>,
+    ) -> Result<(), RenderError> {
+        if target.width == 0 || target.height == 0 {
+            return Err(RenderError::InvalidTarget {
+                width: target.width,
+                height: target.height,
+            });
+        }
+        ensure_supported_format(target.format)?;
+        self.ensure_targets(target.width, target.height)?;
+        let Some(targets) = self.targets.as_ref() else {
+            return Err(RenderError::Setup {
+                message: String::from("internal render targets were not created"),
+            });
+        };
+
+        let layers = scene.active_layers();
+        self.layer_textures.clear();
+        self.layer_mattes.clear();
+        for layer in layers {
+            let texture = self.textures.ensure(
+                &self.device,
+                &self.queue,
+                frames,
+                &layer.asset_id,
+                layer.source_time,
+            );
+            let matte = options
+                .matte_source
+                .filter(|_| layer.matte)
+                .and_then(|source| source.matte(&layer.id, layer.source_time))
+                .and_then(|frame| {
+                    self.mattes
+                        .ensure(&self.device, &self.queue, &layer.id, frame)
+                });
+            self.layer_textures.push(texture);
+            self.layer_mattes.push(matte);
+        }
+
+        let background_texture = scene.background.asset_id.as_ref().and_then(|asset| {
+            self.textures.ensure(
+                &self.device,
+                &self.queue,
+                frames,
+                asset,
+                scene.background.source_time,
+            )
+        });
+        let background_is_media = background_texture.is_some()
+            && matches!(
+                scene.background.kind,
+                ezdit_model::BackgroundType::Image | ezdit_model::BackgroundType::Video
+            );
+        let blur_levels = if background_is_media {
+            blur_levels_for(scene.background.blur)
+        } else {
+            0
+        };
+
+        let viewport = options.viewport.unwrap_or(Viewport {
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+        });
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("ezdit-frame"),
+            });
+
+        if blur_levels > 0 {
+            let Some(first) = targets.blur.first() else {
+                return Err(RenderError::Setup {
+                    message: String::from("blur targets were not created"),
+                });
+            };
+            self.background.draw(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                scene,
+                background_texture.as_ref(),
+                &first.view,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
+            self.blur.run(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &targets.blur,
+                blur_levels,
+            );
+            self.present.present(
+                &self.device,
+                &mut encoder,
+                &first.view,
+                &targets.scene.view,
+                target.format,
+            );
+        } else {
+            self.background.draw(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                scene,
+                background_texture.as_ref(),
+                &targets.scene.view,
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            );
+        }
+
+        self.layers.draw(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            layers,
+            &self.layer_textures,
+            &self.layer_mattes,
+            viewport,
+            target.width,
+            target.height,
+            &targets.scene.view,
+            wgpu::LoadOp::Load,
+        );
+
+        if scene.blackout > 0.001 {
+            self.fade.draw(
+                &self.queue,
+                &mut encoder,
+                &targets.scene.view,
+                scene.blackout,
+            );
+        }
+
+        {
+            self.present.present(
+                &self.device,
+                &mut encoder,
+                &targets.scene.view,
+                target.view,
+                target.format,
+            );
+        }
+
+        self.queue.submit(Some(encoder.finish()));
+        Ok(())
+    }
+
+    /// Releases GPU resources.
+    pub fn dispose(&mut self) {
+        self.targets = None;
+        self.textures.clear();
+        self.mattes.clear();
+        self.layer_textures.clear();
+        self.layer_mattes.clear();
+    }
+}
+
+impl PresentPass {
+    #[allow(clippy::too_many_arguments)]
+    fn present(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+    ) {
+        let index = self.pipeline_index(device, format);
+        let Some(pipeline) = self
+            .pipelines
+            .get(index)
+            .map(|(_, pipeline)| pipeline.clone())
+        else {
+            return;
+        };
+        let key = source as *const wgpu::TextureView as usize;
+        let rebuild = self
+            .cached
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != key);
+        if rebuild {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("ezdit-present-bind-group"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(source),
+                    },
+                ],
+            });
+            self.cached = Some((key, group));
+        }
+        let Some((_, group)) = self.cached.as_ref() else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ezdit-present-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..4, 0..1);
+    }
+}
+
+fn ensure_supported_format(format: wgpu::TextureFormat) -> Result<(), RenderError> {
+    let supported = matches!(
+        format,
+        wgpu::TextureFormat::Rgba8Unorm
+            | wgpu::TextureFormat::Rgba8UnormSrgb
+            | wgpu::TextureFormat::Bgra8Unorm
+            | wgpu::TextureFormat::Bgra8UnormSrgb
+    );
+    if supported {
+        Ok(())
+    } else {
+        Err(RenderError::Setup {
+            message: format!("render target format {format:?} is not supported"),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_scale_holds_full_resolution_when_comfortable() {
+        assert_eq!(next_render_scale(1.0, 5.0), 1.0);
+        assert_eq!(next_render_scale(0.85, 5.0), 0.85);
+        assert_eq!(next_render_scale(1.0, 6.0), 1.0);
+    }
+
+    #[test]
+    fn adaptive_scale_steps_down_when_slow() {
+        assert_eq!(next_render_scale(1.0, 24.0), 0.85);
+        assert_eq!(next_render_scale(0.85, 24.0), 0.7);
+        assert_eq!(next_render_scale(0.55, 40.0), 0.55);
+    }
+
+    #[test]
+    fn adaptive_scale_steps_back_up() {
+        assert_eq!(next_render_scale(0.7, 3.0), 0.85);
+        assert_eq!(next_render_scale(0.85, 2.0), 1.0);
+        assert_eq!(next_render_scale(1.0, 2.0), 1.0);
+    }
+
+    #[test]
+    fn adaptive_scale_snaps_and_ignores_nan() {
+        assert_eq!(next_render_scale(0.9, 5.0), 0.85);
+        assert_eq!(next_render_scale(0.6, 5.0), 0.55);
+        assert_eq!(next_render_scale(0.7, f64::NAN), 1.0);
+    }
+
+    #[test]
+    fn scales_are_ordered_and_inside_unit_interval() {
+        assert!(RENDER_SCALES.windows(2).all(|pair| pair[0] > pair[1]));
+        assert!(
+            RENDER_SCALES
+                .iter()
+                .all(|scale| *scale > 0.0 && *scale <= 1.0)
+        );
+    }
+}
