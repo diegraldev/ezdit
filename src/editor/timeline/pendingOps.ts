@@ -1,13 +1,17 @@
-import { sortedClips, updateClip } from '@/state/ops';
+import type { ZoomFocus, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
+import {
+  moveClip as moveClipOne,
+  removeClip as removeClipOne,
+  rippleDelete as rippleDeleteOne,
+  splitClip,
+} from '@/state/ops';
 import {
   type Caption,
   type CaptionWord,
-  type Clip,
-  findClip,
+  findTrackOfClip,
   type Project,
   type Track,
 } from '@/state/schema';
-import { clampFade } from './timelineMath';
 
 /**
  * Ops that the timeline needs but `src/state/ops.ts` does not expose yet.
@@ -20,6 +24,8 @@ import { clampFade } from './timelineMath';
  * `Track`. The schema already documents that unknown fields survive a
  * round-trip; they should become first-class in `src/state/schema.ts` later.
  */
+
+export type { ZoomFocus, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
 
 export interface TrackExtras {
   solo?: boolean;
@@ -72,50 +78,6 @@ export function setTrackExtras(project: Project, trackId: string, patch: TrackEx
   return { ...project, tracks, updatedAt: new Date().toISOString() };
 }
 
-export interface FadePatch {
-  fadeIn?: number;
-  fadeOut?: number;
-  videoFadeIn?: number;
-  videoFadeOut?: number;
-}
-
-/**
- * Set fade lengths and clamp them so they never overlap inside a clip.
- * Values are seconds.
- */
-export function setClipFades(project: Project, clipId: string, patch: FadePatch): Project {
-  const clip = findClip(project, clipId);
-  if (!clip) return project;
-
-  const next: FadePatch = {};
-  if (patch.fadeIn !== undefined || patch.fadeOut !== undefined) {
-    const fadeIn = clampFade(
-      patch.fadeIn ?? clip.fadeIn,
-      clip.duration,
-      patch.fadeOut ?? clip.fadeOut,
-    );
-    const fadeOut = clampFade(patch.fadeOut ?? clip.fadeOut, clip.duration, fadeIn);
-    next.fadeIn = fadeIn;
-    next.fadeOut = fadeOut;
-  }
-  if (patch.videoFadeIn !== undefined || patch.videoFadeOut !== undefined) {
-    const videoFadeIn = clampFade(
-      patch.videoFadeIn ?? clip.videoFadeIn,
-      clip.duration,
-      patch.videoFadeOut ?? clip.videoFadeOut,
-    );
-    const videoFadeOut = clampFade(
-      patch.videoFadeOut ?? clip.videoFadeOut,
-      clip.duration,
-      videoFadeIn,
-    );
-    next.videoFadeIn = videoFadeIn;
-    next.videoFadeOut = videoFadeOut;
-  }
-  if (Object.keys(next).length === 0) return project;
-  return updateClip(project, clipId, next);
-}
-
 export interface ClipMove {
   clipId: string;
   /** Target track; omit to stay on the current track. */
@@ -125,75 +87,25 @@ export interface ClipMove {
 }
 
 /**
- * Move several clips in one transaction, checking that each target track has
- * the same kind and is not locked.
+ * Move several clips in one transaction. Delegates to the canonical single
+ * clip op so crossfades, locking and kind checks stay consistent.
  */
 export function moveClips(project: Project, moves: ClipMove[]): Project {
-  if (moves.length === 0) return project;
-  const trackById = new Map(project.tracks.map((track) => [track.id, track]));
-  const clipsByTrack = new Map<string, Clip[]>(
-    project.tracks.map((track) => [track.id, [...track.clips]]),
-  );
-  let changed = false;
-
+  let next = project;
   for (const move of moves) {
-    let sourceTrackId: string | undefined;
-    let moving: Clip | undefined;
-    for (const [trackId, clips] of clipsByTrack) {
-      const found = clips.find((clip) => clip.id === move.clipId);
-      if (found) {
-        sourceTrackId = trackId;
-        moving = found;
-        break;
-      }
-    }
-    if (!sourceTrackId || !moving) continue;
-
-    const sourceTrack = trackById.get(sourceTrackId);
-    const targetTrack = move.trackId ? trackById.get(move.trackId) : sourceTrack;
-    if (!sourceTrack || !targetTrack) continue;
-    if (sourceTrack.locked) continue;
-    if (sourceTrack.kind !== targetTrack.kind || targetTrack.locked) continue;
-
-    const nextStart = Math.max(0, move.start);
-    if (sourceTrackId === targetTrack.id && Math.abs(nextStart - moving.start) < 1e-9) {
-      continue;
-    }
-
-    clipsByTrack.set(
-      sourceTrackId,
-      (clipsByTrack.get(sourceTrackId) ?? []).filter((clip) => clip.id !== moving?.id),
-    );
-    clipsByTrack.set(targetTrack.id, [
-      ...(clipsByTrack.get(targetTrack.id) ?? []),
-      { ...moving, start: nextStart },
-    ]);
-    changed = true;
+    const targetTrackId = move.trackId ?? findTrackOfClip(next, move.clipId)?.id;
+    if (!targetTrackId) continue;
+    next = moveClipOne(next, move.clipId, targetTrackId, move.start);
   }
-
-  if (!changed) return project;
-  return {
-    ...project,
-    tracks: project.tracks.map((track) => ({
-      ...track,
-      clips: sortedClips(clipsByTrack.get(track.id) ?? []),
-    })),
-    updatedAt: new Date().toISOString(),
-  };
+  return next;
 }
 
 export function removeClips(project: Project, clipIds: readonly string[]): Project {
-  if (clipIds.length === 0) return project;
-  const ids = new Set(clipIds);
-  let changed = false;
-  const tracks = project.tracks.map((track) => {
-    const clips = track.clips.filter((clip) => !ids.has(clip.id));
-    if (clips.length === track.clips.length) return track;
-    changed = true;
-    return { ...track, clips };
-  });
-  if (!changed) return project;
-  return { ...project, tracks, updatedAt: new Date().toISOString() };
+  let next = project;
+  for (const clipId of clipIds) {
+    next = removeClipOne(next, clipId);
+  }
+  return next;
 }
 
 /** Split every selected clip that contains `time`, as one undo entry. */
@@ -204,76 +116,21 @@ export function splitClipsAtTime(
 ): Project {
   let next = project;
   for (const clipId of clipIds) {
-    next = splitOneClip(next, clipId, time);
+    next = splitClip(next, clipId, time);
   }
   return next;
 }
 
-const MIN_SPLIT = 0.05;
-
 /**
- * Local split implementation. `src/state/ops.ts`'s `splitClip` replaces the
- * whole track with the two halves, dropping any other clips on that track; this
- * version keeps them. Worth folding back into state once WS-1 owns the fix.
- */
-function splitOneClip(project: Project, clipId: string, time: number): Project {
-  let changed = false;
-  const tracks = project.tracks.map((track) => {
-    if (track.locked) return track;
-    const clip = track.clips.find((candidate) => candidate.id === clipId);
-    if (!clip) return track;
-    const local = time - clip.start;
-    if (local <= MIN_SPLIT || local >= clip.duration - MIN_SPLIT) return track;
-    changed = true;
-    const left: Clip = { ...clip, duration: local, fadeOut: 0, videoFadeOut: 0 };
-    const right: Clip = {
-      ...clip,
-      id: crypto.randomUUID(),
-      start: time,
-      duration: clip.duration - local,
-      sourceIn: clip.sourceIn + local,
-      fadeIn: 0,
-      videoFadeIn: 0,
-    };
-    const others = track.clips.filter((candidate) => candidate.id !== clipId);
-    return { ...track, clips: sortedClips([...others, left, right]) };
-  });
-  if (!changed) return project;
-  return { ...project, tracks, updatedAt: new Date().toISOString() };
-}
-
-const RIPPLE_EPSILON = 1e-6;
-
-/**
- * Delete clips and close the gaps they leave, independently per track.
- * A clip that starts after a removed range slides left by that range's length.
+ * Ripple-delete several clips with the canonical single-clip ripple logic so
+ * crossfades are reconciled exactly as the renderer expects.
  */
 export function rippleDelete(project: Project, clipIds: readonly string[]): Project {
-  if (clipIds.length === 0) return project;
-  const ids = new Set(clipIds);
-  let changed = false;
-
-  const tracks = project.tracks.map((track) => {
-    const removed = track.clips.filter((clip) => ids.has(clip.id));
-    if (removed.length === 0) return track;
-    changed = true;
-    const ranges = removed
-      .map((clip) => ({ start: clip.start, end: clip.start + clip.duration }))
-      .sort((a, b) => a.start - b.start);
-    const kept = track.clips
-      .filter((clip) => !ids.has(clip.id))
-      .map((clip) => {
-        let shift = 0;
-        for (const range of ranges) {
-          if (clip.start >= range.end - RIPPLE_EPSILON) shift += range.end - range.start;
-        }
-        return shift > 0 ? { ...clip, start: Math.max(0, clip.start - shift) } : clip;
-      });
-    return { ...track, clips: sortedClips(kept) };
-  });
-
-  if (!changed) return project;
-  return { ...project, tracks, updatedAt: new Date().toISOString() };
+  let next = project;
+  for (const clipId of clipIds) {
+    next = rippleDeleteOne(next, clipId);
+  }
+  return next;
 }
 
 /** Clips that can be split at `time` (used to decide if the S key is a no-op). */
@@ -299,49 +156,14 @@ export function splittableClipsAtTime(
 /* Zooms (Effects lane)                                                       */
 /* -------------------------------------------------------------------------- */
 
-/**
- * WS-7 is adding this shape to `src/state/schema.ts` as optional
- * `project.zooms`. Until it lands, the timeline reads/writes it through the
- * extra-field cast below; unknown fields already survive persistence.
- */
-export interface ZoomFocus {
-  mode: 'auto' | 'fixed';
-  /** Normalised 0..1 focus point in the captured frame. */
-  x: number;
-  y: number;
-}
-
-export interface ZoomSpotlight {
-  enabled: boolean;
-  /** 0..1 dim outside the spotlight. */
-  dim: number;
-  /** Normalised radius. */
-  radius: number;
-  /** 0..1 feather. */
-  feather: number;
-}
-
-export interface ZoomSegment {
-  id: string;
-  /** Timeline seconds, inclusive. */
-  start: number;
-  /** Timeline seconds, exclusive. */
-  end: number;
-  /** 1 = no zoom. */
-  scale: number;
-  focus: ZoomFocus;
-  spotlight?: ZoomSpotlight;
-}
-
 export interface ZoomPatch {
   start?: number;
   end?: number;
   scale?: number;
   focus?: Partial<ZoomFocus>;
   spotlight?: Partial<ZoomSpotlight>;
+  ease?: ZoomSegment['ease'];
 }
-
-export type ProjectWithZooms = Project & { zooms?: ZoomSegment[] };
 
 const MIN_ZOOM_DURATION = 0.2;
 
@@ -353,13 +175,12 @@ export const DEFAULT_ZOOM_SPOTLIGHT: ZoomSpotlight = {
 };
 
 export function readZooms(project: Project): ZoomSegment[] {
-  const value = (project as ProjectWithZooms).zooms;
-  return Array.isArray(value) ? value : [];
+  return project.zooms ?? [];
 }
 
 function withZooms(project: Project, zooms: ZoomSegment[]): Project {
   const sorted = [...zooms].sort((a, b) => a.start - b.start);
-  return { ...project, zooms: sorted, updatedAt: new Date().toISOString() } as Project;
+  return { ...project, zooms: sorted, updatedAt: new Date().toISOString() };
 }
 
 export function createZoomSegment(id: string, start: number, duration = 2.5): ZoomSegment {
@@ -371,6 +192,7 @@ export function createZoomSegment(id: string, start: number, duration = 2.5): Zo
     scale: 1.5,
     focus: { mode: 'auto', x: 0.5, y: 0.5 },
     spotlight: { ...DEFAULT_ZOOM_SPOTLIGHT },
+    ease: 'spring',
   };
 }
 
@@ -439,8 +261,9 @@ export function updateZoom(project: Project, zoomId: string, patch: ZoomPatch): 
     const spotlight = patch.spotlight
       ? { ...(zoom.spotlight ?? DEFAULT_ZOOM_SPOTLIGHT), ...patch.spotlight }
       : zoom.spotlight;
+    const ease = patch.ease ?? zoom.ease;
     changed = true;
-    return { ...zoom, start, end, scale, focus, spotlight };
+    return { ...zoom, start, end, scale, focus, spotlight, ease };
   });
   return changed ? withZooms(project, next) : project;
 }

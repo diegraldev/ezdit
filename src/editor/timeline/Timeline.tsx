@@ -1,5 +1,6 @@
 import { AudioLines, Plus } from 'lucide-react';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ClipFades } from '@/state/ops';
 import { useProjectStore } from '@/state/projectStore';
 import { type Project, projectDuration } from '@/state/schema';
 import { transport } from '@/state/transport';
@@ -13,7 +14,6 @@ import {
   type ClipMove,
   createCaption,
   createZoomSegment,
-  type FadePatch,
   mergeCaption,
   moveCaption,
   moveClips,
@@ -23,7 +23,6 @@ import {
   removeClips,
   removeZoom,
   rippleDelete,
-  setClipFades,
   setTrackExtras,
   splitCaption,
   splitClipsAtTime,
@@ -261,12 +260,9 @@ export function Timeline({
     useProjectStore.getState().trimClip(clipId, edge, time);
   }, []);
 
-  const setFades = useCallback(
-    (clipId: string, patch: FadePatch) => {
-      apply(setClipFades(useProjectStore.getState().project, clipId, patch));
-    },
-    [apply],
-  );
+  const setFades = useCallback((clipId: string, patch: Partial<ClipFades>) => {
+    useProjectStore.getState().setClipFades(clipId, patch);
+  }, []);
 
   const splitClip = useCallback(
     (clipId: string, time: number) => {
@@ -280,6 +276,21 @@ export function Timeline({
       apply(setTrackExtras(useProjectStore.getState().project, trackId, patch));
     },
     [apply],
+  );
+
+  const toggleCrossfade = useCallback(
+    (trackId: string, leftClipId: string, rightClipId: string) => {
+      const store = useProjectStore.getState();
+      const track = store.project.tracks.find((candidate) => candidate.id === trackId);
+      const rightClip = track?.clips.find((candidate) => candidate.id === rightClipId);
+      if (!rightClip) return;
+      if ((rightClip.crossfade ?? 0) > 0) {
+        store.removeCrossfade(rightClip.id);
+        return;
+      }
+      store.addCrossfade(trackId, leftClipId, rightClipId, 0.4);
+    },
+    [],
   );
 
   const addZoomAt = useCallback(
@@ -446,6 +457,7 @@ export function Timeline({
       showGuides,
       seekFromPointer,
       setTrackExtras: updateTrackExtras,
+      toggleCrossfade,
       isSnappingEnabled: () => snapRef.current,
     }),
     [
@@ -461,6 +473,7 @@ export function Timeline({
       showGuides,
       seekFromPointer,
       updateTrackExtras,
+      toggleCrossfade,
     ],
   );
 

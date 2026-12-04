@@ -331,17 +331,11 @@ export function ClipView({
       return;
     }
     if (gesture.mode === 'fade-in') {
-      interactions.setFades(
-        clip.id,
-        isAudio ? { fadeIn: gesture.fadeValue } : { videoFadeIn: gesture.fadeValue },
-      );
+      interactions.setFades(clip.id, { fadeIn: gesture.fadeValue });
       return;
     }
     if (gesture.mode === 'fade-out') {
-      interactions.setFades(
-        clip.id,
-        isAudio ? { fadeOut: gesture.fadeValue } : { videoFadeOut: gesture.fadeValue },
-      );
+      interactions.setFades(clip.id, { fadeOut: gesture.fadeValue });
     }
   };
 

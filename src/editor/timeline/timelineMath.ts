@@ -64,7 +64,11 @@ function roundTime(time: number): number {
  * Major ticks carry a label, minor ticks are the four subdivisions in between.
  * The last tick always extends past `duration` so the ruler never ends abruptly.
  */
-export function buildTicks(duration: number, pixelsPerSecond: number): RulerTick[] {
+export function buildTicks(
+  duration: number,
+  pixelsPerSecond: number,
+  range?: TimeRange,
+): RulerTick[] {
   const safeDuration = Math.max(0, duration);
   const major = majorTickInterval(pixelsPerSecond);
   const minor = major / 5;
@@ -72,7 +76,14 @@ export function buildTicks(duration: number, pixelsPerSecond: number): RulerTick
   const ticks: RulerTick[] = [];
   const lastTime = safeDuration + major;
   const maxTicks = 5000;
-  for (let index = 0; index * minor <= lastTime && index < maxTicks; index += 1) {
+  // Only build the visible window (plus one tick of overscan) when a range is
+  // supplied: a long project at maximum zoom would otherwise create thousands
+  // of DOM nodes that never reach the screen.
+  const firstTime = range ? Math.max(0, range.start - minor) : 0;
+  const endTime = range ? Math.min(lastTime, range.end + minor) : lastTime;
+  const firstIndex = Math.max(0, Math.floor(firstTime / minor - 1e-9));
+  for (let index = firstIndex; index * minor <= endTime + 1e-9; index += 1) {
+    if (ticks.length >= maxTicks) break;
     const time = roundTime(index * minor);
     const isMajor = index % 5 === 0;
     ticks.push({
@@ -196,7 +207,7 @@ export function isRowVisible(
   return top - overscan < viewBottom && top + height + overscan > viewTop;
 }
 
-export type SnapKind = 'playhead' | 'clip-start' | 'clip-end' | 'timeline-start';
+export type SnapKind = 'playhead' | 'clip-start' | 'clip-end' | 'timeline-start' | 'grid';
 
 export interface SnapTarget {
   time: number;
@@ -209,10 +220,26 @@ export interface SnapResult {
   target: SnapTarget | null;
 }
 
+/** Nearest line of the background grid, or `null` when the grid is disabled. */
+export function nearestGridTime(time: number, gridStep: number): number | null {
+  if (!Number.isFinite(time) || !Number.isFinite(gridStep) || gridStep <= 0) return null;
+  return Math.max(0, Math.round(time / gridStep) * gridStep);
+}
+
 /** Snap a single time to the closest target inside `threshold` seconds. */
-export function snapTime(time: number, targets: SnapTarget[], threshold: number): SnapResult {
+export function snapTime(
+  time: number,
+  targets: SnapTarget[],
+  threshold: number,
+  gridStep?: number,
+): SnapResult {
   let best: SnapTarget | null = null;
   let bestDelta = threshold;
+  const grid = gridStep === undefined ? null : nearestGridTime(time, gridStep);
+  if (grid !== null && Math.abs(time - grid) <= bestDelta) {
+    bestDelta = Math.abs(time - grid);
+    best = { time: grid, kind: 'grid' };
+  }
   for (const target of targets) {
     const delta = Math.abs(time - target.time);
     if (delta <= bestDelta) {
@@ -238,27 +265,38 @@ export function snapMove(
   duration: number,
   targets: SnapTarget[],
   threshold: number,
+  gridStep?: number,
 ): MoveSnapResult {
   let bestStart = start;
   let bestGuide: number | null = null;
   let bestTarget: SnapTarget | null = null;
   let bestDelta = threshold;
-  for (const target of targets) {
-    const startDelta = Math.abs(start - target.time);
-    if (startDelta <= bestDelta) {
-      bestDelta = startDelta;
-      bestStart = target.time;
-      bestGuide = target.time;
-      bestTarget = target;
-    }
-    const endDelta = Math.abs(start + duration - target.time);
-    if (endDelta <= bestDelta) {
-      bestDelta = endDelta;
-      bestStart = target.time - duration;
-      bestGuide = target.time;
-      bestTarget = target;
+
+  const consider = (candidateStart: number, guide: number, target: SnapTarget): void => {
+    const delta = Math.abs(candidateStart - start);
+    if (delta > bestDelta) return;
+    bestDelta = delta;
+    bestStart = candidateStart;
+    bestGuide = guide;
+    bestTarget = target;
+  };
+
+  if (gridStep !== undefined) {
+    const gridStart = nearestGridTime(start, gridStep);
+    if (gridStart !== null) consider(gridStart, gridStart, { time: gridStart, kind: 'grid' });
+    const gridEnd = nearestGridTime(start + duration, gridStep);
+    if (gridEnd !== null) {
+      consider(gridEnd - duration, gridEnd, { time: gridEnd, kind: 'grid' });
     }
   }
+
+  for (const target of targets) {
+    const startDelta = Math.abs(start - target.time);
+    if (startDelta <= bestDelta) consider(target.time, target.time, target);
+    const endDelta = Math.abs(start + duration - target.time);
+    if (endDelta <= bestDelta) consider(target.time - duration, target.time, target);
+  }
+
   const clampedStart = Math.max(0, bestStart);
   return {
     start: clampedStart,
@@ -291,18 +329,85 @@ export function collectSnapTargets(
   return targets;
 }
 
-/** Snap the edge of a trim gesture. */
-export function snapEdge(time: number, targets: SnapTarget[], threshold: number): SnapResult {
-  return snapTime(time, targets, threshold);
+/** Snap the edge of a trim gesture, including the optional background grid. */
+export function snapEdge(
+  time: number,
+  targets: SnapTarget[],
+  threshold: number,
+  gridStep?: number,
+): SnapResult {
+  return snapTime(time, targets, threshold, gridStep);
+}
+
+export interface TimeSegment {
+  id: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * Hit test for lane blocks (zooms, captions). Later entries win so the block
+ * painted on top is the one that receives the gesture. The end is exclusive,
+ * which keeps two touching blocks from both matching the same frame.
+ */
+export function hitTestSegment(segments: readonly TimeSegment[], time: number): string | null {
+  if (!Number.isFinite(time)) return null;
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const segment = segments[index];
+    if (!segment) continue;
+    if (time >= segment.start && time < segment.end) return segment.id;
+  }
+  return null;
+}
+
+/** Same as `hitTestSegment`, with the x offset inside the lane in CSS pixels. */
+export function hitTestSegmentAtX(
+  segments: readonly TimeSegment[],
+  x: number,
+  pixelsPerSecond: number,
+): string | null {
+  return hitTestSegment(segments, xToTime(x, pixelsPerSecond));
+}
+
+export interface ViewportSample {
+  scrollLeft: number;
+  scrollTop: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Whether the rendered viewport window needs to move. Scroll events fire every
+ * frame; the timeline keeps an overscan band and only re-renders once the
+ * content has moved far enough to expose it, so scrolling never re-renders at
+ * 60 Hz.
+ */
+export function viewportNeedsRefresh(
+  previous: ViewportSample,
+  next: ViewportSample,
+  threshold = 160,
+): boolean {
+  return (
+    previous.width !== next.width ||
+    previous.height !== next.height ||
+    Math.abs(previous.scrollLeft - next.scrollLeft) >= threshold ||
+    Math.abs(previous.scrollTop - next.scrollTop) >= threshold
+  );
 }
 
 export interface CrossfadeMark {
   leftClipId: string;
   rightClipId: string;
+  /** Centre of the seam on the timeline, seconds. */
   time: number;
+  /** Existing crossfade overlap, 0 when the clips merely touch. */
+  crossfade: number;
 }
 
-/** Adjacent clips that touch (or overlap slightly) form a crossfade seam. */
+/**
+ * Adjacent clips that touch (or overlap via `clip.crossfade`) form a crossfade
+ * seam. The returned time is the middle of the overlap.
+ */
 export function findCrossfades(clips: Clip[], tolerance = CROSSFADE_EPSILON): CrossfadeMark[] {
   const sorted = [...clips].sort((a, b) => a.start - b.start);
   const marks: CrossfadeMark[] = [];
@@ -310,9 +415,24 @@ export function findCrossfades(clips: Clip[], tolerance = CROSSFADE_EPSILON): Cr
     const previous = sorted[index - 1];
     const next = sorted[index];
     if (!previous || !next) continue;
+    const crossfade = next.crossfade ?? 0;
     const boundary = previous.start + previous.duration;
+    if (crossfade > 0) {
+      marks.push({
+        leftClipId: previous.id,
+        rightClipId: next.id,
+        time: next.start + crossfade / 2,
+        crossfade,
+      });
+      continue;
+    }
     if (Math.abs(boundary - next.start) <= tolerance) {
-      marks.push({ leftClipId: previous.id, rightClipId: next.id, time: boundary });
+      marks.push({
+        leftClipId: previous.id,
+        rightClipId: next.id,
+        time: boundary,
+        crossfade: 0,
+      });
     }
   }
   return marks;
@@ -352,6 +472,8 @@ export function clampFade(value: number, duration: number, otherFade = 0): numbe
  * waveform data yet. Stable across renders and zoom levels.
  */
 export function syntheticPeaks(seedKey: string, count: number): number[] {
+  // `count` may come from a measured pixel width, so keep it finite before
+  // allocating the result array.
   const safeCount = Math.max(1, Math.floor(count));
   let seed = 2166136261;
   for (let index = 0; index < seedKey.length; index += 1) {
@@ -369,4 +491,18 @@ export function syntheticPeaks(seedKey: string, count: number): number[] {
     peaks.push(Math.min(1, envelope + transient));
   }
   return peaks;
+}
+
+/**
+ * WS-2 waveforms are interleaved min/max pairs in -1..1; the canvas draws a
+ * single symmetric amplitude per bucket. Returns normalised 0..1 values.
+ */
+export function peaksFromMinMax(peaks: ArrayLike<number>): number[] {
+  const result: number[] = [];
+  for (let index = 0; index + 1 < peaks.length; index += 2) {
+    const min = peaks[index] ?? 0;
+    const max = peaks[index + 1] ?? 0;
+    result.push(Math.min(1, Math.max(Math.abs(min), Math.abs(max))));
+  }
+  return result;
 }

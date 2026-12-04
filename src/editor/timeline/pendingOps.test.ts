@@ -15,7 +15,6 @@ import {
   removeClips,
   removeZoom,
   rippleDelete,
-  setClipFades,
   setTrackExtras,
   splitCaption,
   splitClipsAtTime,
@@ -44,27 +43,6 @@ describe('setTrackExtras', () => {
     expect(readTrackExtras(mic).volume).toBe(2);
     expect(setTrackExtras(project, 'track-mic', {})).toBe(project);
     expect(setTrackExtras(project, 'missing', { solo: true })).toBe(project);
-  });
-});
-
-describe('setClipFades', () => {
-  it('clamps fade in and fade out so they cannot overlap', () => {
-    const project = createDemoProject();
-    const next = setClipFades(project, 'clip-screen', { videoFadeIn: 20, videoFadeOut: 20 });
-    const clip = findClip(next, 'clip-screen');
-    if (!clip) throw new Error('missing clip');
-    expect(clip.videoFadeIn + clip.videoFadeOut).toBeCloseTo(clip.duration);
-    expect(clip.videoFadeIn).toBeGreaterThanOrEqual(0);
-    expect(clip.videoFadeOut).toBeGreaterThanOrEqual(0);
-  });
-
-  it('writes audio fades independently', () => {
-    const project = createDemoProject();
-    const next = setClipFades(project, 'clip-mic', { fadeIn: 2, fadeOut: 3 });
-    const clip = findClip(next, 'clip-mic');
-    expect(clip?.fadeIn).toBe(2);
-    expect(clip?.fadeOut).toBe(3);
-    expect(clip?.videoFadeIn).toBe(0);
   });
 });
 
@@ -188,8 +166,14 @@ describe('zoom segments', () => {
 
   it('updates scale, focus and spotlight with partial patches', () => {
     const project = addZoom(createDemoProject(), createZoomSegment('zoom', 2));
+    const withHints = {
+      ...project,
+      zooms: readZooms(project).map((zoom) =>
+        zoom.id === 'zoom' ? { ...zoom, clicks: 3, ease: 'spring' as const } : zoom,
+      ),
+    };
     const next = readZooms(
-      updateZoom(project, 'zoom', {
+      updateZoom(withHints, 'zoom', {
         scale: 2.2,
         focus: { mode: 'fixed', x: 0.2 },
         spotlight: { enabled: true },
@@ -199,6 +183,8 @@ describe('zoom segments', () => {
     expect(next?.focus).toEqual({ mode: 'fixed', x: 0.2, y: 0.5 });
     expect(next?.spotlight?.enabled).toBe(true);
     expect(next?.spotlight?.radius).toBeGreaterThan(0);
+    expect(next?.clicks).toBe(3);
+    expect(next?.ease).toBe('spring');
   });
 
   it('removes zooms and is a no-op for unknown ids', () => {

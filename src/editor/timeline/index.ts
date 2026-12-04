@@ -14,6 +14,11 @@ export type {
   TimelineProps,
   WaveformData,
 } from './media';
+export {
+  filmstripFrameUrl,
+  fromEngineFilmstrip,
+  fromEngineWaveform,
+} from './media';
 export type {
   ZoomFocus,
   ZoomPatch,

@@ -164,6 +164,15 @@ describe('crossfades', () => {
     const apart = { ...next, start: screen.duration + 1 };
     expect(findCrossfades([screen, apart])).toHaveLength(0);
     expect(findCrossfades([screen, { ...next, start: screen.duration + 0.02 }])).toHaveLength(1);
+
+    const overlapping = {
+      ...next,
+      start: screen.duration - 0.4,
+      crossfade: 0.4,
+    };
+    const overlapMarks = findCrossfades([screen, overlapping]);
+    expect(overlapMarks[0]?.crossfade).toBe(0.4);
+    expect(overlapMarks[0]?.time).toBeCloseTo(screen.duration - 0.2);
   });
 });
 

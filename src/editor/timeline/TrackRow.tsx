@@ -209,16 +209,34 @@ export function TrackRow({
           {crossfades.map((mark) => (
             <div
               key={`${mark.leftClipId}:${mark.rightClipId}`}
-              className="pointer-events-none absolute bottom-0 top-0 z-20 w-5 -translate-x-1/2"
+              className="pointer-events-none absolute bottom-0 top-0 z-30 w-5 -translate-x-1/2"
               style={{ left: mark.time * pixelsPerSecond }}
             >
               <div className="h-full w-full bg-gradient-to-r from-transparent via-white/15 to-transparent" />
-              <span
-                className="absolute left-1/2 top-1 grid size-4 -translate-x-1/2 place-items-center rounded-full border border-emerald-300/30 bg-[#0b1220] text-emerald-300 shadow-[0_2px_8px_rgba(0,0,0,0.5)]"
-                title="Crossfade"
+              <button
+                type="button"
+                onClick={() =>
+                  interactions.toggleCrossfade(track.id, mark.leftClipId, mark.rightClipId)
+                }
+                title={
+                  mark.crossfade > 0
+                    ? `Remove ${mark.crossfade.toFixed(2)}s crossfade`
+                    : 'Add a 0.4s crossfade'
+                }
+                aria-label={
+                  mark.crossfade > 0
+                    ? `Remove ${mark.crossfade.toFixed(2)} second crossfade`
+                    : 'Add crossfade'
+                }
+                className={cn(
+                  'pointer-events-auto absolute left-1/2 top-1 grid size-4 -translate-x-1/2 place-items-center rounded-full border shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-colors',
+                  mark.crossfade > 0
+                    ? 'border-emerald-300/60 bg-emerald-400/25 text-emerald-200'
+                    : 'border-emerald-300/30 bg-[#0b1220] text-emerald-300 hover:bg-emerald-400/20',
+                )}
               >
                 <GitMerge className="size-2.5" />
-              </span>
+              </button>
             </div>
           ))}
 

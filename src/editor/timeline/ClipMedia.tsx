@@ -1,6 +1,7 @@
 import { Film } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import type { FilmstripData } from './media';
+import { filmstripFrameUrl } from './media';
 import { syntheticPeaks } from './timelineMath';
 
 interface WaveformCanvasProps {
@@ -85,7 +86,10 @@ const PLACEHOLDER_FILM_SLOTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
 
 /** Thumbnails when the media engine provides them, a quiet texture otherwise. */
 export function Filmstrip({ clipId, data }: FilmstripProps) {
-  const frames = data?.frames ?? [];
+  const frames = (data?.frames ?? []).flatMap((frame) => {
+    const url = filmstripFrameUrl(frame);
+    return url ? [{ time: frame.time, url }] : [];
+  });
   if (frames.length > 0) {
     return (
       <div className="absolute inset-0 flex overflow-hidden opacity-85" aria-hidden="true">
