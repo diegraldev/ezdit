@@ -217,7 +217,13 @@ export function ClipView({
           targetTrackId = drop.trackId;
         }
       }
-      applyTranslate(gesture.selectedIds, clip.id, delta * pixelsPerSecond, deltaY);
+      applyTranslate(
+        rootRef.current,
+        gesture.selectedIds,
+        clip.id,
+        delta * pixelsPerSecond,
+        deltaY,
+      );
       interactions.setDropTarget(targetTrackId);
       interactions.showGuides(snapped.guide !== null ? [snapped.guide] : []);
       gesture.finalDelta = delta;
@@ -455,12 +461,14 @@ export function ClipView({
 }
 
 function applyTranslate(
+  root: HTMLElement | null,
   selectedIds: string[],
   primaryId: string,
   deltaX: number,
   deltaY: number,
 ): void {
-  const content = document.querySelector('[data-timeline-content]');
+  const content =
+    root?.closest('[data-timeline-content]') ?? document.querySelector('[data-timeline-content]');
   if (!content) return;
   const nodes = content.querySelectorAll<HTMLElement>('[data-clip-id]');
   for (const node of nodes) {

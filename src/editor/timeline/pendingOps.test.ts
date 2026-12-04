@@ -225,6 +225,13 @@ describe('caption segments', () => {
     expect(longer.captions[0]?.words).toEqual([]);
   });
 
+  it('returns the same project when caption text is unchanged', () => {
+    const caption = createCaption('caption', 1, 2, 'New caption');
+    const project = addCaption(createDemoProject(), caption);
+    expect(updateCaptionText(project, 'caption', 'New caption')).toBe(project);
+    expect(updateCaptionText(project, 'missing', 'x')).toBe(project);
+  });
+
   it('moves a caption and shifts its word timings', () => {
     const project = addCaption(createDemoProject(), {
       ...createCaption('caption', 1, 2, 'Hello world'),

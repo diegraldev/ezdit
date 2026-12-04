@@ -24,8 +24,8 @@ export function WaveformCanvas({ clipId, peaks, width, height, className }: Wave
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const cssWidth = Math.max(1, Math.round(width));
-    const cssHeight = Math.max(1, Math.round(height));
+    const cssWidth = Math.max(1, Math.min(4096, Math.round(width)));
+    const cssHeight = Math.max(1, Math.min(256, Math.round(height)));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.round(cssWidth * dpr));
     canvas.height = Math.max(1, Math.round(cssHeight * dpr));

@@ -40,6 +40,7 @@ export function CaptionLane({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const editRef = useRef<HTMLTextAreaElement>(null);
+  const skipCommitRef = useRef(false);
   const visible = captions.filter((caption) =>
     clipIntersectsRange(caption.start, caption.end - caption.start, visibleRange),
   );
@@ -148,7 +149,13 @@ export function CaptionLane({
                   onChange={(event) => setDraft(event.target.value)}
                   onPointerDown={(event) => event.stopPropagation()}
                   onDoubleClick={(event) => event.stopPropagation()}
-                  onBlur={() => commit(caption.id)}
+                  onBlur={() => {
+                    if (skipCommitRef.current) {
+                      skipCommitRef.current = false;
+                      return;
+                    }
+                    commit(caption.id);
+                  }}
                   onKeyDown={(event) => {
                     event.stopPropagation();
                     if (event.key === 'Enter' && !event.shiftKey) {
@@ -157,6 +164,7 @@ export function CaptionLane({
                     }
                     if (event.key === 'Escape') {
                       event.preventDefault();
+                      skipCommitRef.current = true;
                       setEditingId(null);
                     }
                   }}

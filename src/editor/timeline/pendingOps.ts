@@ -496,8 +496,9 @@ export function updateCaptionText(project: Project, captionId: string, text: str
     if (caption.id !== captionId) return caption;
     const tokens = clean.length > 0 ? clean.split(' ') : [];
     const sameWords =
-      caption.words.length === tokens.length &&
-      caption.words.every((word, index) => word.text === tokens[index]);
+      caption.words.length === 0 ||
+      (caption.words.length === tokens.length &&
+        caption.words.every((word, index) => word.text === tokens[index]));
     if (caption.text === clean && sameWords) return caption;
     const words = sameWords
       ? caption.words
