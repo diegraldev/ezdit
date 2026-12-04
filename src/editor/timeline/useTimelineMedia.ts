@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { MediaAsset, MediaEngine } from '@/engine/media';
+import { ensureMediaAsset, getMediaEngine } from '@/engine/media/session';
 import type { Clip, Project } from '@/state/schema';
 import {
   type FilmstripData,
@@ -10,7 +11,7 @@ import {
 } from './media';
 
 /**
- * Lazy bridge between the timeline and the WS-2 media engine.
+ * Lazy bridge between the timeline and the one shared WS-2 media engine.
  *
  * Filmstrips and peaks are produced in the media worker (no whole-video decode)
  * and cached for the editor session. Assets are resolved from OPFS by the
@@ -20,31 +21,14 @@ import {
  * stories); it wins over the automatic engine.
  */
 
-let enginePromise: Promise<MediaEngine> | null = null;
-
 function loadEngine(): Promise<MediaEngine> {
-  enginePromise ??= import('@/engine/media')
-    .then(({ MediaEngine }) => new MediaEngine())
-    .catch((error: unknown) => {
-      enginePromise = null;
-      throw error;
-    });
-  return enginePromise;
+  return getMediaEngine();
 }
 
 const assetPromises = new Map<string, Promise<MediaAsset | null>>();
 
 async function loadAsset(mediaId: string): Promise<MediaAsset | null> {
-  const engine = await loadEngine();
-  try {
-    return engine.getAsset(mediaId);
-  } catch {
-    // Not registered yet: resolve the bytes from the local media store.
-  }
-  const { getMediaBlob } = await import('@/storage/media');
-  const file = await getMediaBlob(mediaId);
-  if (!file) return null;
-  return engine.importFile(file, { id: mediaId });
+  return ensureMediaAsset(mediaId);
 }
 
 function getAsset(mediaId: string): Promise<MediaAsset | null> {

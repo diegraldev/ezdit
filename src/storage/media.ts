@@ -73,6 +73,28 @@ export async function getMediaBlob(id: string): Promise<File | null> {
   return readMediaFile(id);
 }
 
+/**
+ * Restore the bytes with the registry's name and MIME type. OPFS files come back without a
+ * `type`, so handing them straight to the decoder would make image/video/audio sniffing fail.
+ */
+export function mediaFileFromRecord(
+  blob: Blob,
+  record: MediaAsset | null,
+  fallbackName = 'media',
+): File {
+  const mimeType = record?.mimeType?.trim() || blob.type || 'application/octet-stream';
+  const name = record?.name?.trim() || (blob instanceof File ? blob.name : '') || fallbackName;
+  return new File([blob], name, { type: mimeType, lastModified: Date.now() });
+}
+
+/** Read a stored asset's bytes as a decodable `File` (name + MIME type restored). */
+export async function getMediaFile(id: string): Promise<File | null> {
+  const blob = await readMediaFile(id);
+  if (!blob) return null;
+  const record = await getMediaAsset(id);
+  return mediaFileFromRecord(blob, record, id);
+}
+
 export async function getMediaAsset(id: string): Promise<MediaAsset | null> {
   try {
     return (await (await getDatabase()).get('media', id)) ?? null;
@@ -87,6 +109,26 @@ export async function listMediaAssets(): Promise<MediaAsset[]> {
     return assets.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   } catch (error) {
     throw toStorageError(error, 'Could not read the media library.');
+  }
+}
+
+/**
+ * Patch metadata for an existing asset without rewriting its bytes. Used when a recording's
+ * duration is known only after the media engine probes it.
+ */
+export async function updateMediaAsset(
+  id: string,
+  patch: Partial<Pick<MediaAsset, 'name' | 'duration' | 'source' | 'telemetryId'>>,
+): Promise<MediaAsset | null> {
+  try {
+    const database = await getDatabase();
+    const existing = await database.get('media', id);
+    if (!existing) return null;
+    const next: MediaAsset = { ...existing, ...patch };
+    await database.put('media', next);
+    return next;
+  } catch (error) {
+    throw toStorageError(error, 'Could not update this media in the library.');
   }
 }
 
