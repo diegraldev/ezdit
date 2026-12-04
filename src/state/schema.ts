@@ -58,6 +58,11 @@ export interface Clip {
   /** Seconds of fade from/to black at each end. */
   videoFadeIn: number;
   videoFadeOut: number;
+  /**
+   * Seconds of overlap with the previous clip on the same track (a crossfade).
+   * When set, this clip starts earlier than the previous clip ends.
+   */
+  crossfade?: number;
   muted: boolean;
   effects: ClipEffects;
 }
