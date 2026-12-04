@@ -8,15 +8,23 @@ import {
   type PanelAction,
   type PanelState,
 } from './controlPanel';
-import { cameraConstraints, microphoneConstraints } from './devices';
+import { cameraConstraints, listDevices, microphoneConstraints } from './devices';
 import { type DisplayCapture, startDisplayCapture, stopStream } from './displayCapture';
 import { deviceErrorMessage, RecorderError } from './errors';
 import { extensionForMime, pickRecorderMimeType } from './mime';
 import { type FloatingPanel, mountFloatingPanel } from './pipPanel';
 import {
+  HUD_COLLAPSED_HEIGHT,
+  HUD_COLLAPSED_WIDTH,
+  HUD_DOT_HEIGHT,
+  HUD_DOT_WIDTH,
+  HUD_HEIGHT,
+  HUD_WIDTH,
   type HudRectMapping,
   type HudRectSpace,
   HudRectTracker,
+  isPlausibleHudRect,
+  isTiledHudSize,
   normalizeHudRects,
   pipRectsFromSamples,
 } from './pipRects';
@@ -30,6 +38,7 @@ import {
   type RecorderClock,
   resumeClock,
 } from './recordingState';
+import { openSystemAudioInput, planSystemAudioFallback } from './systemAudio';
 import { buildTelemetryTrack } from './telemetry';
 import { TabTelemetryRecorder } from './telemetryRecorder';
 import type {
@@ -64,6 +73,7 @@ interface ResolvedOptions {
   fileNamePrefix: string;
   camDeviceId?: string;
   micDeviceId?: string;
+  systemAudioDeviceId?: string;
   preferSurface?: 'monitor' | 'window' | 'browser';
   includeSelfTab: boolean;
   telemetryProvider?: TelemetryProvider;
@@ -92,6 +102,10 @@ interface SessionInit {
   capabilities: RecorderCapabilities;
   camStream: MediaStream | null;
   micStream: MediaStream | null;
+  /** Loopback input used when the shared surface could not provide audio. */
+  systemAudioStream: MediaStream | null;
+  /** Explanation shown in the HUD when system audio is missing or changed. */
+  systemAudioWarning: string | null;
   warnings: string[];
   sessionId: string;
 }
@@ -149,6 +163,7 @@ function resolveOptions(options: RecordingOptions): ResolvedOptions {
     fileNamePrefix: prefix,
     camDeviceId: options.camDeviceId,
     micDeviceId: options.micDeviceId,
+    systemAudioDeviceId: options.systemAudioDeviceId,
     preferSurface: options.preferSurface,
     includeSelfTab: options.includeSelfTab ?? false,
     telemetryProvider: options.telemetryProvider,
@@ -167,8 +182,10 @@ class RecordingSession implements RecordingController {
   private readonly capabilities: RecorderCapabilities;
   private readonly camStream: MediaStream | null;
   private readonly micStream: MediaStream | null;
+  private readonly systemAudioStream: MediaStream | null;
   private readonly sessionId: string;
   private readonly warnings: string[];
+  private systemAudioWarning: string | null = null;
 
   private readonly readyDeferred = deferred<void>();
   private readonly resultDeferred = deferred<RecordingResult | null>();
@@ -209,11 +226,13 @@ class RecordingSession implements RecordingController {
     this.capabilities = init.capabilities;
     this.camStream = init.camStream;
     this.micStream = init.micStream;
+    this.systemAudioStream = init.systemAudioStream;
     this.sessionId = init.sessionId;
     this.warnings = init.warnings;
     this.micEnabled = init.micStream !== null;
     this.camEnabled = init.camStream !== null;
     this.surface = init.display.surface;
+    this.systemAudioWarning = init.systemAudioWarning;
     this.snapshot = this.buildSnapshot();
     void this.ready.catch(() => undefined);
     void this.result.catch(() => undefined);
@@ -227,7 +246,17 @@ class RecordingSession implements RecordingController {
 
     if (this.display.systemAudioTrack) {
       this.systemStream = new MediaStream([this.display.systemAudioTrack]);
-      await this.addSource('systemAudio', this.systemStream);
+      try {
+        await this.addSource('systemAudio', this.systemStream);
+      } catch {
+        this.failSystemAudio();
+      }
+    } else if (this.systemAudioStream) {
+      try {
+        await this.addSource('systemAudio', this.systemAudioStream);
+      } catch {
+        this.failSystemAudio();
+      }
     }
 
     if (this.camStream) {
@@ -247,6 +276,13 @@ class RecordingSession implements RecordingController {
     this.attachTrackEnded();
     this.ticker = window.setInterval(() => this.emit(), 250);
     this.snapshot = this.buildSnapshot();
+  }
+
+  private failSystemAudio(): void {
+    const message =
+      'System audio could not be recorded in this browser. The video keeps recording without it.';
+    this.systemAudioWarning = message;
+    this.warn(message);
   }
 
   private async addSource(
@@ -330,18 +366,24 @@ class RecordingSession implements RecordingController {
     view.update(this.buildPanelState());
     try {
       const panel = await mountFloatingPanel(view.element, {
-        width: 280,
-        height: 40,
-        collapsedWidth: 208,
-        collapsedHeight: 36,
-        dotWidth: 64,
-        dotHeight: 64,
+        width: HUD_WIDTH,
+        height: HUD_HEIGHT,
+        collapsedWidth: HUD_COLLAPSED_WIDTH,
+        collapsedHeight: HUD_COLLAPSED_HEIGHT,
+        dotWidth: HUD_DOT_WIDTH,
+        dotHeight: HUD_DOT_HEIGHT,
         onClose: () => this.onPanelClosed(),
       });
       this.panel = panel;
       this.panelMode = panel.mode;
-      if (panel.mode === 'overlay' && this.capabilities.documentPip) {
-        this.warn('The floating panel could not open; controls stay in this tab.');
+      if (panel.mode === 'overlay') {
+        if (panel.fallbackReason === 'tiled') {
+          this.warn(
+            'The compositor opened the floating panel as a tiled window. Controls stay in this tab; their position is logged so the editor can mask them.',
+          );
+        } else if (this.capabilities.documentPip) {
+          this.warn('The floating panel could not open; controls stay in this tab.');
+        }
       }
       if (this.surface === 'monitor') {
         // A full-monitor take would otherwise include the panel wherever it sits. Collapse to a
@@ -821,16 +863,14 @@ class RecordingSession implements RecordingController {
 
     if (panel.mode === 'pip') {
       const rect = panel.screenRect();
-      // Guard against platforms that report a fake full-screen PiP window (headless Chromium and
-      // some Linux builds). A panel that covers most of the screen would mask the whole take.
-      const screen = window.screen;
-      const bogus =
-        rect !== null &&
-        screen.width > 0 &&
-        screen.height > 0 &&
-        rect.width > screen.width * 0.6 &&
-        rect.height > screen.height * 0.6;
-      if (rect && !bogus) {
+      const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
+      const geometry = {
+        x: screen.availLeft ?? 0,
+        y: screen.availTop ?? 0,
+        width: screen.width || window.innerWidth || 1,
+        height: screen.height || window.innerHeight || 1,
+      };
+      if (rect && !isTiledHudSize(rect) && isPlausibleHudRect(rect, geometry)) {
         this.hud.sample({
           t,
           x: rect.x,
@@ -917,6 +957,7 @@ class RecordingSession implements RecordingController {
       hasMic: snapshot.hasMic,
       hasWebcam: snapshot.hasWebcam,
       surface: snapshot.surface,
+      audioWarning: this.systemAudioWarning,
     };
   }
 
@@ -949,10 +990,22 @@ class RecordingSession implements RecordingController {
 
   private attachTrackEnded(): void {
     this.display.videoTrack.addEventListener('ended', this.onTrackEnded);
+    const audio =
+      this.display.systemAudioTrack ?? this.systemAudioStream?.getAudioTracks()[0] ?? null;
+    audio?.addEventListener('ended', this.onSystemAudioEnded);
   }
 
   private readonly onTrackEnded = (): void => {
     void this.stop().catch(() => undefined);
+  };
+
+  private readonly onSystemAudioEnded = (): void => {
+    if (this.phase !== 'recording' && this.phase !== 'paused') return;
+    const message =
+      'System audio stopped before the take ended. The video keeps recording without it.';
+    this.warn(message);
+    this.systemAudioWarning = message;
+    this.emit();
   };
 
   private attachShortcuts(): void {
@@ -1002,10 +1055,14 @@ class RecordingSession implements RecordingController {
   private cleanupStreams(): void {
     stopStream(this.screenStream);
     stopStream(this.systemStream);
+    stopStream(this.systemAudioStream);
     stopStream(this.display.stream);
     stopStream(this.camStream);
     stopStream(this.micStream);
     this.display.videoTrack.removeEventListener('ended', this.onTrackEnded);
+    const audio =
+      this.display.systemAudioTrack ?? this.systemAudioStream?.getAudioTracks()[0] ?? null;
+    audio?.removeEventListener('ended', this.onSystemAudioEnded);
     this.screenStream = null;
     this.systemStream = null;
   }
@@ -1046,7 +1103,8 @@ export async function startRecording(options: RecordingOptions = {}): Promise<Re
 
   const resolved = resolveOptions(options);
   const display = await startDisplayCapture({
-    includeSystemAudio: resolved.systemAudio,
+    // A selected loopback replaces display audio; asking for both would record the sound twice.
+    includeSystemAudio: resolved.systemAudio && !resolved.systemAudioDeviceId,
     ...(resolved.preferSurface ? { preferSurface: resolved.preferSurface } : {}),
     frameRate: resolved.frameRate,
     includeSelfTab: resolved.includeSelfTab,
@@ -1055,6 +1113,8 @@ export async function startRecording(options: RecordingOptions = {}): Promise<Re
   const warnings: string[] = [];
   let camStream: MediaStream | null = null;
   let micStream: MediaStream | null = null;
+  let systemAudioStream: MediaStream | null = null;
+  let systemAudioWarning: string | null = display.hasSystemAudio ? null : display.audioWarning;
 
   if (resolved.webcam) {
     if (!capabilities.webcam) {
@@ -1098,10 +1158,33 @@ export async function startRecording(options: RecordingOptions = {}): Promise<Re
     }
   }
 
-  if (resolved.systemAudio && !display.hasSystemAudio) {
-    warnings.push(
-      'System audio is not available for this source. Check the sharing dialog options.',
-    );
+  if (resolved.systemAudio) {
+    // After a capture the browser usually reveals device labels, so any monitor/loopback input
+    // is visible by now. Prefer the explicit pick, then the first loopback, and only then warn.
+    const catalog = await listDevices();
+    const plan = planSystemAudioFallback({
+      requested: true,
+      displayHasAudio: display.hasSystemAudio,
+      ...(resolved.systemAudioDeviceId ? { selectedDeviceId: resolved.systemAudioDeviceId } : {}),
+      loopbackDevices: catalog.systemAudio,
+      displayMessage: display.audioWarning,
+    });
+    if (plan.deviceId) {
+      const opened = await openSystemAudioInput(plan.deviceId);
+      if (opened) {
+        systemAudioStream = opened;
+        if (plan.warning) warnings.push(plan.warning);
+      } else {
+        systemAudioWarning =
+          plan.source === 'selected'
+            ? `The selected system audio input “${plan.label ?? ''}” could not be opened. Pick another source in Recording settings.`
+            : 'The loopback system audio input could not be opened. Pick another source in Recording settings.';
+        warnings.push(systemAudioWarning);
+      }
+    } else if (plan.warning) {
+      systemAudioWarning = plan.warning;
+      warnings.push(plan.warning);
+    }
   }
 
   const session = new RecordingSession({
@@ -1110,6 +1193,8 @@ export async function startRecording(options: RecordingOptions = {}): Promise<Re
     capabilities,
     camStream,
     micStream,
+    systemAudioStream,
+    systemAudioWarning,
     warnings,
     sessionId: makeSessionId(resolved.fileNamePrefix),
   });

@@ -17,9 +17,14 @@ import { detectRecorderCapabilities, recordingBlockedMessage } from './capabilit
 import { type DeviceCatalog, listDevices } from './devices';
 import { formatElapsed } from './recordingState';
 import { startRecording } from './session';
+import {
+  describeSystemAudio,
+  readSystemAudioEnvironment,
+  type SystemAudioCapability,
+} from './systemAudio';
 import type { RecordingController, RecordingResult, RecordingSnapshot } from './types';
 
-const EMPTY_DEVICES: DeviceCatalog = { cameras: [], microphones: [] };
+const EMPTY_DEVICES: DeviceCatalog = { cameras: [], microphones: [], systemAudio: [] };
 
 const COUNTDOWN_OPTIONS = [
   { value: '0', label: 'No countdown' },
@@ -57,6 +62,7 @@ export function RecordButton() {
   const [camera, setCamera] = useState('off');
   const [microphone, setMicrophone] = useState('');
   const [systemAudio, setSystemAudio] = useState(true);
+  const [systemAudioSource, setSystemAudioSource] = useState('');
   const [telemetry, setTelemetry] = useState(true);
   const [includeSelfTab, setIncludeSelfTab] = useState(false);
   const [countdown, setCountdown] = useState(3);
@@ -279,6 +285,7 @@ export function RecordButton() {
         mic: microphone !== 'off',
         ...(microphone !== 'off' && microphone !== '' ? { micDeviceId: microphone } : {}),
         systemAudio,
+        ...(systemAudio && systemAudioSource ? { systemAudioDeviceId: systemAudioSource } : {}),
         telemetry,
         includeSelfTab,
         countdownSeconds: countdown,
@@ -330,6 +337,9 @@ export function RecordButton() {
   };
 
   const blocked = recordingBlockedMessage(capabilities);
+  const audioInfo: SystemAudioCapability = describeSystemAudio({
+    ...readSystemAudioEnvironment(catalog.systemAudio.length),
+  });
   const active = snapshot !== null;
   const paused = snapshot?.phase === 'paused';
   const counting = snapshot?.phase === 'countdown';
@@ -347,6 +357,13 @@ export function RecordButton() {
     { value: '', label: 'Default microphone' },
     ...catalog.microphones
       .filter((device) => device.id !== '' && device.id !== 'default')
+      .map((device) => ({ value: device.id, label: device.label })),
+  ];
+
+  const systemAudioOptions = [
+    { value: '', label: 'From shared screen/tab' },
+    ...catalog.systemAudio
+      .filter((device) => device.id !== '')
       .map((device) => ({ value: device.id, label: device.label })),
   ];
 
@@ -484,6 +501,28 @@ export function RecordButton() {
                 checked={systemAudio}
                 onCheckedChange={setSystemAudio}
               />
+              {systemAudio && catalog.systemAudio.length > 0 ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[11px] text-muted">System audio source</span>
+                  <Select
+                    aria-label="System audio source"
+                    className="w-[152px]"
+                    value={systemAudioSource}
+                    options={systemAudioOptions}
+                    onValueChange={setSystemAudioSource}
+                  />
+                </div>
+              ) : null}
+              {systemAudio ? (
+                <div className="space-y-1">
+                  <p className="text-[10.5px] leading-4 text-faint">{audioInfo.message}</p>
+                  {audioInfo.setup && catalog.systemAudio.length === 0 ? (
+                    <p className="whitespace-pre-line overflow-x-auto rounded-xs border border-line bg-sunken px-2 py-1.5 font-mono text-[9.5px] leading-4 text-muted">
+                      {audioInfo.setup}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               <Toggle
                 label="Cursor & clicks"
                 description="Capture pointer telemetry from this tab."
@@ -571,8 +610,8 @@ export function RecordButton() {
             <div className="space-y-1 border-t border-line pt-2 text-[10.5px] leading-4 text-faint">
               <p>
                 {capabilities.panel === 'pip'
-                  ? 'The floating HUD stays above other apps and is kept out of the capture on Windows.'
-                  : 'Floating controls are unavailable here; the HUD stays in this tab and can appear in the capture.'}
+                  ? 'The HUD floats in a compact separate window, so tab and window captures do not include it. A full-screen capture may include it; the editor masks the recorded HUD rect.'
+                  : 'Floating controls are unavailable here; the HUD stays in this tab and can appear in a tab capture. Its position is still logged for masking.'}
               </p>
               <p>
                 Stop with ⌘/Ctrl+Shift+., pause with ⌘/Ctrl+Shift+,. Shortcuts work while this tab
