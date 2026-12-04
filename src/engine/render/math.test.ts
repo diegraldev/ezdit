@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { cameraAt as autoeditCameraAt } from '@/engine/autoedit/autoZoom';
+import type { CameraState, ZoomSegment } from '@/engine/autoedit/types';
 import type { Keyframe } from '@/state/schema';
 import {
-  cameraAt,
+  cameraFromKeyframes,
   clamp,
   easeInOut,
   evaluateKeyframes,
@@ -10,12 +12,32 @@ import {
   smoothstep,
   writeCamera,
   writeZoomCamera,
-  writeZoomState,
 } from './math';
-import { identityCamera, type ZoomSegmentLike } from './types';
+import { identityCamera } from './types';
 
 function frames(values: Array<[number, number]>): Keyframe[] {
   return values.map(([time, value]) => ({ time, value }));
+}
+
+function cameraState(): CameraState {
+  return {
+    scale: 1,
+    cx: 0.5,
+    cy: 0.5,
+    velocity: 0,
+    spotlight: { intensity: 0, radius: 0, feather: 0 },
+  };
+}
+
+function zoom(overrides: Partial<ZoomSegment> = {}): ZoomSegment {
+  return {
+    id: 'zoom',
+    start: 2,
+    end: 4,
+    scale: 2,
+    focus: { mode: 'fixed', x: 0.5, y: 0.5 },
+    ...overrides,
+  };
 }
 
 describe('math primitives', () => {
@@ -84,14 +106,14 @@ describe('camera', () => {
   };
 
   it('samples a log-scale zoom around an interpolated centre', () => {
-    const camera = cameraAt(keyframes, 0.5, 1920, 1080);
+    const camera = cameraFromKeyframes(keyframes, 0.5, 1920, 1080);
     expect(camera.scale).toBeCloseTo(Math.SQRT2, 5);
     expect(camera.centerX).toBeCloseTo(50, 5);
     expect(camera.centerY).toBeCloseTo(150, 5);
   });
 
   it('derives deterministic velocity from the previous frame', () => {
-    const camera = cameraAt(keyframes, 0.5, 1920, 1080, 0.25);
+    const camera = cameraFromKeyframes(keyframes, 0.5, 1920, 1080, 0.25);
     expect(camera.velocityX).toBeCloseTo(100, 5);
     expect(camera.velocityY).toBeCloseTo(100, 5);
     expect(camera.velocityScale).toBeGreaterThan(0);
@@ -106,51 +128,68 @@ describe('camera', () => {
 });
 
 describe('zoom segments', () => {
-  const zooms: ZoomSegmentLike[] = [
-    {
-      start: 2,
-      end: 4,
-      scale: 2,
-      focusX: 400,
-      focusY: 200,
-      rampIn: 0.5,
-      rampOut: 0.5,
-      spotlight: { enabled: true, dim: 0.6 },
-    },
-  ];
-
-  it('ramps zoom in at start and back out at end', () => {
-    const state = { scale: 1, focusX: 0, focusY: 0, weight: 0, spotlight: null };
-    expect(writeZoomState(state, zooms, 1.4, 800, 600).weight).toBe(0);
-    expect(writeZoomState(state, zooms, 2, 800, 600).weight).toBe(0);
-    expect(writeZoomState(state, zooms, 2.25, 800, 600).weight).toBeCloseTo(0.5, 5);
-    expect(writeZoomState(state, zooms, 3, 800, 600).scale).toBeCloseTo(2, 5);
-    expect(writeZoomState(state, zooms, 3, 800, 600).focusX).toBeCloseTo(400, 5);
-    expect(writeZoomState(state, zooms, 3.75, 800, 600).weight).toBeCloseTo(0.5, 5);
-    expect(writeZoomState(state, zooms, 4, 800, 600).weight).toBe(0);
-    expect(writeZoomState(state, zooms, 5, 800, 600).weight).toBe(0);
+  it('uses the canonical cameraAt sampling', () => {
+    const current = cameraState();
+    const previous = cameraState();
+    const camera = identityCamera();
+    const zooms = [zoom()];
+    const state = writeZoomCamera(camera, current, previous, zooms, 3, 1920, 1080);
+    const expected = autoeditCameraAt(zooms, undefined, 3);
+    expect(camera.scale).toBeCloseTo(expected.scale, 8);
+    expect(camera.centerX).toBeCloseTo(expected.cx * 1920, 8);
+    expect(camera.centerY).toBeCloseTo(expected.cy * 1080, 8);
+    expect(state.spotlight.intensity).toBe(0);
   });
 
-  it('exposes the segment spotlight and derives camera velocity', () => {
-    const current = { scale: 1, focusX: 0, focusY: 0, weight: 0, spotlight: null };
-    const previous = { scale: 1, focusX: 0, focusY: 0, weight: 0, spotlight: null };
-    const camera = identityCamera(0, 0);
-    const moving: ZoomSegmentLike[] = [
-      {
-        start: 2,
-        end: 4,
-        scale: 2,
-        focusX: 600,
-        focusY: 300,
-        rampIn: 0.5,
-        rampOut: 0.5,
-        spotlight: { enabled: true, dim: 0.6 },
-      },
+  it('ramps in and out at the segment boundaries', () => {
+    const current = cameraState();
+    const previous = cameraState();
+    const camera = identityCamera();
+    const zooms = [zoom()];
+    expect(writeZoomCamera(camera, current, previous, zooms, 1.5, 1920, 1080).scale).toBe(1);
+    expect(writeZoomCamera(camera, current, previous, zooms, 2, 1920, 1080).scale).toBe(1);
+    expect(writeZoomCamera(camera, current, previous, zooms, 3, 1920, 1080).scale).toBeCloseTo(
+      2,
+      5,
+    );
+    expect(writeZoomCamera(camera, current, previous, zooms, 6, 1920, 1080).scale).toBe(1);
+  });
+
+  it('clamps the focus so the viewport stays inside the frame', () => {
+    const current = cameraState();
+    const previous = cameraState();
+    const camera = identityCamera();
+    const zooms = [zoom({ focus: { mode: 'fixed', x: 0.05, y: 0.95 } })];
+    writeZoomCamera(camera, current, previous, zooms, 3, 1920, 1080);
+    expect(camera.centerX).toBeCloseTo(0.25 * 1920, 5);
+    expect(camera.centerY).toBeCloseTo(0.75 * 1080, 5);
+  });
+
+  it('exposes the canonical spotlight envelope', () => {
+    const current = cameraState();
+    const previous = cameraState();
+    const camera = identityCamera();
+    const zooms = [
+      zoom({
+        spotlight: { enabled: true, dim: 0.6, radius: 0.4, feather: 0.25 },
+      }),
     ];
-    const state = writeZoomCamera(camera, current, previous, moving, 2.25, 800, 600, 2);
-    expect(state.spotlight?.dim).toBeCloseTo(0.6, 5);
-    expect(camera.velocityX).toBeGreaterThan(0);
-    expect(camera.scale).toBeCloseTo(Math.SQRT2, 3);
+    const state = writeZoomCamera(camera, current, previous, zooms, 3, 1920, 1080);
+    expect(state.spotlight.intensity).toBeCloseTo(0.6, 5);
+    expect(state.spotlight.radius).toBeCloseTo(0.4, 5);
+    expect(state.spotlight.feather).toBeCloseTo(0.25, 5);
+    expect(
+      writeZoomCamera(camera, current, previous, zooms, 1, 1920, 1080).spotlight.intensity,
+    ).toBe(0);
+  });
+
+  it('derives camera velocity from the previous sample', () => {
+    const current = cameraState();
+    const previous = cameraState();
+    const camera = identityCamera();
+    const zooms = [zoom({ focus: { mode: 'fixed', x: 0.6, y: 0.5 } })];
+    writeZoomCamera(camera, current, previous, zooms, 2.1, 1920, 1080, 2.0);
+    expect(Math.hypot(camera.velocityX, camera.velocityY)).toBeGreaterThan(0);
   });
 });
 
