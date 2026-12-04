@@ -1,0 +1,63 @@
+# Throwaway spike (task T0.4 / S2-W). Its own `[workspace]` keeps it out of the
+# root workspace so it cannot leak into release builds or the main Cargo.lock.
+[workspace]
+
+[package]
+name = "spike-capture-windows"
+description = "Spike: Windows Graphics Capture + WASAPI loopback + excluded HUD -> fragmented MP4."
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "spike-capture-windows"
+path = "src/main.rs"
+
+[features]
+default = []
+# Encoder + resulting MP4. Off in CI so Linux and Windows compile the native
+# capture code without requiring FFmpeg development libraries.
+ffmpeg = ["dep:ffmpeg-next"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[dependencies]
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+ffmpeg-next = { version = "9.1.0", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = [
+  "Foundation",
+  "Graphics_Capture",
+  "Graphics_Display",
+  "Graphics_DirectX_Direct3D11",
+  "Media_Core",
+  "Win32_System_WinRT",
+  "Win32_System_WinRT_Direct3D11",
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
