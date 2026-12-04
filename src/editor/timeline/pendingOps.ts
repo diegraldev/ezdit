@@ -108,6 +108,36 @@ export function removeClips(project: Project, clipIds: readonly string[]): Proje
   return next;
 }
 
+/** Remove a track and every clip on it. Locked tracks are protected. */
+export function removeTrack(project: Project, trackId: string): Project {
+  const track = project.tracks.find((candidate) => candidate.id === trackId);
+  if (!track || track.locked) return project;
+  const tracks = project.tracks.filter((candidate) => candidate.id !== trackId);
+  if (tracks.length === project.tracks.length) return project;
+  return { ...project, tracks, updatedAt: new Date().toISOString() };
+}
+
+/**
+ * Move a track one slot up or down inside its own kind group. Video tracks stay
+ * above audio tracks; the schema's display-order invariant never breaks.
+ */
+export function moveTrack(project: Project, trackId: string, delta: -1 | 1): Project {
+  const track = project.tracks.find((candidate) => candidate.id === trackId);
+  if (!track) return project;
+  const group = project.tracks.filter((candidate) => candidate.kind === track.kind);
+  const position = group.findIndex((candidate) => candidate.id === trackId);
+  const neighbor = group[position + delta];
+  if (!neighbor) return project;
+
+  const sourceIndex = project.tracks.findIndex((candidate) => candidate.id === trackId);
+  const targetIndex = project.tracks.findIndex((candidate) => candidate.id === neighbor.id);
+  if (sourceIndex === -1 || targetIndex === -1) return project;
+  const tracks = [...project.tracks];
+  tracks[sourceIndex] = neighbor;
+  tracks[targetIndex] = track;
+  return { ...project, tracks, updatedAt: new Date().toISOString() };
+}
+
 /** Split every selected clip that contains `time`, as one undo entry. */
 export function splitClipsAtTime(
   project: Project,

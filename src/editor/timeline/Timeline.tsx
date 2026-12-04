@@ -17,10 +17,12 @@ import {
   mergeCaption,
   moveCaption,
   moveClips,
+  moveTrack as moveTrackOp,
   moveZoom,
   readZooms,
   removeCaption,
   removeClips,
+  removeTrack as removeTrackOp,
   removeZoom,
   rippleDelete,
   setTrackExtras,
@@ -48,10 +50,12 @@ import {
   TOP_STRIP_HEIGHT,
   timeAtCursor,
   timelineWidth,
+  viewportNeedsRefresh,
   visibleTimeRange,
   xToTime,
 } from './timelineMath';
 import type { DropTrack, TimelineInteractions } from './types';
+import { useTimelineMedia } from './useTimelineMedia';
 import { ZoomLane } from './ZoomLane';
 
 interface Viewport {
@@ -73,21 +77,33 @@ function useViewport(ref: RefObject<HTMLDivElement | null>): Viewport {
     const element = ref.current;
     if (!element) return;
     let frame = 0;
-    const update = () => {
+    let last: Viewport = {
+      scrollLeft: element.scrollLeft,
+      scrollTop: element.scrollTop,
+      width: element.clientWidth,
+      height: element.clientHeight,
+    };
+    const update = (force: boolean) => {
       frame = 0;
-      setViewport({
+      const next: Viewport = {
         scrollLeft: element.scrollLeft,
         scrollTop: element.scrollTop,
         width: element.clientWidth,
         height: element.clientHeight,
-      });
+      };
+      if (!force && !viewportNeedsRefresh(last, next)) return;
+      last = next;
+      setViewport(next);
     };
     const onScroll = () => {
-      if (frame === 0) frame = requestAnimationFrame(update);
+      if (frame === 0) frame = requestAnimationFrame(() => update(false));
     };
-    update();
+    // The overscan bands around the viewport are wider than the refresh
+    // threshold, so the rendered window never exposes an empty strip while the
+    // user scrolls. React only re-renders once every ~160 px, not every frame.
+    update(true);
     element.addEventListener('scroll', onScroll, { passive: true });
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(() => update(true));
     observer.observe(element);
     return () => {
       element.removeEventListener('scroll', onScroll);
@@ -137,6 +153,7 @@ export function Timeline({
   snapRef.current = snapEnabled;
 
   const viewport = useViewport(scrollerRef);
+  const mediaSource = useTimelineMedia(media, project);
   const zooms = useMemo(() => readZooms(project), [project]);
   const captions = project.captions;
   const duration = Math.max(
@@ -154,6 +171,19 @@ export function Timeline({
     () => project.tracks.some((track) => (track as typeof track & TrackExtras).solo === true),
     [project.tracks],
   );
+  const trackPositions = useMemo(() => {
+    const positions = new Map<string, { canMoveUp: boolean; canMoveDown: boolean }>();
+    for (const kind of ['video', 'audio'] as const) {
+      const group = project.tracks.filter((track) => track.kind === kind);
+      group.forEach((track, index) => {
+        positions.set(track.id, {
+          canMoveUp: index > 0,
+          canMoveDown: index < group.length - 1,
+        });
+      });
+    }
+    return positions;
+  }, [project.tracks]);
 
   useEffect(() => {
     transport.setDuration(duration);
@@ -274,6 +304,20 @@ export function Timeline({
   const updateTrackExtras = useCallback(
     (trackId: string, patch: TrackExtras) => {
       apply(setTrackExtras(useProjectStore.getState().project, trackId, patch));
+    },
+    [apply],
+  );
+
+  const moveTrack = useCallback(
+    (trackId: string, delta: -1 | 1) => {
+      apply(moveTrackOp(useProjectStore.getState().project, trackId, delta));
+    },
+    [apply],
+  );
+
+  const removeTrack = useCallback(
+    (trackId: string) => {
+      apply(removeTrackOp(useProjectStore.getState().project, trackId));
     },
     [apply],
   );
@@ -668,6 +712,7 @@ export function Timeline({
             <TimelineRuler
               duration={duration}
               pixelsPerSecond={pixelsPerSecond}
+              visibleRange={visibleRange}
               onSeek={seekFromPointer}
             />
           </div>
@@ -723,8 +768,12 @@ export function Timeline({
                   selectedIds={selectedIds}
                   anySolo={anySolo}
                   bladeMode={bladeMode}
-                  media={media}
+                  media={mediaSource}
                   visibleRange={visibleRange}
+                  canMoveUp={trackPositions.get(track.id)?.canMoveUp ?? false}
+                  canMoveDown={trackPositions.get(track.id)?.canMoveDown ?? false}
+                  onMoveTrack={(delta) => moveTrack(track.id, delta)}
+                  onRemoveTrack={() => removeTrack(track.id)}
                   interactions={interactions}
                   registerLane={registerLane}
                 />

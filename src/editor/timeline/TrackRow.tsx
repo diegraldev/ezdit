@@ -1,4 +1,6 @@
 import {
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   GitMerge,
@@ -8,6 +10,7 @@ import {
   Monitor,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '@/state/projectStore';
@@ -35,6 +38,10 @@ interface TrackRowProps {
   bladeMode: boolean;
   media?: TimelineMediaSource;
   visibleRange: TimeRange;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMoveTrack: (delta: -1 | 1) => void;
+  onRemoveTrack: () => void;
   interactions: TimelineInteractions;
   registerLane: (trackId: string, element: HTMLDivElement | null) => void;
 }
@@ -43,20 +50,29 @@ interface TrackButtonProps {
   label: string;
   active?: boolean;
   tone?: 'neutral' | 'danger' | 'amber';
+  disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
 }
 
-function TrackButton({ label, active, tone = 'neutral', onClick, children }: TrackButtonProps) {
+function TrackButton({
+  label,
+  active,
+  tone = 'neutral',
+  disabled,
+  onClick,
+  children,
+}: TrackButtonProps) {
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
       aria-pressed={active}
+      disabled={disabled}
       onClick={onClick}
       className={cn(
-        'grid size-5 shrink-0 place-items-center rounded transition-colors',
+        'grid size-5 shrink-0 place-items-center rounded transition-colors disabled:pointer-events-none disabled:opacity-25',
         active && tone === 'danger' && 'bg-red-500/20 text-red-300',
         active && tone === 'amber' && 'bg-amber-400/20 text-amber-300',
         active && tone === 'neutral' && 'bg-white/10 text-zinc-100',
@@ -78,6 +94,10 @@ export function TrackRow({
   bladeMode,
   media,
   visibleRange,
+  canMoveUp,
+  canMoveDown,
+  onMoveTrack,
+  onRemoveTrack,
   interactions,
   registerLane,
 }: TrackRowProps) {
@@ -133,7 +153,25 @@ export function TrackRow({
               S
             </span>
           ) : null}
-          {track.locked ? <Lock className="size-3 shrink-0 text-zinc-500" /> : null}
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <TrackButton
+              label="Move track up"
+              disabled={!canMoveUp}
+              onClick={() => onMoveTrack(-1)}
+            >
+              <ChevronUp className="size-3" />
+            </TrackButton>
+            <TrackButton
+              label="Move track down"
+              disabled={!canMoveDown}
+              onClick={() => onMoveTrack(1)}
+            >
+              <ChevronDown className="size-3" />
+            </TrackButton>
+            <TrackButton label="Remove track" tone="danger" onClick={onRemoveTrack}>
+              <X className="size-3" />
+            </TrackButton>
+          </div>
         </div>
         <div className="flex items-center gap-0.5">
           <TrackButton

@@ -11,6 +11,7 @@ import {
   clampFade,
   collectSnapTargets,
   MIN_CLIP_DURATION,
+  majorTickInterval,
   SNAP_THRESHOLD_PX,
   type SnapTarget,
   snapEdge,
@@ -116,6 +117,8 @@ export function ClipView({
   const fades = fadeValues(clip);
   const isAudio = clip.kind === 'audio';
   const locked = track.locked;
+  /** Same lines the lane paints, so the guide lands exactly on a visible tick. */
+  const gridStep = majorTickInterval(pixelsPerSecond);
 
   const begin =
     (mode: GestureMode) =>
@@ -201,7 +204,13 @@ export function ClipView({
       const rawStart = Math.max(0, gesture.clipStart + dx / pixelsPerSecond);
       const snapped =
         gesture.snapTargets.length > 0
-          ? snapMove(rawStart, gesture.clipDuration, gesture.snapTargets, gesture.snapThreshold)
+          ? snapMove(
+              rawStart,
+              gesture.clipDuration,
+              gesture.snapTargets,
+              gesture.snapThreshold,
+              gridStep,
+            )
           : { start: rawStart, guide: null, target: null };
       let delta = snapped.start - gesture.clipStart;
       let earliest = Number.POSITIVE_INFINITY;
@@ -235,7 +244,7 @@ export function ClipView({
       const raw = Math.max(0, gesture.clipStart + dx / pixelsPerSecond);
       const snapped =
         gesture.snapTargets.length > 0
-          ? snapEdge(raw, gesture.snapTargets, gesture.snapThreshold)
+          ? snapEdge(raw, gesture.snapTargets, gesture.snapThreshold, gridStep)
           : { time: raw, target: null };
       const maxStart = gesture.clipStart + gesture.clipDuration - MIN_CLIP_DURATION;
       const nextStart = Math.min(Math.max(snapped.time, 0), maxStart);
@@ -258,7 +267,7 @@ export function ClipView({
       const raw = gesture.clipStart + gesture.clipDuration + dx / pixelsPerSecond;
       const snapped =
         gesture.snapTargets.length > 0
-          ? snapEdge(raw, gesture.snapTargets, gesture.snapThreshold)
+          ? snapEdge(raw, gesture.snapTargets, gesture.snapThreshold, gridStep)
           : { time: raw, target: null };
       const nextEnd = Math.max(gesture.clipStart + MIN_CLIP_DURATION, snapped.time);
       const root = rootRef.current;

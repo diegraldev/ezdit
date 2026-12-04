@@ -16,7 +16,7 @@ import { useTransportPlaying } from '@/state/useTransport';
 import { Button } from '@/ui/Button';
 import { cn } from '@/ui/cn';
 import { formatTimecode } from './timecode';
-import { buildTicks, RULER_HEIGHT } from './timelineMath';
+import { buildTicks, RULER_HEIGHT, type TimeRange } from './timelineMath';
 
 function TransportClock() {
   const ref = useRef<HTMLSpanElement>(null);
@@ -40,12 +40,18 @@ function TransportClock() {
 interface TimelineRulerProps {
   duration: number;
   pixelsPerSecond: number;
+  visibleRange: TimeRange;
   onSeek: (clientX: number, element: HTMLElement) => void;
 }
 
-export function TimelineRuler({ duration, pixelsPerSecond, onSeek }: TimelineRulerProps) {
+export function TimelineRuler({
+  duration,
+  pixelsPerSecond,
+  visibleRange,
+  onSeek,
+}: TimelineRulerProps) {
   const dragging = useRef(false);
-  const ticks = buildTicks(duration, pixelsPerSecond);
+  const ticks = buildTicks(duration, pixelsPerSecond, visibleRange);
 
   return (
     <div
