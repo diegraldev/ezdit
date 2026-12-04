@@ -134,6 +134,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p dist
           cp companion/target/release/ezdit-companion.exe dist/ezdit-companion-windows-x86_64.exe
           cp companion/packaging/install.ps1 dist/ezdit-companion-windows-install.ps1
 
