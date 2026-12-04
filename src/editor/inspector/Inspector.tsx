@@ -27,7 +27,7 @@ import { TransformSection } from './sections/TransformSection';
 import { VideoSection } from './sections/VideoSection';
 import { WebcamSection } from './sections/WebcamSection';
 import { ZoomSection } from './sections/ZoomSection';
-import { type FocusPointRequest, ZoomSegmentSection } from './sections/ZoomSegmentSection';
+import { ZoomSegmentSection } from './sections/ZoomSegmentSection';
 
 const KIND_ICON: Record<ClipKind, LucideIcon> = {
   screen: Monitor,
@@ -77,18 +77,16 @@ export interface InspectorProps {
   className?: string;
   onClose?: () => void;
   onCollapse?: () => void;
-  /** Selected zoom block in the timeline Effects lane (WS-5). */
+  /** Selected zoom block in the timeline Effects lane. */
   selectedZoomId?: string | null;
   onSelectZoom?: (id: string | null) => void;
-  /** Selected caption (WS-8 / timeline caption lane). */
+  /** Selected caption in the timeline caption lane. */
   selectedCaptionId?: string | null;
   onSelectCaption?: (id: string | null) => void;
   onGenerateCaptions?: () => void;
   /** Selected blur/redaction block in the Inspector section. */
   selectedBlurId?: string | null;
   onSelectBlur?: (id: string | null) => void;
-  /** WS-6 hooks the preview reticle picker into this callback. */
-  onRequestFocusPoint?: (request: FocusPointRequest) => void;
 }
 
 export function Inspector({
@@ -102,7 +100,6 @@ export function Inspector({
   onGenerateCaptions,
   selectedBlurId,
   onSelectBlur,
-  onRequestFocusPoint,
 }: InspectorProps) {
   const project = useProjectStore((state) => state.project);
   const selectedClipId = useProjectStore((state) => state.selectedClipId);
@@ -131,6 +128,23 @@ export function Inspector({
     scrollRef.current?.scrollTo({ top: 0 });
   }, [selectedClipId]);
 
+  // A zoom block opens at the top; captions live at the bottom of the project
+  // tab, so bring the section into view when either is selected in a lane.
+  useEffect(() => {
+    if (zoomId) scrollRef.current?.scrollTo({ top: 0 });
+  }, [zoomId]);
+
+  useEffect(() => {
+    if (!captionId) return;
+    const node = scrollRef.current;
+    if (!node) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const frame = requestAnimationFrame(() =>
+      node.scrollTo({ top: node.scrollHeight, behavior: reduceMotion ? 'auto' : 'smooth' }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [captionId]);
+
   const selectZoom = (id: string | null) => {
     onSelectZoom?.(id);
     if (selectedZoomId === undefined) {
@@ -148,6 +162,7 @@ export function Inspector({
 
   const isVisual = Boolean(clip) && clip?.kind !== 'audio';
   const activeTab = clip ? tab : 'project';
+  const scope = clip ? clip.kind : segment ? 'zoom' : captionId ? 'caption' : 'canvas';
 
   const primarySection =
     clip?.kind === 'screen' ? (
@@ -231,7 +246,10 @@ export function Inspector({
           <h2 className="text-[10px] font-semibold uppercase leading-3 tracking-[0.08em] text-faint">
             Inspector
           </h2>
-          <div className="ml-auto flex items-center gap-0.5">
+          <div className="ml-auto flex min-w-0 items-center gap-1">
+            <span className="inline-flex max-w-[96px] shrink-0 items-center truncate rounded-xs border border-line-strong px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
+              {scope}
+            </span>
             {onCollapse ? (
               <IconButton
                 label="Collapse inspector"
@@ -290,14 +308,7 @@ export function Inspector({
               </div>
             </div>
 
-            {segment ? (
-              <ZoomSegmentSection
-                project={project}
-                clipId={clip.id}
-                segment={segment}
-                onRequestFocusPoint={onRequestFocusPoint}
-              />
-            ) : null}
+            {segment ? <ZoomSegmentSection project={project} segment={segment} /> : null}
             {isVisual ? (
               <TransformSection key={`${clip.id}-transform`} clip={clip} project={project} />
             ) : null}
@@ -310,31 +321,34 @@ export function Inspector({
           </>
         ) : (
           <>
-            {segment ? (
-              <ZoomSegmentSection
-                project={project}
-                clipId={clip?.id ?? ''}
-                segment={segment}
-                onRequestFocusPoint={onRequestFocusPoint}
-              />
-            ) : null}
+            {segment ? <ZoomSegmentSection project={project} segment={segment} /> : null}
             <ProjectSection project={project} />
             <BackgroundSection project={project} defaultOpen={false} />
-            <AdvancedGroup key="project-advanced" count={2}>
+            <AdvancedGroup key="project-advanced" count={captionId ? 1 : 2}>
               <BlurSection
                 project={project}
                 selectedId={selectedBlurId}
                 onSelect={onSelectBlur}
                 defaultOpen={false}
               />
+              {captionId ? null : (
+                <CaptionsSection
+                  project={project}
+                  selectedCaptionId={captionId}
+                  onSelectCaption={selectCaption}
+                  onGenerateCaptions={onGenerateCaptions}
+                  defaultOpen={false}
+                />
+              )}
+            </AdvancedGroup>
+            {captionId ? (
               <CaptionsSection
                 project={project}
                 selectedCaptionId={captionId}
                 onSelectCaption={selectCaption}
                 onGenerateCaptions={onGenerateCaptions}
-                defaultOpen={false}
               />
-            </AdvancedGroup>
+            ) : null}
           </>
         )}
       </div>

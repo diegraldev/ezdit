@@ -10,6 +10,7 @@ import {
   setClipFades,
   setClipTransform,
   setClipVolume,
+  setProjectCaptions,
   splitClip,
   trackKindForClip,
   trimClip,
@@ -379,5 +380,18 @@ describe('addClip', () => {
     const next = addClip(project, 'track-screen', clip({ start: 30 }));
     expect(project.tracks.find((track) => track.id === 'track-screen')?.clips).toHaveLength(1);
     expect(next.tracks.find((track) => track.id === 'track-screen')?.clips).toHaveLength(2);
+  });
+});
+
+describe('setProjectCaptions', () => {
+  it('replaces the caption track and sorts it by start time', () => {
+    const project = createDemoProject();
+    const next = setProjectCaptions(project, [
+      { id: 'b', start: 4, end: 5, text: 'Second', words: [] },
+      { id: 'a', start: 1, end: 2, text: 'First', words: [] },
+    ]);
+    expect(next.captions.map((caption) => caption.id)).toEqual(['a', 'b']);
+    expect(project.captions).toEqual([]);
+    expect(next.updatedAt).not.toBe(project.updatedAt);
   });
 });

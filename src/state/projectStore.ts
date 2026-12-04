@@ -16,6 +16,7 @@ import {
   setClipTransform,
   setClipVolume,
   setProjectBlurs,
+  setProjectCaptions,
   setProjectZooms,
   splitClip,
   trimClip,
@@ -78,6 +79,7 @@ export interface ProjectStore {
   renameProject: (name: string) => void;
   setProjectZooms: (zooms: ZoomSegment[]) => void;
   setProjectBlurs: (blurs: BlurBlock[]) => void;
+  setProjectCaptions: (captions: Caption[]) => void;
   updateCaption: (captionId: string, patch: Partial<Caption>) => void;
 
   /** Replace the document (open/create) and drop history. */
@@ -174,6 +176,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     setProjectZooms: (zooms) => commit((project) => setProjectZooms(project, zooms)),
 
     setProjectBlurs: (blurs) => commit((project) => setProjectBlurs(project, blurs)),
+
+    setProjectCaptions: (captions) => commit((project) => setProjectCaptions(project, captions)),
 
     updateCaption: (captionId, patch) =>
       commit((project) => updateCaption(project, captionId, patch)),

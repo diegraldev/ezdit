@@ -336,6 +336,48 @@ export async function isModelCached(
   return true;
 }
 
+/**
+ * transformers.js picks the ONNX variant at runtime (fp16+q4 on WebGPU, q8
+ * when it falls back to WASM), so the registry file list only describes the
+ * preferred download. Check the tokenizer plus any usable encoder/decoder pair
+ * instead of requiring every registry file.
+ */
+export async function isWhisperModelCached(): Promise<boolean> {
+  const model = getModel('whisper-base-timestamped');
+  const cache = await openCache(model.cacheName);
+  if (!cache) return false;
+  const base = model.baseUrl.replace(/\/+$/, '');
+  const has = async (path: string): Promise<boolean> => {
+    try {
+      return Boolean(await cache.match(absoluteUrl(`${base}/${path}`)));
+    } catch {
+      return false;
+    }
+  };
+
+  for (const path of [
+    'config.json',
+    'generation_config.json',
+    'preprocessor_config.json',
+    'tokenizer.json',
+    'tokenizer_config.json',
+  ]) {
+    if (!(await has(path))) return false;
+  }
+  const encoder =
+    (await has('onnx/encoder_model_fp16.onnx')) || (await has('onnx/encoder_model_quantized.onnx'));
+  if (!encoder) return false;
+  for (const path of [
+    'onnx/decoder_model_merged_q4.onnx',
+    'onnx/decoder_model_merged_q8.onnx',
+    'onnx/decoder_model_merged_quantized.onnx',
+    'onnx/decoder_model_merged_fp16.onnx',
+  ]) {
+    if (await has(path)) return true;
+  }
+  return false;
+}
+
 async function downloadFile(
   model: ModelInfo,
   file: ModelFile,
