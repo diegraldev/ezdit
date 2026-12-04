@@ -519,8 +519,11 @@ impl Worker {
         }
         let chunk_seconds = self.ahead.chunk_seconds();
 
-        self.active.retain(|active| active.end > start);
-        let _ = self.commands.push(MixerCommand::RetireBefore(start));
+        // Retire against the playhead, never the chunk being decoded: chunks are decoded up to
+        // `preload_seconds` early, so retiring at `start` would cut the tail of the previous chunk.
+        let now = self.clock.time();
+        self.active.retain(|active| active.end > now);
+        let _ = self.commands.push(MixerCommand::RetireBefore(now));
 
         let plan = plan_audio_window(&project, start, chunk_seconds);
         for planned in &plan.clips {

@@ -369,9 +369,17 @@ impl Mixer {
             let offset = frame * channels;
             for channel in 0..channels {
                 let source_channel = channel.min(source_channels - 1);
-                let row = source_channel * source_frames;
-                let a = buffer.samples.get(row + first).copied().unwrap_or(0.0);
-                let b = buffer.samples.get(row + second).copied().unwrap_or(a);
+                // `AudioBuffer::samples` is interleaved: frame-major, then channel.
+                let a = buffer
+                    .samples
+                    .get(first * source_channels + source_channel)
+                    .copied()
+                    .unwrap_or(0.0);
+                let b = buffer
+                    .samples
+                    .get(second * source_channels + source_channel)
+                    .copied()
+                    .unwrap_or(a);
                 let sample = a + (b - a) * fraction as f32;
                 if let Some(destination) = output.get_mut(offset + channel) {
                     *destination += sample * gain as f32;
@@ -604,6 +612,38 @@ mod tests {
         assert!(out.iter().all(|sample| (*sample - 0.5).abs() < 1e-6));
         assert_eq!(clock.frames(), 4);
         assert!(mixer.segment_count() == 1);
+    }
+
+    #[test]
+    fn mixes_interleaved_channels_into_their_own_output() {
+        let (clock, _master, mut commands, _retired, mut mixer) = clock_and_mixer(8, 2, 4);
+        clock.start(0.0);
+        let mut samples = Vec::new();
+        for _ in 0..4 {
+            samples.push(0.25_f32); // left
+            samples.push(0.75_f32); // right
+        }
+        commands
+            .push(MixerCommand::LoadBuffer(LoadedBuffer {
+                slot: 0,
+                start: 0.0,
+                buffer: AudioBuffer {
+                    sample_rate: 8,
+                    channels: 2,
+                    samples,
+                },
+            }))
+            .expect("queue space");
+        commands
+            .push(MixerCommand::AddSegment(plain_segment(1, 0.0, 1.0, 0)))
+            .expect("queue space");
+
+        let mut out = vec![0.0; 8];
+        mixer.process(&mut out);
+        for frame in 0..4 {
+            assert!((out[frame * 2] - 0.25).abs() < 1e-6, "{out:?}");
+            assert!((out[frame * 2 + 1] - 0.75).abs() < 1e-6, "{out:?}");
+        }
     }
 
     #[test]
