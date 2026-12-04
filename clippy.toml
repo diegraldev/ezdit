@@ -1,0 +1,6 @@
+# Clippy does not deny unwrap/expect in tests: tests may assert freely.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true

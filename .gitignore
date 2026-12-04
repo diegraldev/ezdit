@@ -6,6 +6,7 @@ node_modules/
 dist/
 dev-dist/
 *.tsbuildinfo
+target/
 
 # tests
 coverage/

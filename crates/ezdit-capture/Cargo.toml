@@ -1,0 +1,15 @@
+[package]
+name = "ezdit-capture"
+description = "Screen, webcam, mic and system audio capture plus the recording session."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
