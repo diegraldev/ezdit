@@ -5,6 +5,7 @@ import {
   clipKindForAsset,
   defaultTransform,
   durationForAsset,
+  findClipIdForMedia,
   IMAGE_CLIP_DURATION,
   insertMediaAsset,
   insertMediaAssets,
@@ -161,5 +162,20 @@ describe('insertMediaAsset', () => {
     expect(screenTrack?.clips).toHaveLength(1);
     const target = placed.project.tracks.find((candidate) => candidate.id === placed.trackId);
     expect(target?.clips).toHaveLength(1);
+  });
+});
+
+describe('findClipIdForMedia', () => {
+  it('finds the clip that references a recorded asset', () => {
+    const project = createDemoProject();
+    const placed = insertMediaAsset(project, asset({ id: 'take-screen', clipKind: 'screen' }), {
+      at: 30,
+      canvas: CANVAS,
+    });
+    expect(placed).not.toBeNull();
+    if (!placed) return;
+
+    expect(findClipIdForMedia(placed.project, 'take-screen')).toBe(placed.clipId);
+    expect(findClipIdForMedia(placed.project, 'missing-take')).toBeNull();
   });
 });

@@ -20,10 +20,25 @@ It prints a loopback URL and a pairing token:
 ws://127.0.0.1:47823   token ABCD-2345
 ```
 
-In ezdit open **Recorder → Desktop companion**, enter the token once, and start
-recording. The port falls back to 47824–47832 if 47823 is taken; the PWA probes
-the same range. The token is persisted in `~/.config/ezdit-companion/token`
-(mode 0600), or pass `--token`.
+In ezdit open **Recorder → Desktop mouse**, turn the companion on, enter the
+token once and use **Test connection**. The port falls back to 47824–47832 if
+47823 is taken; the PWA probes the same range. The token is persisted in
+`~/.config/ezdit-companion/token` (mode 0600), or pass `--token`.
+
+If the companion is enabled but no token is set, recording shows an error
+instead of silently losing global clicks. With the toggle off, the recorder
+keeps using in-tab telemetry.
+
+## Auto-zoom after recording
+
+**Recorder → Auto-zoom after recording** is on by default. When a take lands on
+the timeline, ezdit places the clips and adds zoom blocks for the recorded
+clicks in **one undo entry**. With no clicks it says “No clicks detected — no
+auto-zoom added” and places the take unchanged. Spotlight stays off by default.
+
+For clips recorded earlier, select the screen clip and use **Inspector → Cursor
+→ Auto-zoom from recording**. It reads the telemetry JSON stored next to the
+screen media; clips without one show the action disabled with a hint.
 
 ## Permissions
 
