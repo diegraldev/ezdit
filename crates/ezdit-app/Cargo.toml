@@ -23,3 +23,9 @@ tracing-subscriber.workspace = true
 ezdit-core.workspace = true
 ezdit-model.workspace = true
 ezdit-render.workspace = true
+ezdit-storage.workspace = true
+thiserror.workspace = true
+rfd.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

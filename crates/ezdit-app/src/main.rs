@@ -8,6 +8,8 @@ mod app;
 mod command_palette;
 mod fonts;
 mod icons;
+mod media;
+mod projects;
 mod shell;
 mod shortcuts;
 mod theme;

@@ -1,0 +1,564 @@
+//! The media bin panel: header, filter tabs, asset grid, empty drop zone, selected footer and
+//! the relink-missing dialog.
+//!
+//! The panel is a pure function of [`MediaLibrary`]. It never opens a file dialog or touches
+//! disk: the import button and relink chooser set request flags that the app's IO worker drains
+//! on its next poll. That keeps the UI thread free of blocking calls and makes every surface
+//! testable in Rune's headless runtime.
+
+use rune::tok::TextStyle;
+use rune::{El, Phase, col, el, icon, row, text};
+
+use ezdit_model::MediaKind;
+
+use crate::icons;
+use crate::theme::{metrics, motion, palette};
+use crate::ui::{self, Size, Variant};
+
+use super::library::{BinAsset, Filter, LibraryStatus, MediaLibrary};
+
+/// State the media panel renders from.
+pub trait MediaHost: 'static {
+    /// Borrows the media library.
+    fn media(&self) -> &MediaLibrary;
+
+    /// Mutably borrows the media library.
+    fn media_mut(&mut self) -> &mut MediaLibrary;
+
+    /// Closes the relink dialog.
+    fn close_relink(&mut self);
+}
+
+/// A Rune element key safe for asset ids that may contain path separators.
+#[must_use]
+pub fn asset_key(id: &str) -> String {
+    id.chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.') {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+fn glyph_for(kind: MediaKind) -> &'static rune::text::Icon {
+    match kind {
+        MediaKind::Video => &icons::Film,
+        MediaKind::Image => &icons::Image,
+        MediaKind::Audio => &icons::Music,
+    }
+}
+
+fn kind_label(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Video => "Video",
+        MediaKind::Image => "Image",
+        MediaKind::Audio => "Audio",
+    }
+}
+
+/// Renders the whole media panel.
+#[must_use]
+pub fn view<S: MediaHost>(host: &S) -> El {
+    let p = palette();
+    let media = host.media();
+    let counts = media.counts();
+
+    let mut header = row()
+        .key("media/header")
+        .h(34.0)
+        .px(10.0)
+        .gap(6.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
+        .child(ui::section_label("MEDIA"))
+        .child(
+            text(format!("{}", counts.all))
+                .font(TextStyle::new(10.0, 520.0).mono())
+                .color(p.ghost),
+        );
+    if media.status == LibraryStatus::Importing {
+        header = header.child(
+            text("Importing")
+                .font(TextStyle::new(10.5, 440.0))
+                .color(p.muted),
+        );
+    }
+    header = header.child(el().grow(1.0)).child(ui::icon_button(
+        &icons::Upload,
+        "Import media",
+        Size::Sm,
+        |s: &mut S| s.media_mut().request_import(),
+    ));
+
+    let mut body = col().w_full().min_h(0.0).grow(1.0);
+    if !media.assets.is_empty() {
+        body = body.child(filter_tabs::<S>(media));
+    }
+    body = body.child(
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(10.0)
+            .gap(10.0)
+            .scroll(rune::ScrollSpec::default())
+            .child(grid::<S>(media)),
+    );
+
+    if let Some(selected) = media.selected_asset() {
+        body = body.child(selected_footer::<S>(selected));
+    }
+
+    let mut panel = col()
+        .key("media-panel")
+        .w(metrics::MEDIA_W)
+        .h_full()
+        .min_w(0.0)
+        .fill(p.panel)
+        .border_sides([0.0, 1.0, 0.0, 0.0], p.line)
+        .clip_rounded(0.0)
+        .child(header)
+        .child(body);
+    if media.dragging {
+        panel = panel.child(drop_overlay());
+    }
+    if let Some(dialog) = relink_dialog::<S>(media) {
+        panel = panel.child(dialog);
+    }
+    panel
+}
+
+fn filter_tabs<S: MediaHost>(media: &MediaLibrary) -> El {
+    let p = palette();
+    let counts = media.counts();
+    let mut tabs = row()
+        .key("media/filters")
+        .role("tablist")
+        .label("Filter media")
+        .w_full()
+        .h(34.0)
+        .px(8.0)
+        .gap(2.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.line);
+    for filter in Filter::ALL {
+        let active = filter == media.filter;
+        let count = counts.for_filter(filter);
+        tabs = tabs.child(
+            row()
+                .key(format!("media/filter/{}", filter.key()))
+                .role("tab")
+                .label(filter.label())
+                .checked(active)
+                .focusable(true)
+                .h(24.0)
+                .px(7.0)
+                .gap(4.0)
+                .radius(6.0)
+                .items_center()
+                .fill(if active {
+                    p.raised
+                } else {
+                    rune::Color::default()
+                })
+                .hover_fill(if active { p.raised } else { p.hover })
+                .motion(motion::CONTROL)
+                .on_press(move |s: &mut S| s.media_mut().set_filter(filter))
+                .child(
+                    text(filter.label())
+                        .font(TextStyle::new(11.0, 500.0))
+                        .color(if active { p.ink } else { p.faint }),
+                )
+                .child(
+                    text(format!("{count}"))
+                        .font(TextStyle::new(9.5, 460.0).mono())
+                        .color(p.ghost),
+                ),
+        );
+    }
+    tabs
+}
+
+fn grid<S: MediaHost>(media: &MediaLibrary) -> El {
+    let visible = media.visible();
+    if visible.is_empty() {
+        return empty_state::<S>(media);
+    }
+    let mut column = col().w_full().gap(10.0);
+    for chunk in visible.chunks(2) {
+        let mut line = row().w_full().gap(8.0).items_start();
+        for asset in chunk {
+            line = line.child(asset_card::<S>(asset, media));
+        }
+        if chunk.len() == 1 {
+            line = line.child(el().grow(1.0));
+        }
+        column = column.child(line);
+    }
+    column
+}
+
+fn empty_state<S: MediaHost>(media: &MediaLibrary) -> El {
+    let p = palette();
+    let filtered = !media.assets.is_empty();
+    col()
+        .key("media/empty")
+        .w_full()
+        .min_h(220.0)
+        .padding(12.0)
+        .gap(7.0)
+        .items_center()
+        .justify_center()
+        .radius(8.0)
+        .border(1.0, p.line_strong)
+        .border_dash(4.0, 4.0)
+        .child(
+            el().size(34.0, 34.0)
+                .radius(8.0)
+                .items_center()
+                .justify_center()
+                .fill(p.raised)
+                .child(icon(&icons::Upload, 16.0).color(p.muted)),
+        )
+        .child(
+            text(if filtered {
+                "Nothing in this filter"
+            } else {
+                "Drop a recording"
+            })
+            .font(TextStyle::new(12.0, 560.0))
+            .color(p.ink),
+        )
+        .child(
+            text(if filtered {
+                "Switch filters or import another file."
+            } else {
+                "Video, image or audio. It stays on this device."
+            })
+            .font(TextStyle::new(10.5, 420.0))
+            .color(p.faint),
+        )
+        .child(if filtered {
+            ui::button("Show all media", Variant::Ghost, Size::Sm, |s: &mut S| {
+                s.media_mut().set_filter(Filter::All)
+            })
+        } else {
+            ui::button_with_icon(
+                &icons::Upload,
+                "Import media",
+                Variant::Primary,
+                Size::Sm,
+                |s: &mut S| s.media_mut().request_import(),
+            )
+        })
+}
+
+fn asset_card<S: MediaHost>(asset: &BinAsset, media: &MediaLibrary) -> El {
+    let p = palette();
+    let playing = media
+        .preview
+        .playing()
+        .filter(|active| active.id == asset.id);
+    let duration = asset.duration_label();
+    let id = asset.id.clone();
+    let scrub_id = asset.id.clone();
+
+    let mut thumb = el()
+        .key(format!("media/thumb/{}", asset_key(asset.id.as_str())))
+        .w_full()
+        .h(72.0)
+        .radius(6.0)
+        .items_center()
+        .justify_center()
+        .fill(if asset.missing {
+            p.danger_soft
+        } else {
+            p.sunken
+        })
+        .border(1.0, p.line)
+        .child(
+            icon(
+                if asset.missing {
+                    &icons::Warning
+                } else {
+                    glyph_for(asset.kind)
+                },
+                18.0,
+            )
+            .color(if asset.missing { p.danger_ink } else { p.faint }),
+        );
+    if let Some(active) = playing {
+        let progress = active.progress();
+        thumb = thumb.child(
+            row()
+                .pin(Some(5.0), None, Some(5.0), Some(5.0))
+                .h(3.0)
+                .radius(2.0)
+                .fill(p.raised)
+                .child(
+                    el().w_frac(progress.clamp(0.02, 1.0))
+                        .h(3.0)
+                        .radius(2.0)
+                        .fill(if active.audible() {
+                            p.steel_bright
+                        } else {
+                            p.steel
+                        }),
+                ),
+        );
+    }
+
+    let mut caption = col()
+        .w_full()
+        .min_w(0.0)
+        .gap(1.0)
+        .child(
+            text(asset.name.clone())
+                .font(TextStyle::new(11.0, 500.0))
+                .color(p.ink)
+                .truncate(),
+        )
+        .child(
+            text(asset.subtitle())
+                .font(TextStyle::new(9.5, 420.0))
+                .color(p.faint)
+                .truncate(),
+        );
+    if asset.missing {
+        caption = caption.child(ui::badge("Missing", p.danger_ink));
+    }
+
+    let mut card = col()
+        .key(format!("media/asset/{}", asset_key(asset.id.as_str())))
+        .role("button")
+        .label(format!("{}, {}", asset.name, kind_label(asset.kind)))
+        .focusable(true)
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(5.0)
+        .gap(4.0)
+        .radius(7.0)
+        .hover_fill(p.raised)
+        .motion(motion::CONTROL)
+        .on_press(move |s: &mut S| {
+            s.media_mut().select(Some(id.clone()));
+            s.media_mut().preview.stop();
+        })
+        .on_drag(move |s: &mut S, d, _| match d.phase {
+            Phase::Down => d.data = 0.0,
+            Phase::Move => {
+                let fraction = (d.data + d.dx / d.w.max(1.0)) as f64;
+                s.media_mut().scrub(&scrub_id, fraction);
+            }
+            Phase::Up => s.media_mut().preview.stop(),
+        })
+        .child(thumb)
+        .child(caption);
+
+    let mut top = row().w_full().items_center().gap(4.0);
+    top = top
+        .child(
+            text(kind_label(asset.kind).to_uppercase())
+                .font(TextStyle::new(8.5, 620.0).tracking(0.8))
+                .color(p.muted),
+        )
+        .child(el().grow(1.0));
+    if let Some(duration) = duration {
+        top = top.child(
+            text(duration)
+                .font(TextStyle::new(9.0, 460.0).mono())
+                .color(p.faint),
+        );
+    }
+    card = card.child(top);
+    card
+}
+
+fn selected_footer<S: MediaHost>(asset: &BinAsset) -> El {
+    let p = palette();
+    let id = asset.id.clone();
+    col()
+        .key("media/selected")
+        .w_full()
+        .padding(10.0)
+        .gap(7.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
+        .child(
+            row()
+                .w_full()
+                .gap(7.0)
+                .items_center()
+                .child(
+                    el().size(28.0, 28.0)
+                        .radius(6.0)
+                        .items_center()
+                        .justify_center()
+                        .fill(p.raised)
+                        .child(icon(glyph_for(asset.kind), 14.0).color(p.muted)),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(
+                            text(asset.name.clone())
+                                .font(TextStyle::new(11.5, 500.0))
+                                .color(p.ink)
+                                .truncate(),
+                        )
+                        .child(
+                            text(asset.subtitle())
+                                .font(TextStyle::new(9.5, 420.0))
+                                .color(p.faint)
+                                .truncate(),
+                        ),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .child(
+                    ui::button("Insert", Variant::Secondary, Size::Sm, |_s: &mut S| {
+                        // Insertion is the timeline card's job; the panel only selects.
+                    })
+                    .grow(1.0),
+                )
+                .child(ui::icon_button(
+                    &icons::Trash,
+                    format!("Remove {}", asset.name),
+                    Size::Sm,
+                    move |s: &mut S| s.media_mut().remove(&id),
+                )),
+        )
+}
+
+fn drop_overlay() -> El {
+    let p = palette();
+    el().key("media/drop-target")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .items_center()
+        .justify_center()
+        .padding(14.0)
+        .fill(p.scrim)
+        .child(
+            col()
+                .w_full()
+                .padding(18.0)
+                .gap(6.0)
+                .radius(9.0)
+                .border(1.0, p.steel)
+                .border_dash(5.0, 5.0)
+                .fill(p.steel_soft)
+                .items_center()
+                .child(icon(&icons::Upload, 20.0).color(p.steel_bright))
+                .child(
+                    text("Drop to import")
+                        .font(TextStyle::new(12.0, 560.0))
+                        .color(p.ink),
+                )
+                .child(
+                    text("Video, image or audio")
+                        .font(TextStyle::new(10.0, 420.0))
+                        .color(p.muted),
+                ),
+        )
+}
+
+fn relink_dialog<S: MediaHost>(media: &MediaLibrary) -> Option<El> {
+    let relink = media.relink.as_ref()?;
+    let p = palette();
+    let mut list = col().w_full().gap(4.0);
+    for entry in &relink.entries {
+        let id = entry.id.clone();
+        let chosen = entry
+            .chosen
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "No file chosen".to_owned());
+        list = list.child(
+            row()
+                .key(format!("relink/{}", asset_key(entry.id.as_str())))
+                .w_full()
+                .gap(8.0)
+                .items_center()
+                .padding(6.0)
+                .radius(6.0)
+                .fill(p.field)
+                .border(1.0, p.line)
+                .child(icon(&icons::Warning, 14.0).color(p.danger_ink))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(
+                            text(entry.name.clone())
+                                .font(TextStyle::new(11.0, 500.0))
+                                .color(p.ink)
+                                .truncate(),
+                        )
+                        .child(
+                            text(chosen)
+                                .font(TextStyle::new(9.5, 420.0))
+                                .color(p.faint)
+                                .truncate(),
+                        ),
+                )
+                .child(ui::button(
+                    "Choose…",
+                    Variant::Ghost,
+                    Size::Sm,
+                    move |s: &mut S| {
+                        if let Some(relink) = s.media_mut().relink.as_mut() {
+                            relink.picking = Some(id.clone());
+                        }
+                    },
+                )),
+        );
+    }
+    let body = col()
+        .gap(8.0)
+        .child(
+            text("These files moved or were deleted. Point each one at its new location.")
+                .font(TextStyle::new(11.0, 430.0))
+                .color(p.muted),
+        )
+        .child(list)
+        .child(if let Some(error) = &relink.error {
+            text(error.clone())
+                .font(TextStyle::new(10.5, 460.0))
+                .color(p.danger_ink)
+        } else {
+            text("")
+        });
+
+    let footer = row()
+        .gap(8.0)
+        .child(ui::button(
+            "Cancel",
+            Variant::Ghost,
+            Size::Sm,
+            |s: &mut S| {
+                S::close_relink(s);
+            },
+        ))
+        .child(ui::button(
+            "Relink",
+            Variant::Primary,
+            Size::Sm,
+            |s: &mut S| {
+                s.media_mut().confirm_relink();
+            },
+        ));
+    ui::dialog(
+        true,
+        "Relink missing media",
+        440.0,
+        body,
+        Some(footer),
+        S::close_relink,
+    )
+}
