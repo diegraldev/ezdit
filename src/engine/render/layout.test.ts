@@ -1,0 +1,398 @@
+import { describe, expect, it } from 'vitest';
+import type { Background, Clip, MaskStyle, Project, Track } from '@/state/schema';
+import {
+  buildScene,
+  clipAlphaAt,
+  clipBlackoutAt,
+  crossfadeDuration,
+  deviceFrameIndex,
+  fitCoverUV,
+  framePadFor,
+  maskKindIndex,
+  paddingScale,
+  selectCameraClip,
+  writeMaskResolution,
+} from './layout';
+import type { ZoomSegmentLike } from './types';
+
+function makeClip(overrides: Partial<Clip> = {}): Clip {
+  return {
+    id: 'clip',
+    name: 'Clip',
+    kind: 'screen',
+    start: 0,
+    duration: 4,
+    sourceIn: 0,
+    mediaId: 'asset',
+    transform: {
+      x: 0,
+      y: 0,
+      width: 1920,
+      height: 1080,
+      scale: 1,
+      rotation: 0,
+      opacity: 1,
+      radius: 0,
+    },
+    keyframes: {},
+    volume: 1,
+    fadeIn: 0,
+    fadeOut: 0,
+    videoFadeIn: 0,
+    videoFadeOut: 0,
+    muted: false,
+    effects: { cursor: false, motionBlur: 0 },
+    ...overrides,
+  };
+}
+
+function videoTrack(clips: Clip[], overrides: Partial<Track> = {}): Track {
+  return {
+    id: 'track-video',
+    kind: 'video',
+    name: 'Video',
+    muted: false,
+    locked: false,
+    clips,
+    ...overrides,
+  };
+}
+
+function makeProject(
+  tracks: Track[],
+  background: Partial<Background> = {},
+  canvas = { width: 1920, height: 1080, fps: 60 },
+): Project {
+  return {
+    version: 1,
+    id: 'project',
+    name: 'Project',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    canvas,
+    background: {
+      type: 'color',
+      from: '#000000',
+      to: '#111111',
+      angle: 0,
+      blur: 0,
+      ...background,
+    },
+    tracks,
+    captions: [],
+  };
+}
+
+describe('fitCoverUV', () => {
+  it('crops the long axis of a 16:9 texture in a square box', () => {
+    const uv = fitCoverUV(1600, 900, 900, 900);
+    expect(uv.height).toBeCloseTo(1, 6);
+    expect(uv.width).toBeCloseTo(9 / 16, 6);
+    expect(uv.x).toBeCloseTo((1 - 9 / 16) / 2, 6);
+  });
+
+  it('combines cover with a normalized crop', () => {
+    const uv = fitCoverUV(1600, 900, 900, 900, { x: 0, y: 0, width: 0.5, height: 1 });
+    expect(uv.width).toBeCloseTo((9 / 16) * 0.5, 6);
+    expect(uv.x).toBeCloseTo(((1 - 9 / 16) / 2) * 0.5, 6);
+  });
+
+  it('falls back to the full texture for invalid sizes', () => {
+    expect(fitCoverUV(0, 0, 100, 100)).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+  });
+});
+
+describe('composition padding', () => {
+  it('follows the 50 → 80% convention', () => {
+    expect(paddingScale(undefined)).toBe(1);
+    expect(paddingScale(50)).toBeCloseTo(0.8, 6);
+    expect(paddingScale(100)).toBeCloseTo(0.6, 6);
+  });
+});
+
+describe('crossfades', () => {
+  const previous = makeClip({ id: 'previous', duration: 2, videoFadeOut: 1 });
+  const next = makeClip({ id: 'next', start: 2, duration: 2, videoFadeIn: 1 });
+  const track = videoTrack([previous, next]);
+
+  it('only crossfades touching clips with matching fades', () => {
+    expect(crossfadeDuration(previous, next)).toBe(1);
+    expect(crossfadeDuration(previous, makeClip({ start: 3 }))).toBe(0);
+  });
+
+  it('blends alpha symmetrically around the cut', () => {
+    expect(clipAlphaAt(track, previous, 1.5)).toBeCloseTo(1, 5);
+    expect(clipAlphaAt(track, next, 1.5)).toBeCloseTo(0, 5);
+    expect(clipAlphaAt(track, previous, 2)).toBeCloseTo(0.5, 5);
+    expect(clipAlphaAt(track, next, 2)).toBeCloseTo(0.5, 5);
+    expect(clipAlphaAt(track, previous, 2.5)).toBe(0);
+    expect(clipAlphaAt(track, next, 2.5)).toBeCloseTo(1, 5);
+  });
+
+  it('extends both clips outside their nominal range during the blend', () => {
+    expect(clipAlphaAt(track, next, 1.75)).toBeGreaterThan(0);
+    expect(clipAlphaAt(track, previous, 2.25)).toBeGreaterThan(0);
+  });
+
+  it('honours the explicit clip.crossfade overlap', () => {
+    const left = makeClip({ id: 'left', duration: 4, videoFadeOut: 1 });
+    const right = makeClip({ id: 'right', start: 3, duration: 4, crossfade: 1 });
+    const explicit = videoTrack([left, right]);
+    expect(crossfadeDuration(left, right)).toBe(1);
+    expect(clipAlphaAt(explicit, left, 3)).toBeCloseTo(1, 5);
+    expect(clipAlphaAt(explicit, right, 3)).toBeCloseTo(0, 5);
+    expect(clipAlphaAt(explicit, left, 3.5)).toBeCloseTo(0.5, 5);
+    expect(clipAlphaAt(explicit, right, 3.5)).toBeCloseTo(0.5, 5);
+    expect(clipAlphaAt(explicit, left, 4)).toBe(0);
+    expect(clipAlphaAt(explicit, right, 4)).toBeCloseTo(1, 5);
+  });
+
+  it('uses black fades only when no crossfade is present', () => {
+    const fader = makeClip({ videoFadeIn: 1, videoFadeOut: 1, duration: 4 });
+    const single = videoTrack([fader]);
+    expect(clipBlackoutAt(single, fader, 0.5)).toBeCloseTo(0.5, 5);
+    expect(clipBlackoutAt(single, fader, 3.5)).toBeCloseTo(0.5, 5);
+    expect(clipBlackoutAt(track, previous, 1.9)).toBe(0);
+  });
+});
+
+describe('mask and device frame helpers', () => {
+  it('maps shapes and frames to shader ids', () => {
+    expect(maskKindIndex('rounded')).toBe(0);
+    expect(maskKindIndex('circle')).toBe(1);
+    expect(maskKindIndex('square')).toBe(2);
+    expect(maskKindIndex('rectangle')).toBe(3);
+    expect(maskKindIndex('full')).toBe(4);
+    expect(deviceFrameIndex('macos')).toBe(1);
+    expect(deviceFrameIndex('phone')).toBe(4);
+    expect(deviceFrameIndex(undefined)).toBe(0);
+  });
+
+  it('scales bezel thickness with the layer', () => {
+    expect(framePadFor(undefined, 1600, 900)).toBe(0);
+    expect(framePadFor('macos', 1600, 900)).toBeGreaterThan(0);
+    expect(framePadFor('phone', 1600, 900)).toBeGreaterThan(framePadFor('macos', 1600, 900));
+  });
+
+  it('morphs between mask shapes over the keyframe duration', () => {
+    const style: MaskStyle = {
+      shape: 'rounded',
+      keyframes: [{ time: 1, shape: 'circle', duration: 0.5, easing: 'linear' }],
+    };
+    const out = { shape: 'rounded' as const, previous: 'rounded' as const, morph: 0 };
+    expect(writeMaskResolution(out, style, 0.5)).toMatchObject({
+      shape: 'rounded',
+      previous: 'rounded',
+      morph: 0,
+    });
+    expect(writeMaskResolution(out, style, 1.25)).toMatchObject({
+      shape: 'circle',
+      previous: 'rounded',
+      morph: 0.5,
+    });
+    expect(writeMaskResolution(out, style, 2)).toMatchObject({
+      shape: 'circle',
+      previous: 'circle',
+    });
+  });
+});
+
+describe('camera selection', () => {
+  it('picks the top-most active clip carrying keyframes', () => {
+    const keyed = makeClip({
+      id: 'keyed',
+      keyframes: { scale: [{ time: 0, value: 1 }] },
+    });
+    const project = makeProject([videoTrack([keyed])]);
+    expect(selectCameraClip(project, 1)?.id).toBe('keyed');
+    expect(selectCameraClip(project, 10)).toBeNull();
+  });
+});
+
+describe('buildScene', () => {
+  it('maps timeline time into source time and keeps draw order bottom-up', () => {
+    const screen = makeClip({ id: 'screen', start: 0 });
+    const webcam = makeClip({ id: 'webcam', kind: 'webcam', start: 0 });
+    const project = makeProject([
+      videoTrack([webcam], { id: 'top' }),
+      videoTrack([screen], { id: 'bottom' }),
+    ]);
+    const scene = buildScene(project, 1);
+    expect(scene.layerCount).toBe(2);
+    expect(scene.layers[0]?.id).toBe('screen');
+    expect(scene.layers[1]?.id).toBe('webcam');
+    expect(scene.layers[0]?.sourceTime).toBeCloseTo(1, 5);
+  });
+
+  it('applies composition padding around the canvas centre', () => {
+    const clip = makeClip();
+    const project = makeProject([videoTrack([clip])], { padding: 50 });
+    const layer = buildScene(project, 1).layers[0];
+    expect(layer?.width).toBeCloseTo(1536, 4);
+    expect(layer?.height).toBeCloseTo(864, 4);
+    expect(layer?.x).toBeCloseTo(192, 4);
+    expect(layer?.y).toBeCloseTo(108, 4);
+  });
+
+  it('zooms the composition from clip keyframes', () => {
+    const clip = makeClip({
+      transform: {
+        x: 160,
+        y: 90,
+        width: 1600,
+        height: 900,
+        scale: 1,
+        rotation: 0,
+        opacity: 1,
+        radius: 24,
+      },
+      keyframes: {
+        scale: [
+          { time: 0, value: 1 },
+          { time: 1, value: 2 },
+        ],
+        x: [{ time: 0, value: 960 }],
+        y: [{ time: 0, value: 540 }],
+      },
+    });
+    const project = makeProject([videoTrack([clip])]);
+    const layer = buildScene(project, 1).layers[0];
+    // 1600×900 around (960, 540) at 2× → 3200×1800, top-left (-640, -360).
+    expect(layer?.width).toBeCloseTo(3200, 4);
+    expect(layer?.height).toBeCloseTo(1800, 4);
+    expect(layer?.x).toBeCloseTo(-640, 4);
+    expect(layer?.y).toBeCloseTo(-360, 4);
+    expect(layer?.radius).toBeCloseTo(48, 4);
+  });
+
+  it('carries opacity, crop and shadow into the scene', () => {
+    const clip = makeClip({
+      transform: {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        scale: 1,
+        rotation: 45,
+        opacity: 0.5,
+        radius: 40,
+      },
+      crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 },
+      shadow: { opacity: 0.2, blur: 30, offsetY: 12 },
+    });
+    const layer = buildScene(makeProject([videoTrack([clip])]), 1).layers[0];
+    expect(layer?.opacity).toBeCloseTo(0.5, 5);
+    expect(layer?.rotation).toBeCloseTo(Math.PI / 4, 5);
+    expect(layer?.cropX).toBeCloseTo(0.25, 5);
+    expect(layer?.cropWidth).toBeCloseTo(0.5, 5);
+    expect(layer?.shadowOpacity).toBeCloseTo(0.2, 5);
+    expect(layer?.shadowBlur).toBeCloseTo(30, 5);
+    expect(layer?.shadowOffsetY).toBeCloseTo(12, 5);
+  });
+
+  it('skips muted tracks and audio clips', () => {
+    const project = makeProject([
+      videoTrack([makeClip({ id: 'screen' })], { muted: true }),
+      { id: 'audio', kind: 'audio', name: 'Audio', muted: false, locked: false, clips: [] },
+    ]);
+    expect(buildScene(project, 1).layerCount).toBe(0);
+  });
+
+  it('resolves animated background presets and video loops', () => {
+    const project = makeProject([videoTrack([makeClip()])], {
+      type: 'video',
+      preset: 'aurora',
+      assetId: 'wallpaper',
+      duration: 4,
+      blur: 40,
+      gradient: 'radial',
+      angle: 90,
+    });
+    const context = buildScene(project, 9);
+    expect(context.background.assetId).toBe('wallpaper');
+    expect(context.background.preset).toBe(0);
+    expect(context.background.radial).toBe(true);
+    expect(context.background.sourceTime).toBeCloseTo(1, 5);
+    expect(context.background.angle).toBeCloseTo(Math.PI / 2, 5);
+    expect(context.background.blur).toBe(40);
+  });
+
+  it('drives the camera and spotlight from project zoom segments', () => {
+    const base = makeProject([videoTrack([makeClip()])]);
+    const zooms: ZoomSegmentLike[] = [
+      {
+        start: 2,
+        end: 4,
+        scale: 2,
+        focusX: 960,
+        focusY: 540,
+        rampIn: 0.5,
+        rampOut: 0.5,
+        spotlight: { enabled: true, dim: 0.6, radius: 0.5, feather: 0.1, shape: 'rect' },
+      },
+    ];
+    const project = { ...base, zooms } as Project & { zooms: ZoomSegmentLike[] };
+    const scene = buildScene(project, 3);
+    expect(scene.camera.scale).toBeCloseTo(2, 5);
+    expect(scene.layers[0]?.width).toBeCloseTo(3840, 4);
+    expect(scene.spotlight.enabled).toBe(true);
+    expect(scene.spotlight.dim).toBeCloseTo(0.6, 5);
+    expect(scene.spotlight.centerX).toBeCloseTo(960, 5);
+    expect(scene.spotlight.radiusX).toBeCloseTo(0.5 * 1080 * 1.35, 4);
+    expect(scene.spotlight.radiusY).toBeCloseTo(540, 4);
+  });
+
+  it('fades the spotlight with the zoom envelope', () => {
+    const base = makeProject([videoTrack([makeClip()])]);
+    const zooms: ZoomSegmentLike[] = [
+      {
+        start: 2,
+        end: 4,
+        scale: 2,
+        focusX: 960,
+        focusY: 540,
+        rampIn: 1,
+        spotlight: { enabled: true, dim: 0.8 },
+      },
+    ];
+    const project = { ...base, zooms } as Project & { zooms: ZoomSegmentLike[] };
+    const scene = buildScene(project, 2.5);
+    expect(scene.spotlight.dim).toBeCloseTo(0.4, 4);
+  });
+
+  it('uses a project spotlight even without zoom segments', () => {
+    const base = makeProject([videoTrack([makeClip()])]);
+    const project = {
+      ...base,
+      spotlight: { enabled: true, dim: 0.3, radius: 0.4, shape: 'circle' as const },
+    } as Project & {
+      spotlight: { enabled: boolean; dim: number; radius: number; shape: 'circle' };
+    };
+    const scene = buildScene(project, 1);
+    expect(scene.spotlight.enabled).toBe(true);
+    expect(scene.spotlight.dim).toBeCloseTo(0.3, 5);
+    expect(scene.spotlight.shape).toBe(1);
+  });
+
+  it('carries webcam mask and device frame settings into the layer', () => {
+    const clip = makeClip({
+      kind: 'webcam',
+      mask: {
+        shape: 'circle',
+        feather: 2,
+        borderWidth: 4,
+        borderColor: '#ff0000',
+      },
+      frame: { type: 'macos' },
+    });
+    const layer = buildScene(makeProject([videoTrack([clip])]), 1).layers[0];
+    expect(layer?.maskKind).toBe(1);
+    expect(layer?.maskNextKind).toBe(1);
+    expect(layer?.maskMorph).toBe(0);
+    expect(layer?.maskFeather).toBeCloseTo(2, 5);
+    expect(layer?.borderWidth).toBeCloseTo(4, 5);
+    expect(layer?.borderColor).toBe('#ff0000');
+    expect(layer?.frame).toBe(1);
+    expect(layer?.framePad).toBeGreaterThan(0);
+  });
+});
