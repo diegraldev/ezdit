@@ -705,6 +705,24 @@ Cross-crate contracts are traits so engines and UI can be developed in parallel:
 The `ezdit-media` `demo` feature (enabled by default) renders procedural screen and webcam frames
 from the ported `demoScene.ts`, so preview, render and UI work without FFmpeg.
 
+### ML captions
+
+`ezdit-ml` exposes the caption pipeline as plain synchronous functions and one worker-friendly
+transcriber:
+
+- `ModelManager` maps `<app data>/models` to the `MODELS` registry. `status` reports
+  `ready | partial | missing`; `download` resumes `.part` files, reports byte progress and verifies
+  the pinned SHA-256 before promoting a file. GPU backends are compile-time features
+  (`gpu-metal`, `gpu-vulkan`, `gpu-cuda`); loading always falls back to the CPU.
+- `Transcriber::load` / `from_manager` own a whisper.cpp context. `transcribe` takes 16 kHz mono
+  `f32`, an optional ISO language (or `None` for auto-detect), an `Arc<AtomicBool>` cancel flag and
+  a progress callback, and returns a `Transcript` with word timestamps.
+- `transcript`, `caption_layout`, `caption_edit`, `vad` and `audio` are pure helpers ported from
+  `src/ml/**`; their golden fixtures live in `fixtures/golden/ml-*.json`.
+
+Callers run these on a worker thread and forward progress over a channel; nothing here touches the
+preview path.
+
 ### Conventions
 
 - Pure crates use `#![forbid(unsafe_code)]`; `unsafe` is limited to FFI modules with `// SAFETY:`.

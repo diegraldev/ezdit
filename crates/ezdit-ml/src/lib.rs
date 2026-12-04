@@ -4,9 +4,31 @@
 
 #![forbid(unsafe_code)]
 
+pub mod audio;
+pub mod caption_edit;
+pub mod caption_layout;
+pub mod models;
+pub mod transcript;
+pub mod vad;
+pub mod whisper;
+
 use ezdit_model::CaptionWord;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use caption_edit::{edit_caption_text, merge_captions, split_caption};
+pub use caption_layout::{
+    CaptionLayout, CaptionLayoutOptions, group_caption_words, layout_captions, layout_lines,
+};
+pub use models::{
+    DownloadProgress, DownloadedModel, MODELS, ModelFileSpec, ModelKind, ModelManager, ModelSpec,
+};
+pub use transcript::{
+    RawTranscriptChunk, estimate_word_duration, is_speech_word, merge_overlap_words,
+    normalize_word_chunks, words_to_text,
+};
+pub use vad::{detect_idle, detect_speech, vad_segments};
+pub use whisper::Transcriber;
 
 /// A person-confidence mask. Low resolution by design.
 #[derive(Clone, Debug, PartialEq)]
@@ -168,7 +190,7 @@ pub struct VadOptions {
 impl Default for VadOptions {
     fn default() -> Self {
         Self {
-            frame_ms: Some(30.0),
+            frame_ms: Some(20.0),
             hop_ms: Some(10.0),
             absolute_floor: None,
             threshold_factor: None,
@@ -191,32 +213,6 @@ pub struct SpeechRange {
     pub end: f64,
 }
 
-/// Downloads and tracks whisper / matte models under `<app data>/models`.
-pub struct ModelManager {
-    root: std::path::PathBuf,
-}
-
-impl ModelManager {
-    /// Creates a manager rooted at the app-data models folder.
-    #[must_use]
-    pub fn new(root: impl Into<std::path::PathBuf>) -> Self {
-        Self { root: root.into() }
-    }
-
-    /// Returns the models folder.
-    #[must_use]
-    pub fn root(&self) -> &std::path::Path {
-        &self.root
-    }
-
-    /// Returns the status of a model by file name.
-    #[must_use]
-    pub fn status(&self, name: &str) -> ModelStatus {
-        let _ = name;
-        unimplemented!("T2.6a implements the model manager")
-    }
-}
-
 /// Model availability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -227,20 +223,6 @@ pub enum ModelStatus {
     Partial,
     /// Not present.
     Missing,
-}
-
-/// Detects speech ranges with energy + zero-crossing heuristics.
-#[must_use]
-pub fn vad_segments(samples: &[f32], sample_rate: u32, options: &VadOptions) -> Vec<SpeechRange> {
-    let _ = (samples, sample_rate, options);
-    unimplemented!("T2.6a implements VAD")
-}
-
-/// Groups words into caption blocks.
-#[must_use]
-pub fn group_captions(words: &[CaptionWord], max_chars: usize) -> Vec<(f64, f64, String)> {
-    let _ = (words, max_chars);
-    unimplemented!("T2.6a implements caption grouping")
 }
 
 /// ML errors.
@@ -263,4 +245,82 @@ pub enum MlError {
     /// The request was cancelled.
     #[error("The ML operation was cancelled.")]
     Cancelled,
+
+    /// The model name is not in the registry.
+    #[error("Unknown model \"{name}\". Pick a model from Settings.")]
+    UnknownModel {
+        /// Requested id or file name.
+        name: String,
+    },
+
+    /// A download endpoint failed.
+    #[error("Could not download the {name} model: {message}")]
+    Download {
+        /// Model id.
+        name: String,
+        /// Underlying reason.
+        message: String,
+    },
+
+    /// A model could not be stored on disk.
+    #[error("Could not save the {name} model: {message}")]
+    Storage {
+        /// Model id.
+        name: String,
+        /// Underlying reason.
+        message: String,
+    },
+
+    /// The downloaded bytes did not match the pinned checksum.
+    #[error("The {name} model failed its checksum; download it again from Settings.")]
+    Checksum {
+        /// Model id.
+        name: String,
+    },
+}
+
+/// Numeric-tolerant JSON comparison for golden fixtures.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use serde_json::Value;
+
+    const TOLERANCE: f64 = 1e-9;
+
+    /// Asserts two JSON values are equal, comparing numbers as `f64` so `1` and
+    /// `1.0` match the way they do in the TypeScript reference.
+    pub(crate) fn assert_json_eq(actual: &Value, expected: &Value) {
+        assert_close(actual, expected, "$");
+    }
+
+    pub(crate) fn assert_close(actual: &Value, expected: &Value, path: &str) {
+        match (actual, expected) {
+            (Value::Number(left), Value::Number(right)) => {
+                let (Some(left), Some(right)) = (left.as_f64(), right.as_f64()) else {
+                    panic!("non-f64 number at {path}");
+                };
+                assert!(
+                    (left - right).abs() <= TOLERANCE,
+                    "{path}: expected {right}, got {left}"
+                );
+            }
+            (Value::Array(left), Value::Array(right)) => {
+                assert_eq!(left.len(), right.len(), "{path}: array length");
+                for (index, (left, right)) in left.iter().zip(right).enumerate() {
+                    assert_close(left, right, &format!("{path}[{index}]"));
+                }
+            }
+            (Value::Object(left), Value::Object(right)) => {
+                for (key, value) in left {
+                    let other = right
+                        .get(key)
+                        .unwrap_or_else(|| panic!("{path}.{key}: missing key"));
+                    assert_close(value, other, &format!("{path}.{key}"));
+                }
+                for key in right.keys() {
+                    assert!(left.contains_key(key), "{path}.{key}: unexpected key");
+                }
+            }
+            _ => assert_eq!(actual, expected, "{path}: value mismatch"),
+        }
+    }
 }

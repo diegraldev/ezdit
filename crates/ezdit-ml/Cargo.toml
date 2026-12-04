@@ -12,8 +12,24 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = []
+# GPU backends. Each forwards to whisper.cpp; the CPU path stays the default so
+# CI and low-end machines build without a GPU toolchain.
+gpu-metal = ["whisper-rs/metal"]
+gpu-vulkan = ["whisper-rs/vulkan"]
+gpu-cuda = ["whisper-rs/cuda"]
+
 [dependencies]
 ezdit-core.workspace = true
 ezdit-model.workspace = true
 serde.workspace = true
+sha2 = "0.10.9"
 thiserror.workspace = true
+tracing.workspace = true
+ureq = "3.5.0"
+whisper-rs = "0.16.0"
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3.27.0"
