@@ -2,8 +2,10 @@ import {
   activeWordIndex,
   type CaptionBlock,
   type CaptionMeasure,
+  type CaptionTheme,
   captionFont,
   captionsOpacityAt,
+  DEFAULT_CAPTION_THEME,
   layoutCaptionBlocks,
   type ResolvedCaptionStyle,
 } from '@/engine/captions';
@@ -14,10 +16,6 @@ import { CAPTION_FRAGMENT, CAPTION_VERTEX } from './shaders';
 const CAPTION_UNIFORMS = ['u_rect', 'u_resolution', 'u_texture', 'u_opacity'] as const;
 /** Caption text is rasterised at project resolution, capped like a 1080p master. */
 const MAX_TEXTURE_WIDTH = 1920;
-const TEXT_COLOR = '#f7f3e8';
-const HIGHLIGHT_COLOR = '#6ee7b7';
-const PLATE_COLOR = 'rgba(7, 10, 16, 0.74)';
-const PLATE_STROKE = 'rgba(255, 255, 255, 0.08)';
 
 type CaptionContext2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -30,6 +28,8 @@ export interface CaptionDrawInput {
   project: Project;
   time: number;
   captionScale?: number;
+  /** Palette override; defaults to the Graphite & Bone theme. */
+  theme?: CaptionTheme;
   /** Project rect in device pixels (already mapped through the viewport). */
   x: number;
   y: number;
@@ -103,6 +103,7 @@ export class CaptionPass {
   private readonly activeWords: number[] = [];
   private readonly cached: NonNullable<Project['captions']> = [];
   private readonly cachedWords: number[] = [];
+  private readonly cachedTheme: CaptionTheme = { ...DEFAULT_CAPTION_THEME };
   private cachedScale = Number.NaN;
 
   constructor(gl: WebGL2RenderingContext) {
@@ -135,11 +136,20 @@ export class CaptionPass {
     active: NonNullable<Project['captions']>,
     words: number[],
     scale: number,
+    theme: CaptionTheme,
     textureWidth: number,
     textureHeight: number,
   ): boolean {
     if (textureWidth !== this.width || textureHeight !== this.height) return true;
     if (scale !== this.cachedScale) return true;
+    if (
+      theme.text !== this.cachedTheme.text ||
+      theme.activeWord !== this.cachedTheme.activeWord ||
+      theme.plate !== this.cachedTheme.plate ||
+      theme.plateStroke !== this.cachedTheme.plateStroke
+    ) {
+      return true;
+    }
     if (active.length !== this.cached.length) return true;
     for (let index = 0; index < active.length; index += 1) {
       if (active[index] !== this.cached[index]) return true;
@@ -161,13 +171,14 @@ export class CaptionPass {
     context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
     block: CaptionBlock,
     activeWord: number,
+    theme: CaptionTheme,
   ): void {
     const { style } = block;
     context.save();
     roundedRectPath(context, block.x, block.y, block.width, block.height, block.radius);
-    context.fillStyle = PLATE_COLOR;
+    context.fillStyle = theme.plate;
     context.fill();
-    context.strokeStyle = PLATE_STROKE;
+    context.strokeStyle = theme.plateStroke;
     context.lineWidth = 1;
     context.stroke();
 
@@ -185,7 +196,7 @@ export class CaptionPass {
       const lineY = block.y + block.paddingY + block.lineHeight * (lineIndex + 0.5);
       for (const token of line.tokens) {
         const highlighted = token.wordIndex >= 0 && token.wordIndex === activeWord;
-        context.fillStyle = highlighted ? HIGHLIGHT_COLOR : TEXT_COLOR;
+        context.fillStyle = highlighted ? theme.activeWord : theme.text;
         context.fillText(token.text, lineX + token.x, lineY);
       }
     }
@@ -197,6 +208,7 @@ export class CaptionPass {
     width: number,
     height: number,
     active: NonNullable<Project['captions']>,
+    theme: CaptionTheme,
   ): void {
     const surface = this.ensureSurface(width, height);
     const context = surface.context;
@@ -211,7 +223,7 @@ export class CaptionPass {
     for (const block of blocks) {
       const index = active.indexOf(block.caption);
       const activeWord = index >= 0 ? (this.activeWords[index] ?? -1) : -1;
-      this.drawBlock(context, block, activeWord);
+      this.drawBlock(context, block, activeWord, theme);
     }
 
     const gl = this.gl;
@@ -221,7 +233,12 @@ export class CaptionPass {
   }
 
   /** @returns opacity in `0..1`, or 0 when nothing is visible. */
-  private prepare(project: Project, time: number, captionScale: number): number {
+  private prepare(
+    project: Project,
+    time: number,
+    captionScale: number,
+    theme: CaptionTheme,
+  ): number {
     const active = this.active;
     const words = this.activeWords;
     active.length = 0;
@@ -241,8 +258,8 @@ export class CaptionPass {
     const height = Math.max(1, Math.round((width * projectHeight) / projectWidth));
     const scale = captionScale && captionScale > 0 ? captionScale : 1;
 
-    if (this.changed(active, words, scale, width, height)) {
-      this.rasterise(scale, width, height, active);
+    if (this.changed(active, words, scale, theme, width, height)) {
+      this.rasterise(scale, width, height, active, theme);
       this.cached.length = 0;
       this.cachedWords.length = 0;
       for (let index = 0; index < active.length; index += 1) {
@@ -250,6 +267,10 @@ export class CaptionPass {
         if (caption) this.cached.push(caption);
         this.cachedWords.push(words[index] ?? -1);
       }
+      this.cachedTheme.text = theme.text;
+      this.cachedTheme.activeWord = theme.activeWord;
+      this.cachedTheme.plate = theme.plate;
+      this.cachedTheme.plateStroke = theme.plateStroke;
       this.cachedScale = scale;
     }
 
@@ -258,7 +279,8 @@ export class CaptionPass {
 
   draw(input: CaptionDrawInput): void {
     if (this.disposed || !this.texture) return;
-    const opacity = this.prepare(input.project, input.time, input.captionScale ?? 1);
+    const theme = input.theme ?? DEFAULT_CAPTION_THEME;
+    const opacity = this.prepare(input.project, input.time, input.captionScale ?? 1, theme);
     if (opacity <= 0.002) return;
     const fade = opacity * Math.max(0, 1 - input.blackout);
     if (fade <= 0.002) return;

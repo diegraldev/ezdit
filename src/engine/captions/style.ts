@@ -13,9 +13,32 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
 
 /** Font stacks shared by the burned-in caption pass in preview and export. */
 export const CAPTION_FONT_STACKS: Record<CaptionStyle['font'], string> = {
-  sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  sans: '"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   serif: 'ui-serif, Georgia, Cambria, "Times New Roman", serif',
-  mono: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace',
+  mono: '"Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace',
+};
+
+/**
+ * Graphite & Bone palette for burned-in captions. The UI can override any field
+ * through `RenderOptions.captionTheme`; the defaults live here so preview,
+ * export and the caption pass share one source of truth.
+ */
+export interface CaptionTheme {
+  /** Inactive words. */
+  text: string;
+  /** Karaoke word; steel keeps the bone palette without a new hue. */
+  activeWord: string;
+  /** Translucent plate behind the block. */
+  plate: string;
+  /** Hairline around the plate. */
+  plateStroke: string;
+}
+
+export const DEFAULT_CAPTION_THEME: CaptionTheme = {
+  text: '#e9e4d8',
+  activeWord: '#a9bcc9',
+  plate: 'rgba(8, 10, 13, 0.78)',
+  plateStroke: 'rgba(233, 228, 216, 0.1)',
 };
 
 const FONT_WEIGHTS: Record<CaptionStyle['font'], number> = {

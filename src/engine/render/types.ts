@@ -1,4 +1,5 @@
 import type { Background } from '@/state/schema';
+import type { CaptionTheme } from '../captions/style';
 
 /** Maps project pixels to a preview canvas, in CSS pixels. */
 export interface Viewport {
@@ -177,6 +178,8 @@ export interface RenderOptions extends BuildSceneOptions {
   captions?: boolean;
   /** Multiplies authored caption sizes (1 = authored size). */
   captionScale?: number;
+  /** Palette for burned-in captions; defaults to `DEFAULT_CAPTION_THEME`. */
+  captionTheme?: CaptionTheme;
   /** Webcam alpha masks. Missing entries render the unmasked frame. */
   matteSource?: MatteSource;
 }

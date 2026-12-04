@@ -20,8 +20,10 @@ export {
 export {
   CAPTION_FONT_STACKS,
   CAPTION_REFERENCE_WIDTH,
+  type CaptionTheme,
   captionFont,
   DEFAULT_CAPTION_STYLE,
+  DEFAULT_CAPTION_THEME,
   type ResolvedCaptionStyle,
   resolveCaptionStyle,
 } from './style';

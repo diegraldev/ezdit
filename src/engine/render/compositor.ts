@@ -697,6 +697,7 @@ export class Compositor {
       project,
       time,
       captionScale: options?.captionScale,
+      theme: options?.captionTheme,
       x: viewport.offsetX * this.dpr,
       y: viewport.offsetY * this.dpr,
       width: project.canvas.width * scale,
