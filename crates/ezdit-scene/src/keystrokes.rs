@@ -1,0 +1,312 @@
+//! Keystroke overlay math: style resolution, glyph spacing and chip layout.
+//!
+//! No platform APIs: the compositor measures text through a callback, so preview and export
+//! rasterise exactly the same chips.
+
+use ezdit_model::{KeystrokeChip, KeystrokeOverlayStyle, KeystrokePosition};
+use serde::Serialize;
+
+/// Overlay sizes are authored against the 1080p reference width.
+pub const KEYSTROKE_REFERENCE_WIDTH: f64 = 1920.0;
+
+/// Monospace stack used by the keystroke chips.
+pub const KEYSTROKE_FONT_STACK: &str =
+    "\"Geist Mono\", ui-monospace, \"SF Mono\", SFMono-Regular, Menlo, monospace";
+
+/// Default chip opacity when the overlay style does not set one.
+pub const DEFAULT_KEYSTROKE_OPACITY: f64 = 0.92;
+
+/// Resolved keystroke overlay style for a concrete canvas width.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedKeystrokeStyle {
+    #[serde(serialize_with = "serialize_position")]
+    pub position: KeystrokePosition,
+    pub size: f64,
+    pub opacity: f64,
+}
+
+fn serialize_position<S>(position: &KeystrokePosition, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.serialize_str(keystroke_position_str(*position))
+}
+
+/// Returns the persisted `kebab-case` value of a keystroke position.
+#[must_use]
+pub fn keystroke_position_str(position: KeystrokePosition) -> &'static str {
+    match position {
+        KeystrokePosition::BottomLeft => "bottom-left",
+        KeystrokePosition::BottomCenter => "bottom-center",
+        KeystrokePosition::BottomRight => "bottom-right",
+        KeystrokePosition::TopLeft => "top-left",
+        KeystrokePosition::TopRight => "top-right",
+    }
+}
+
+/// Graphite & Bone chip palette.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeystrokeTheme {
+    pub text: &'static str,
+    pub muted: &'static str,
+    pub plate: &'static str,
+    pub plate_stroke: &'static str,
+}
+
+/// Default keystroke chip theme.
+pub const DEFAULT_KEYSTROKE_THEME: KeystrokeTheme = KeystrokeTheme {
+    text: "#f2efe9",
+    muted: "#ada79d",
+    plate: "rgba(8, 8, 7, 0.74)",
+    plate_stroke: "rgba(233, 228, 216, 0.14)",
+};
+
+/// Resolves the authored overlay style for a concrete canvas width.
+#[must_use]
+pub fn resolve_keystroke_style(
+    style: Option<&KeystrokeOverlayStyle>,
+    reference_width: f64,
+) -> ResolvedKeystrokeStyle {
+    let scale = reference_width.max(0.01) / KEYSTROKE_REFERENCE_WIDTH;
+    let position = style.map_or(KeystrokePosition::BottomLeft, |style| style.position);
+    let size = style.map_or(30.0, |style| style.size);
+    let opacity = style.map_or(DEFAULT_KEYSTROKE_OPACITY, |style| style.opacity);
+    ResolvedKeystrokeStyle {
+        position,
+        size: (crate::math::clamp(size, 10.0, 120.0) * scale).max(6.0),
+        opacity: crate::math::clamp(opacity, 0.0, 1.0),
+    }
+}
+
+/// Canvas font shorthand for a resolved overlay style.
+#[must_use]
+pub fn keystroke_font(style: &ResolvedKeystrokeStyle) -> String {
+    format!("500 {}px {}", style.size, KEYSTROKE_FONT_STACK)
+}
+
+fn is_modifier_glyph(character: char) -> bool {
+    matches!(character, '⌘' | '⌃' | '⌥' | '⇧' | '⌫' | '⏎')
+}
+
+/// Spaces out modifier glyphs so a shortcut reads as separate keys: `⌘K` becomes `⌘ K`.
+///
+/// Text without glyphs (`Ctrl+P`, `Enter`, `hello`) is untouched.
+#[must_use]
+pub fn display_keystroke_text(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut previous: Option<char> = None;
+    for character in text.chars() {
+        if let Some(previous) = previous
+            && !out.ends_with(' ')
+            && character != ' '
+            && (is_modifier_glyph(previous) || is_modifier_glyph(character))
+        {
+            out.push(' ');
+        }
+        out.push(character);
+        previous = Some(character);
+    }
+    out
+}
+
+/// Chips visible at `time` (`start <= t < end`).
+#[must_use]
+pub fn active_keystrokes(blocks: &[KeystrokeChip], time: f64) -> Vec<&KeystrokeChip> {
+    blocks
+        .iter()
+        .filter(|block| time >= block.start && time < block.end)
+        .collect()
+}
+
+fn edge_alpha(start: f64, end: f64, time: f64, fade: f64) -> f64 {
+    let span = (end - start).max(0.001);
+    let edge = fade.clamp(0.001, span / 2.0);
+    if time < start + edge {
+        return crate::math::clamp((time - start) / edge, 0.0, 1.0);
+    }
+    if time > end - edge {
+        return crate::math::clamp((end - time) / edge, 0.0, 1.0);
+    }
+    1.0
+}
+
+/// Smallest edge fade of the active chips; `1` when nothing is visible (matching the reference).
+#[must_use]
+pub fn keystrokes_opacity_at(blocks: &[KeystrokeChip], time: f64, fade: f64) -> f64 {
+    let mut opacity: f64 = 1.0;
+    for block in blocks {
+        if time < block.start || time >= block.end {
+            continue;
+        }
+        opacity = opacity.min(edge_alpha(block.start, block.end, time, fade));
+    }
+    opacity
+}
+
+/// Caller-supplied text measurement in layout pixels.
+pub type KeystrokeMeasure<'a> = dyn Fn(&str) -> f64 + 'a;
+
+/// One laid-out chip.
+#[allow(missing_docs)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeystrokeChipLayout<'a> {
+    pub block: &'a KeystrokeChip,
+    /// Display text after glyph spacing and truncation.
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub font_size: f64,
+    pub padding_x: f64,
+    pub padding_y: f64,
+    pub radius: f64,
+}
+
+/// Options for [`layout_keystroke_chips`].
+#[allow(missing_docs)]
+pub struct KeystrokeLayoutOptions<'a> {
+    pub canvas_width: f64,
+    pub canvas_height: f64,
+    pub scale: f64,
+    pub max_chips: usize,
+    pub margin_x: f64,
+    pub margin_y: f64,
+    pub max_width_ratio: f64,
+    pub measure_text: &'a KeystrokeMeasure<'a>,
+}
+
+impl<'a> KeystrokeLayoutOptions<'a> {
+    /// Creates options with the reference defaults and a measurement callback.
+    #[must_use]
+    pub fn new(
+        canvas_width: f64,
+        canvas_height: f64,
+        measure_text: &'a KeystrokeMeasure<'a>,
+    ) -> Self {
+        Self {
+            canvas_width,
+            canvas_height,
+            scale: 1.0,
+            max_chips: 3,
+            margin_x: 0.06,
+            margin_y: 0.08,
+            max_width_ratio: 0.46,
+            measure_text,
+        }
+    }
+}
+
+fn truncate(text: &str, max_width: f64, measure: &KeystrokeMeasure<'_>) -> String {
+    if measure(text) <= max_width {
+        return text.to_owned();
+    }
+    let ellipsis = "…";
+    let ellipsis_width = measure(ellipsis);
+    let chars: Vec<char> = text.chars().collect();
+    let mut low = 0usize;
+    let mut high = chars.len();
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        let candidate: String = chars[..middle].iter().collect();
+        if measure(&candidate) + ellipsis_width <= max_width {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    let prefix: String = chars[..low].iter().collect();
+    format!("{}{}", prefix.trim_end(), ellipsis)
+}
+
+/// Lays out the visible chips.
+///
+/// Bottom anchors stack upward with the newest chip nearest the edge; top anchors stack downward.
+/// Chips are centred or aligned to the left/right margin depending on `position`.
+#[must_use]
+pub fn layout_keystroke_chips<'a>(
+    blocks: &'a [KeystrokeChip],
+    style: &ResolvedKeystrokeStyle,
+    options: &KeystrokeLayoutOptions<'_>,
+) -> Vec<KeystrokeChipLayout<'a>> {
+    if blocks.is_empty() {
+        return Vec::new();
+    }
+    let canvas_width = options.canvas_width.max(1.0);
+    let canvas_height = options.canvas_height.max(1.0);
+    let scale = if options.scale > 0.0 {
+        options.scale
+    } else {
+        1.0
+    };
+    let font_size = (style.size * scale).max(6.0);
+    let padding_x = font_size * 0.62;
+    let padding_y = font_size * 0.3;
+    let height = font_size + padding_y * 2.0;
+    let gap = font_size * 0.34;
+    let radius = (font_size * 0.34).min(height / 2.0);
+    let margin_x = options.margin_x.clamp(0.0, 0.45) * canvas_width;
+    let margin_y = options.margin_y.clamp(0.0, 0.45) * canvas_height;
+    let max_chip_width =
+        (font_size * 4.0).max(options.max_width_ratio.clamp(0.1, 1.0) * canvas_width);
+    let max_chips = options.max_chips.max(1);
+
+    let measure = options.measure_text;
+    let mut recent: Vec<&KeystrokeChip> = blocks.iter().collect();
+    recent.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let keep_from = recent.len().saturating_sub(max_chips);
+    let recent: Vec<&KeystrokeChip> = recent.split_off(keep_from);
+
+    let top = matches!(
+        style.position,
+        KeystrokePosition::TopLeft | KeystrokePosition::TopRight
+    );
+    let centred = matches!(style.position, KeystrokePosition::BottomCenter);
+    let align_right = matches!(
+        style.position,
+        KeystrokePosition::BottomRight | KeystrokePosition::TopRight
+    );
+
+    let mut chips = Vec::with_capacity(recent.len());
+    for (index, block) in recent.iter().rev().enumerate() {
+        let text = truncate(
+            &display_keystroke_text(&block.text),
+            max_chip_width - padding_x * 2.0,
+            measure,
+        );
+        let width = max_chip_width.min(measure(&text) + padding_x * 2.0);
+        let x = if centred {
+            (canvas_width - width) / 2.0
+        } else if align_right {
+            canvas_width - margin_x - width
+        } else {
+            margin_x
+        };
+        let offset = index as f64 * (height + gap);
+        let y = if top {
+            margin_y + offset
+        } else {
+            canvas_height - margin_y - height - offset
+        };
+        chips.push(KeystrokeChipLayout {
+            block,
+            text,
+            x,
+            y,
+            width,
+            height,
+            font_size,
+            padding_x,
+            padding_y,
+            radius,
+        });
+    }
+    chips
+}

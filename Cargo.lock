@@ -1014,6 +1014,8 @@ version = "0.1.0"
 dependencies = [
  "ezdit-core",
  "ezdit-model",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
