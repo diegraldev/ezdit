@@ -216,6 +216,7 @@ describe('clip properties', () => {
 
   it('merges and sanitises transforms', () => {
     const project = createDemoProject();
+    const originalY = findClip(project, 'clip-webcam')?.transform.y;
     const next = setClipTransform(project, 'clip-webcam', {
       opacity: 2,
       x: 100,
@@ -225,7 +226,7 @@ describe('clip properties', () => {
     expect(transform?.opacity).toBe(1);
     expect(transform?.x).toBe(100);
     expect(transform?.width).toBe(1);
-    expect(transform?.y).toBe(648);
+    expect(transform?.y).toBe(originalY);
     expect(setClipTransform(project, 'clip-webcam', {})).toBe(project);
   });
 });

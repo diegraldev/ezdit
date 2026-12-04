@@ -79,3 +79,35 @@ test('registers the service worker', async ({ page }) => {
     )
     .toBeGreaterThan(0);
 });
+
+test('declutters sections behind disclosures and collapses shell panels', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByTestId('timeline')).toBeVisible();
+
+  // The first paint selects nothing, so the stage has no handles.
+  await expect(page.getByRole('tab', { name: 'Clip' })).toHaveCount(0);
+
+  await page.locator('[data-testid^="clip-"]').filter({ hasText: 'Screen recording' }).click();
+  const transform = page.getByRole('button', { name: 'Transform', exact: true });
+  const cursor = page.getByRole('button', { name: 'Cursor', exact: true });
+  await expect(transform).toHaveAttribute('aria-expanded', 'true');
+  await expect(cursor).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: /^Advanced/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
+  await transform.click();
+  await expect(transform).toHaveAttribute('aria-expanded', 'false');
+
+  await page.getByRole('button', { name: 'Collapse media panel' }).click();
+  await page.getByRole('button', { name: 'Collapse timeline' }).click();
+  await expect(page.getByRole('button', { name: 'Expand media panel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Expand timeline panel' })).toBeVisible();
+  await expect(page.locator('[data-panel="bottom"]')).toHaveAttribute('data-collapsed', 'true');
+
+  await page.getByRole('button', { name: 'Expand media panel' }).click();
+  await page.getByRole('button', { name: 'Expand timeline panel' }).click();
+  await expect(page.getByTestId('timeline')).toBeVisible();
+});

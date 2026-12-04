@@ -48,6 +48,8 @@ export interface TimelineProps {
    * `null` when the drop landed between lanes; the shell decides the final placement.
    */
   onMediaDrop?: (assetId: string, trackId: string | null, time: number) => void;
+  /** Desktop shell: collapse the timeline to its rail. */
+  onCollapse?: () => void;
 }
 
 /** Custom drag type set by the media bin and accepted by the timeline. */

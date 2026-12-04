@@ -1,7 +1,7 @@
 import { MonitorCog } from 'lucide-react';
 import { formatTimecode } from '@/editor/timeline/timecode';
-import { allClips, type Project, projectDuration } from '@/state/schema';
-import { InspectorSection, SectionNote } from '../InspectorSection';
+import { type Project, projectDuration } from '@/state/schema';
+import { InspectorSection } from '../InspectorSection';
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -16,12 +16,17 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function ProjectSection({ project }: { project: Project }) {
-  const clips = allClips(project);
+export function ProjectSection({
+  project,
+  defaultOpen = true,
+}: {
+  project: Project;
+  defaultOpen?: boolean;
+}) {
   const videoTracks = project.tracks.filter((track) => track.kind === 'video').length;
 
   return (
-    <InspectorSection title="Canvas" icon={MonitorCog}>
+    <InspectorSection title="Canvas" icon={MonitorCog} defaultOpen={defaultOpen}>
       <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Resolution" value={`${project.canvas.width}×${project.canvas.height}`} />
         <Stat label="Frame rate" value={`${project.canvas.fps} fps`} />
@@ -33,12 +38,7 @@ export function ProjectSection({ project }: { project: Project }) {
           label="Tracks"
           value={`${videoTracks} video · ${project.tracks.length - videoTracks} audio`}
         />
-        <Stat label="Clips" value={String(clips.length)} />
-        <Stat label="Captions" value={String(project.captions.length)} />
       </div>
-      <SectionNote badge="local">
-        Every frame is composited on this device. Media is stored in the browser and never uploaded.
-      </SectionNote>
     </InspectorSection>
   );
 }

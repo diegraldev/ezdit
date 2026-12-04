@@ -4,18 +4,24 @@ import type { Clip, DeviceFrameKind } from '@/state/schema';
 import { Slider } from '@/ui';
 import { cn } from '@/ui/cn';
 import { DEFAULT_LAYER_RADIUS } from '../defaults';
-import { InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
+import { InspectorLabel, InspectorSection } from '../InspectorSection';
 
 type FrameOption = DeviceFrameKind | 'none';
 
 const DEVICE_FRAMES: Array<{ id: FrameOption; label: string; icon: typeof Ban }> = [
-  { id: 'none', label: 'None', icon: Ban },
+  { id: 'none', label: 'No frame', icon: Ban },
   { id: 'browser', label: 'Browser', icon: AppWindow },
   { id: 'laptop', label: 'Laptop', icon: Laptop },
   { id: 'phone', label: 'Phone', icon: Smartphone },
 ];
 
-export function AppearanceSection({ clip }: { clip: Clip }) {
+export function AppearanceSection({
+  clip,
+  defaultOpen = true,
+}: {
+  clip: Clip;
+  defaultOpen?: boolean;
+}) {
   const updateClip = useProjectStore((state) => state.updateClip);
   const shadow = clip.shadow?.opacity ?? 0.35;
   const deviceFrame = clip.frame?.type ?? 'none';
@@ -37,6 +43,7 @@ export function AppearanceSection({ clip }: { clip: Clip }) {
     <InspectorSection
       title="Appearance"
       icon={Palette}
+      defaultOpen={defaultOpen}
       dirty={dirty}
       onReset={reset}
       resetLabel="Reset appearance"
@@ -65,7 +72,7 @@ export function AppearanceSection({ clip }: { clip: Clip }) {
       />
 
       <div className="space-y-1.5">
-        <InspectorLabel>Device frame</InspectorLabel>
+        <InspectorLabel>Frame</InspectorLabel>
         <div className="grid grid-cols-4 gap-1.5">
           {DEVICE_FRAMES.map((option) => {
             const Icon = option.icon;
@@ -74,7 +81,8 @@ export function AppearanceSection({ clip }: { clip: Clip }) {
               <button
                 key={option.id}
                 type="button"
-                aria-label={`${option.label} device frame`}
+                aria-label={option.label}
+                title={option.label}
                 aria-pressed={selected}
                 onClick={() =>
                   updateClip(clip.id, {
@@ -85,24 +93,18 @@ export function AppearanceSection({ clip }: { clip: Clip }) {
                   })
                 }
                 className={cn(
-                  'flex h-[52px] flex-col items-center justify-center gap-1 rounded-sm border outline-none transition-colors duration-[140ms] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
+                  'flex h-9 items-center justify-center rounded-sm border outline-none transition-colors duration-[140ms] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
                   selected
                     ? 'border-accent/50 bg-accent-soft text-ink'
                     : 'border-line bg-sunken text-faint hover:border-line-strong hover:text-muted',
                 )}
               >
                 <Icon className="size-4" />
-                <span className="text-[10.5px] leading-3">{option.label}</span>
               </button>
             );
           })}
         </div>
       </div>
-
-      <SectionNote>
-        Device chrome is drawn around screen recordings. Canvas padding lives under Project →
-        Background.
-      </SectionNote>
     </InspectorSection>
   );
 }

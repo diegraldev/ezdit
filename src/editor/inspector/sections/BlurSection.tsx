@@ -10,10 +10,12 @@ export function BlurSection({
   project,
   selectedId,
   onSelect,
+  defaultOpen = true,
 }: {
   project: Project;
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
+  defaultOpen?: boolean;
 }) {
   const setProjectBlurs = useProjectStore((state) => state.setProjectBlurs);
   const beginTransaction = useProjectStore((state) => state.beginTransaction);
@@ -30,6 +32,7 @@ export function BlurSection({
       onChange={setProjectBlurs}
       onGestureStart={beginTransaction}
       onGestureEnd={commitTransaction}
+      defaultOpen={defaultOpen}
     />
   );
 }

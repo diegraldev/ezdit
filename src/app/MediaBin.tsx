@@ -5,6 +5,7 @@ import {
   ImageIcon,
   Loader2,
   Mic,
+  PanelLeftClose,
   Trash2,
   Upload,
   X,
@@ -27,6 +28,8 @@ export interface MediaBinProps {
   onInsertAsset?: (asset: MediaAsset) => void;
   onVoiceoverRecorded?: (take: VoiceoverTake, asset: MediaAsset) => void;
   onClose?: () => void;
+  /** Desktop shell: collapse the rail without closing it. */
+  onCollapse?: () => void;
   className?: string;
 }
 
@@ -157,6 +160,7 @@ export function MediaBin({
   onInsertAsset,
   onVoiceoverRecorded,
   onClose,
+  onCollapse,
   className,
 }: MediaBinProps) {
   const {
@@ -248,6 +252,16 @@ export function MediaBin({
           >
             <Upload />
           </IconButton>
+          {onCollapse ? (
+            <IconButton
+              label="Collapse media panel"
+              tooltip="Collapse media panel"
+              size="xs"
+              onClick={onCollapse}
+            >
+              <PanelLeftClose />
+            </IconButton>
+          ) : null}
           {onClose ? (
             <IconButton label="Close media panel" size="xs" onClick={onClose}>
               <X />
@@ -257,27 +271,7 @@ export function MediaBin({
       </header>
 
       {assets.length > 0 ? (
-        <div className="shrink-0 space-y-2 border-b border-line px-2 py-2">
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="secondary"
-              size="xs"
-              className="min-w-0 flex-1"
-              onClick={() => openPicker()}
-              leading={<Upload className="size-3" />}
-            >
-              Import
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="min-w-0 flex-1"
-              onClick={() => setVoiceoverOpen(true)}
-              leading={<Mic className="size-3" />}
-            >
-              Voiceover
-            </Button>
-          </div>
+        <div className="shrink-0 border-b border-line px-2 py-2">
           <Tabs
             aria-label="Filter media"
             value={filter}
@@ -330,7 +324,7 @@ export function MediaBin({
               title={assets.length === 0 ? 'No media yet' : 'Nothing in this filter'}
               description={
                 assets.length === 0
-                  ? 'Drop a recording or import a file. It stays on this device.'
+                  ? 'Drop a recording or import a file.'
                   : 'Switch filters or import another file.'
               }
               action={
@@ -373,9 +367,10 @@ export function MediaBin({
               variant="secondary"
               size="sm"
               className="min-w-0 flex-1"
+              title="Insert at playhead"
               onClick={() => insert(selected)}
             >
-              Insert at playhead
+              Insert
             </Button>
             <IconButton
               label={`Remove ${selected.name}`}
@@ -394,9 +389,7 @@ export function MediaBin({
           <div className="flex w-full flex-col items-center gap-2 rounded-md border border-dashed border-accent/60 bg-accent-soft px-4 py-8 text-center">
             <Upload className="size-5 text-accent" aria-hidden />
             <p className="text-xs font-medium text-ink">Drop to import</p>
-            <p className="max-w-[24ch] text-[10.5px] leading-4 text-muted">
-              Video, image or audio · stays on this device
-            </p>
+            <p className="max-w-[24ch] text-[10.5px] leading-4 text-muted">Video, image or audio</p>
           </div>
         </div>
       ) : null}

@@ -9,13 +9,14 @@ import { Button, NumberScrub, Select, Tabs, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { resolveCaptionStyle } from '../captionStyle';
 import { MIN_CAPTION_DURATION, retimeCaption } from '../captionTiming';
-import { EmptyHint, InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
+import { EmptyHint, InspectorLabel, InspectorSection } from '../InspectorSection';
 
 interface CaptionsSectionProps {
   project: Project;
   selectedCaptionId: string | null;
   onSelectCaption?: (id: string | null) => void;
   onGenerateCaptions?: () => void;
+  defaultOpen?: boolean;
 }
 
 function CaptionRow({
@@ -54,6 +55,7 @@ export function CaptionsSection({
   selectedCaptionId,
   onSelectCaption,
   onGenerateCaptions,
+  defaultOpen = true,
 }: CaptionsSectionProps) {
   const updateCaption = useProjectStore((state) => state.updateCaption);
   const captions = [...project.captions].sort((a, b) => a.start - b.start);
@@ -81,6 +83,7 @@ export function CaptionsSection({
     <InspectorSection
       title="Captions"
       icon={CaptionsIcon}
+      defaultOpen={defaultOpen}
       badge={
         captions.length > 0 ? (
           <span className="rounded-xs border border-line px-1.5 py-0.5 font-mono text-[10px] leading-none text-faint">
@@ -102,9 +105,7 @@ export function CaptionsSection({
     >
       {captions.length === 0 ? (
         <>
-          <EmptyHint>
-            No captions yet. Transcribe the timeline audio on-device, then edit the words here.
-          </EmptyHint>
+          <EmptyHint>No captions yet.</EmptyHint>
           <Button
             variant="subtle"
             size="sm"
@@ -115,11 +116,6 @@ export function CaptionsSection({
           >
             Generate with Whisper
           </Button>
-          {!onGenerateCaptions ? (
-            <SectionNote badge="WS-8">
-              Transcription lands with the ML workstream; the button is wired and ready.
-            </SectionNote>
-          ) : null}
         </>
       ) : (
         <>
@@ -232,7 +228,6 @@ export function CaptionsSection({
 
               <Toggle
                 label="Highlight current word"
-                description="Emphasise the word being spoken in the export."
                 checked={style.highlightWord}
                 onCheckedChange={(highlightWord) => patchStyle({ highlightWord })}
               />

@@ -6,11 +6,10 @@ import { transport } from '@/state/transport';
 import { ColorPicker, IconButton, Slider, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { DEFAULT_MASK_BORDER } from '../defaults';
-import { InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
+import { InspectorLabel, InspectorSection } from '../InspectorSection';
 import {
   addMaskTransition,
   clearMaskTransitions,
-  DEFAULT_MASK_TRANSITION,
   MAX_MASK_TRANSITION,
   MIN_MASK_TRANSITION,
   maskTransitionDuration,
@@ -32,7 +31,15 @@ function shapeLabel(shape: MaskShape): string {
   return SHAPES.find((option) => option.id === shape)?.label ?? shape;
 }
 
-export function WebcamSection({ clip, fps = 60 }: { clip: Clip; fps?: number }) {
+export function WebcamSection({
+  clip,
+  fps = 60,
+  defaultOpen = true,
+}: {
+  clip: Clip;
+  fps?: number;
+  defaultOpen?: boolean;
+}) {
   const updateClip = useProjectStore((state) => state.updateClip);
   const effects = clip.effects;
   const mask = clip.mask;
@@ -80,6 +87,7 @@ export function WebcamSection({ clip, fps = 60 }: { clip: Clip; fps?: number }) 
     <InspectorSection
       title="Webcam"
       icon={UserRoundCheck}
+      defaultOpen={defaultOpen}
       dirty={dirty}
       onReset={reset}
       resetLabel="Reset webcam style"
@@ -121,12 +129,7 @@ export function WebcamSection({ clip, fps = 60 }: { clip: Clip; fps?: number }) 
       </div>
 
       <div className="space-y-2.5 border-t border-line pt-3">
-        <Toggle
-          label="Animate shape changes"
-          description="Morph to the next shape instead of cutting."
-          checked={animated}
-          onCheckedChange={toggleAnimated}
-        />
+        <Toggle label="Animate shape changes" checked={animated} onCheckedChange={toggleAnimated} />
         <Slider
           label="Transition"
           value={Math.round(duration * 1000)}
@@ -172,12 +175,7 @@ export function WebcamSection({ clip, fps = 60 }: { clip: Clip; fps?: number }) 
               </div>
             ))}
           </div>
-        ) : (
-          <p className="text-[10.5px] leading-4 text-faint">
-            Turn on animation, then pick a shape to morph at the playhead over{' '}
-            {(DEFAULT_MASK_TRANSITION * 1000).toFixed(0)} ms.
-          </p>
-        )}
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
@@ -214,7 +212,6 @@ export function WebcamSection({ clip, fps = 60 }: { clip: Clip; fps?: number }) 
       <div className="space-y-2.5 border-t border-line pt-3">
         <Toggle
           label="Remove background"
-          description="On-device person segmentation; nothing is uploaded."
           checked={matte}
           onCheckedChange={(next) => updateClip(clip.id, { effects: { ...effects, matte: next } })}
         />
@@ -231,11 +228,6 @@ export function WebcamSection({ clip, fps = 60 }: { clip: Clip; fps?: number }) 
           }
         />
       </div>
-
-      <SectionNote>
-        The matte runs on-device at up to 24 fps. Until the first mask lands, the compositor keeps
-        drawing the unmasked frame.
-      </SectionNote>
     </InspectorSection>
   );
 }

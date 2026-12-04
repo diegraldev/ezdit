@@ -2,7 +2,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
-  useEffect,
   useId,
   useRef,
   useState,
@@ -19,6 +18,11 @@ export interface ResizablePanelProps {
   label: string;
   children: ReactNode;
   className?: string;
+  /** Controlled collapsed state; the panel animates to `railWidth`. */
+  collapsed?: boolean;
+  railWidth?: number;
+  /** Slim rail rendered while collapsed (a single expand button). */
+  rail?: ReactNode;
 }
 
 const KEYBOARD_STEP = 16;
@@ -53,17 +57,22 @@ export function ResizablePanel({
   label,
   children,
   className,
+  collapsed = false,
+  railWidth = 40,
+  rail,
 }: ResizablePanelProps) {
   const bounds = { min, max, fallback: defaultSize };
   const [size, setSize] = useState(() =>
     resolvePanelSize(String(readStoredSize(storageKey, defaultSize)), bounds),
   );
+  const [dragging, setDragging] = useState(false);
   const elementRef = useRef<HTMLDivElement>(null);
   const sizeRef = useRef(size);
   const drag = useRef<{ start: number; startSize: number; pointerId: number } | null>(null);
   const separatorId = useId();
 
   const horizontal = side !== 'bottom';
+  const targetSize = collapsed ? railWidth : size;
 
   const applySize = (next: number, persist: boolean) => {
     sizeRef.current = next;
@@ -78,18 +87,6 @@ export function ResizablePanel({
     }
   };
 
-  useEffect(() => {
-    const element = elementRef.current;
-    if (!element) return;
-    if (horizontal) {
-      element.style.width = `${size}px`;
-      element.style.height = '';
-    } else {
-      element.style.height = `${size}px`;
-      element.style.width = '';
-    }
-  }, [horizontal, size]);
-
   const onPointerDown = (event: ReactPointerEvent<HTMLHRElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -99,6 +96,7 @@ export function ResizablePanel({
       startSize: sizeRef.current,
       pointerId: event.pointerId,
     };
+    setDragging(true);
     document.body.style.userSelect = 'none';
     document.body.style.cursor = horizontal ? 'col-resize' : 'row-resize';
   };
@@ -114,6 +112,7 @@ export function ResizablePanel({
   const endDrag = (event: ReactPointerEvent<HTMLHRElement>) => {
     const active = drag.current;
     drag.current = null;
+    setDragging(false);
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
     if (!active) return;
@@ -144,37 +143,72 @@ export function ResizablePanel({
   return (
     <div
       ref={elementRef}
-      className={cn('relative min-h-0 shrink-0', horizontal ? 'h-full' : 'w-full', className)}
-      style={horizontal ? { width: size } : { height: size }}
+      className={cn(
+        'relative min-h-0 shrink-0',
+        horizontal ? 'h-full' : 'w-full',
+        !dragging &&
+          (horizontal
+            ? 'transition-[width] duration-200 ease-[var(--ease-out)]'
+            : 'transition-[height] duration-200 ease-[var(--ease-out)]'),
+        'motion-reduce:transition-none',
+        className,
+      )}
+      style={horizontal ? { width: targetSize } : { height: targetSize }}
       data-panel={side}
+      data-collapsed={collapsed || undefined}
     >
-      {children}
-      <hr
-        id={separatorId}
-        aria-label={`Resize ${label}`}
-        aria-orientation={horizontal ? 'vertical' : 'horizontal'}
-        aria-valuenow={Math.round(size)}
-        aria-valuemin={min}
-        aria-valuemax={max}
-        aria-valuetext={`${Math.round(size)} pixels`}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onKeyDown={onKeyDown}
-        onDoubleClick={() => applySize(defaultSize, true)}
-        className={cn(
-          "group/separator absolute z-40 m-0 touch-none border-0 bg-transparent outline-none before:absolute before:bg-line-strong before:content-[''] before:transition-colors before:duration-[140ms] before:ease-[var(--ease-out)] hover:before:bg-accent/60 focus-visible:before:bg-accent",
-          horizontal
-            ? 'inset-y-0 w-1.5 cursor-col-resize before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2'
-            : 'inset-x-0 h-1.5 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2',
-          side === 'left' && '-right-[3px]',
-          side === 'right' && '-left-[3px]',
-          side === 'bottom' && '-top-[3px]',
-        )}
-        title={`Drag to resize ${label}. Double-click to reset.`}
-      />
+      <div
+        className="absolute inset-0 overflow-hidden"
+        aria-hidden={collapsed || undefined}
+        inert={collapsed || undefined}
+      >
+        <div
+          className={cn(horizontal ? 'h-full' : 'w-full')}
+          style={horizontal ? { width: size } : { height: size }}
+        >
+          {children}
+        </div>
+      </div>
+      {rail ? (
+        <div
+          className={cn(
+            'absolute inset-0 z-10 bg-panel transition-opacity duration-[180ms] ease-[var(--ease-out)] motion-reduce:transition-none',
+            collapsed ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+          aria-hidden={collapsed ? undefined : true}
+          inert={collapsed ? undefined : true}
+        >
+          {rail}
+        </div>
+      ) : null}
+      {collapsed ? null : (
+        <hr
+          id={separatorId}
+          aria-label={`Resize ${label}`}
+          aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+          aria-valuenow={Math.round(size)}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuetext={`${Math.round(size)} pixels`}
+          tabIndex={0}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onKeyDown={onKeyDown}
+          onDoubleClick={() => applySize(defaultSize, true)}
+          className={cn(
+            "group/separator absolute z-40 m-0 touch-none border-0 bg-transparent outline-none before:absolute before:bg-line-strong before:content-[''] before:transition-colors before:duration-[140ms] before:ease-[var(--ease-out)] hover:before:bg-accent/60 focus-visible:before:bg-accent",
+            horizontal
+              ? 'inset-y-0 w-1.5 cursor-col-resize before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2'
+              : 'inset-x-0 h-1.5 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2',
+            side === 'left' && '-right-[3px]',
+            side === 'right' && '-left-[3px]',
+            side === 'bottom' && '-top-[3px]',
+          )}
+          title={`Drag to resize ${label}. Double-click to reset.`}
+        />
+      )}
     </div>
   );
 }

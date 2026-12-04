@@ -197,4 +197,10 @@ describe('document lifecycle', () => {
     expect(volumeOf()).toBe(1);
     expect(useProjectStore.getState().past).toHaveLength(0);
   });
+
+  it('starts and resets with no clip selected', () => {
+    useProjectStore.getState().selectClip('clip-screen');
+    useProjectStore.getState().reset();
+    expect(useProjectStore.getState().selectedClipId).toBeNull();
+  });
 });

@@ -1,6 +1,5 @@
 import { Plus, Sparkles } from 'lucide-react';
 import { transport } from '@/state/transport';
-import { Button } from '@/ui';
 import type { ZoomSegment } from './pendingOps';
 import { SegmentBlock } from './SegmentBlock';
 import { formatDuration } from './timecode';
@@ -52,16 +51,15 @@ export function ZoomLane({
         <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-faint">
           Effects
         </span>
-        <Button
-          size="xs"
-          variant="subtle"
+        <button
+          type="button"
           onClick={() => onAdd(transport.time)}
-          title="Add a zoom segment at the current time"
-          leading={<Plus className="size-3" />}
-          className="ml-auto h-6 px-1.5"
+          aria-label="Add a zoom segment at the current time"
+          title="Add zoom at playhead"
+          className="ml-auto grid size-4 shrink-0 place-items-center rounded-xs text-muted transition-colors hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
         >
-          Zoom
-        </Button>
+          <Plus className="size-3" />
+        </button>
       </div>
       <div className="relative min-w-0 flex-1 bg-surface">
         <button
@@ -77,11 +75,6 @@ export function ZoomLane({
             if (event.detail === 0) onAdd(transport.time);
           }}
         />
-        {zooms.length === 0 ? (
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[10.5px] text-faint">
-            Double-click to add a zoom
-          </span>
-        ) : null}
         {collapsed ? null : (
           <div className="pointer-events-none absolute inset-0">
             {visible.map((zoom) => (

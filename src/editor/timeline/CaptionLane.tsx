@@ -117,11 +117,6 @@ export function CaptionLane({
             if (event.detail === 0) onAdd(transport.time);
           }}
         />
-        {captions.length === 0 ? (
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[10.5px] text-faint">
-            Double-click to add a caption
-          </span>
-        ) : null}
         {collapsed ? null : (
           <div className="pointer-events-none absolute inset-0">
             {visible.map((caption) => (

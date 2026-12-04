@@ -1,4 +1,4 @@
-import { Blend, Focus, Plus, Trash2 } from 'lucide-react';
+import { Blend, Plus, Trash2 } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { createBlurBlock } from '@/engine/effects/blur';
@@ -6,7 +6,7 @@ import type { BlurBlock, BlurFollowMode } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { Button, IconButton, NumberScrub, Slider, Tabs } from '@/ui';
 import { cn } from '@/ui/cn';
-import { EmptyHint, InspectorLabel, InspectorSection, SectionNote } from './InspectorSection';
+import { EmptyHint, InspectorLabel, InspectorSection } from './InspectorSection';
 
 export interface BlurPanelProps {
   blocks: readonly BlurBlock[];
@@ -27,6 +27,8 @@ export interface BlurPanelProps {
   /** Controlled selection; falls back to local state and the first block. */
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
+  /** Open the disclosure on mount; advanced callers pass false. */
+  defaultOpen?: boolean;
 }
 
 const FOLLOW_ITEMS: Array<{ value: BlurFollowMode; label: string }> = [
@@ -55,6 +57,7 @@ export function BlurPanel({
   fps = 60,
   selectedId,
   onSelect,
+  defaultOpen = true,
 }: BlurPanelProps) {
   const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
   const dragging = useRef(false);
@@ -148,6 +151,7 @@ export function BlurPanel({
     <InspectorSection
       title="Blur / Redaction"
       icon={Blend}
+      defaultOpen={defaultOpen}
       badge={
         blocks.length > 0 ? (
           <span className="rounded-xs bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] leading-none text-accent">
@@ -168,9 +172,7 @@ export function BlurPanel({
         onPointerCancel={onGestureEnd}
       >
         {blocks.length === 0 ? (
-          <EmptyHint>
-            No blur blocks yet. Add one to hide a password, token or customer detail.
-          </EmptyHint>
+          <EmptyHint>No blur blocks yet.</EmptyHint>
         ) : (
           <div className="space-y-1">
             {blocks.map((block, index) => {
@@ -256,10 +258,6 @@ export function BlurPanel({
                   borderRadius: `${Math.min(selected.radius ?? 0.22, 0.5) * 100}%`,
                 }}
               />
-              <span className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-1 rounded-xs border border-line bg-panel-raised px-1.5 py-0.5 text-[10px] text-faint">
-                <Focus className="size-2.5" />
-                {selected.follow === 'fixed' ? 'drag to position' : `follows ${selected.follow}`}
-              </span>
             </div>
 
             <Tabs
@@ -268,10 +266,6 @@ export function BlurPanel({
               onValueChange={(value) => patchSelected({ follow: value as BlurFollowMode })}
               items={FOLLOW_ITEMS}
             />
-            <SectionNote>
-              Fixed keeps the authored centre. Zoom tracks the active zoom focus; cursor uses the
-              smoothed pointer supplied by the host.
-            </SectionNote>
 
             <div className="grid grid-cols-2 gap-2">
               <NumberScrub

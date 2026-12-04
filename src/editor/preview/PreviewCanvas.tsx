@@ -222,7 +222,14 @@ export function PreviewCanvas() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2) * renderScale;
       compositor.resize(width, height, dpr);
 
-      writeFitProject(viewportScratch, current.canvas.width, current.canvas.height, width, height);
+      writeFitProject(
+        viewportScratch,
+        current.canvas.width,
+        current.canvas.height,
+        width,
+        height,
+        16,
+      );
       if (
         viewportScratch.offsetX !== lastOffsetX ||
         viewportScratch.offsetY !== lastOffsetY ||
@@ -279,10 +286,22 @@ export function PreviewCanvas() {
             <EmptyState
               icon={<Clapperboard />}
               title="Nothing on the stage"
-              description="Import a recording or drag a clip onto the timeline to see it here."
+              description="Import a recording or drag a clip here."
               className="max-w-[320px]"
             />
           </div>
+        ) : null}
+        {!error ? (
+          <div
+            className="pointer-events-none absolute z-[5] border border-line-strong shadow-[0_24px_80px_-40px_rgb(0_0_0/0.95)]"
+            style={{
+              left: viewport.offsetX,
+              top: viewport.offsetY,
+              width: project.canvas.width * viewport.scale,
+              height: project.canvas.height * viewport.scale,
+            }}
+            aria-hidden
+          />
         ) : null}
         {notice ? (
           <div
@@ -295,13 +314,6 @@ export function PreviewCanvas() {
         ) : null}
         <SelectionOverlay viewport={viewport} />
       </div>
-      {!error ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
-          <div className="rounded-sm border border-line bg-panel-raised px-2.5 py-1 font-mono text-[10.5px] tracking-[0.02em] tabular-nums text-faint">
-            {project.canvas.width} × {project.canvas.height} · {project.canvas.fps} fps · WebGL2
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

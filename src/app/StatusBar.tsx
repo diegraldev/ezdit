@@ -1,4 +1,3 @@
-import { ShieldCheck } from 'lucide-react';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
 import { allClips, projectDuration } from '@/state/schema';
@@ -8,34 +7,19 @@ interface StatusBarProps {
   onOpenCheatsheet: () => void;
 }
 
-/** 24px status rail: trust signals, document counts, timecode, shortcuts. */
+/** 24px status rail: local state, clip count, duration and shortcuts. */
 export function StatusBar({ onOpenCheatsheet }: StatusBarProps) {
   const project = useProjectStore((state) => state.project);
   const clips = allClips(project);
-  const videoTracks = project.tracks.filter((track) => track.kind === 'video').length;
-  const audioTracks = project.tracks.length - videoTracks;
+  const clipLabel = `${clips.length} clip${clips.length === 1 ? '' : 's'}`;
 
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-panel px-3 text-[10.5px] leading-none text-faint">
-      <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-        <ShieldCheck className="size-3" aria-hidden />
-        On-device · local-first
-      </span>
-      <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap md:flex">
-        <span aria-hidden>·</span>
-        <span>
-          {videoTracks} video / {audioTracks} audio
-        </span>
-        <span aria-hidden>·</span>
-        <span>
-          {clips.length} clip{clips.length === 1 ? '' : 's'}
-        </span>
-      </span>
+      <span className="shrink-0 whitespace-nowrap">Local · {clipLabel}</span>
       <div className="ml-auto flex shrink-0 items-center gap-3">
         <span className="hidden font-mono text-[10.5px] tabular-nums text-muted sm:inline">
           {formatTimecode(projectDuration(project))}
         </span>
-        <span className="hidden lg:inline">WebGL2</span>
         <button
           type="button"
           onClick={onOpenCheatsheet}

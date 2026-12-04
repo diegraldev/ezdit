@@ -1,5 +1,6 @@
 import { ChevronDown, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
+import { Collapse } from '@/ui/Collapse';
 import { cn } from '@/ui/cn';
 
 interface InspectorSectionProps {
@@ -17,8 +18,8 @@ interface InspectorSectionProps {
 
 /**
  * Collapsible property section: a 36px header with a 10/600 label, a 14px
- * chevron and an optional reset dot. Disclosure renders without a height
- * animation so the panel never takes on the jank of an animated scroll.
+ * chevron and an optional reset dot. The body opens on a grid-row transition
+ * (200ms) and is inert while closed, so no hidden control can take focus.
  */
 export function InspectorSection({
   title,
@@ -71,14 +72,9 @@ export function InspectorSection({
         </span>
         {actions ? <div className="flex shrink-0 items-center gap-0.5 pr-2">{actions}</div> : null}
       </div>
-      {open ? (
-        <div
-          id={contentId}
-          className="animate-fade-in space-y-3 px-4 py-3.5 [contain:layout_paint]"
-        >
-          {children}
-        </div>
-      ) : null}
+      <Collapse open={open} id={contentId}>
+        <div className="space-y-3 px-4 py-3.5 [contain:layout_paint]">{children}</div>
+      </Collapse>
     </section>
   );
 }
@@ -103,20 +99,7 @@ export function InspectorLabel({
   );
 }
 
-/** Small inline hint for features owned by a later workstream. */
-export function SectionNote({ children, badge }: { children: ReactNode; badge?: string }) {
-  return (
-    <p className="flex items-start gap-2 rounded-sm border border-line bg-sunken px-2.5 py-2 text-[10.5px] leading-4 text-faint">
-      {badge ? (
-        <span className="mt-px shrink-0 rounded-xs border border-line-strong px-1 py-0.5 font-mono text-[10px] leading-none uppercase tracking-[0.08em] text-muted">
-          {badge}
-        </span>
-      ) : null}
-      <span className="min-w-0">{children}</span>
-    </p>
-  );
-}
-
+/** Small inline empty state for a list that can gain entries. */
 export function EmptyHint({ children }: { children: ReactNode }) {
   return (
     <div className="rounded-sm border border-line bg-sunken px-3 py-2.5 text-center text-[10.5px] leading-4 text-faint">

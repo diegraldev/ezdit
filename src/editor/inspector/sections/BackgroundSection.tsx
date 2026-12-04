@@ -5,7 +5,7 @@ import type { Background, GradientPreset, Project } from '@/state/schema';
 import { Button, ColorPicker, NumberScrub, Select, Tabs, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { BACKGROUND_PRESETS, type BackgroundPreset } from '../backgroundPresets';
-import { InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
+import { InspectorLabel, InspectorSection } from '../InspectorSection';
 
 const MOTION_OPTIONS: Array<{ value: GradientPreset | 'none'; label: string }> = [
   { value: 'none', label: 'None (static)' },
@@ -32,7 +32,13 @@ function isActivePreset(background: Background, preset: BackgroundPreset): boole
   );
 }
 
-export function BackgroundSection({ project }: { project: Project }) {
+export function BackgroundSection({
+  project,
+  defaultOpen = true,
+}: {
+  project: Project;
+  defaultOpen?: boolean;
+}) {
   const updateBackground = useProjectStore((state) => state.updateBackground);
   const background = project.background;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -64,7 +70,7 @@ export function BackgroundSection({ project }: { project: Project }) {
   };
 
   return (
-    <InspectorSection title="Background" icon={Palette} defaultOpen>
+    <InspectorSection title="Background" icon={Palette} defaultOpen={defaultOpen}>
       <div
         className="h-16 w-full overflow-hidden rounded-sm border border-line"
         style={
@@ -187,7 +193,6 @@ export function BackgroundSection({ project }: { project: Project }) {
 
           <Toggle
             label="Radial gradient"
-            description="Blend outward from the centre instead of across the canvas."
             checked={background.gradient === 'radial'}
             onCheckedChange={(radial) =>
               updateBackground({ gradient: radial ? 'radial' : 'linear' })
@@ -241,10 +246,6 @@ export function BackgroundSection({ project }: { project: Project }) {
               </Button>
             ) : null}
           </div>
-          <SectionNote>
-            Background media is held for this session. Persistent background assets arrive with the
-            media registry.
-          </SectionNote>
         </div>
       ) : null}
 
@@ -268,10 +269,6 @@ export function BackgroundSection({ project }: { project: Project }) {
           onValueChange={(blur) => updateBackground({ blur })}
         />
       </div>
-
-      <SectionNote>
-        Animated presets, radial gradients and media backgrounds are rendered by the compositor.
-      </SectionNote>
     </InspectorSection>
   );
 }
