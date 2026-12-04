@@ -84,7 +84,9 @@ export function mediaFileFromRecord(
 ): File {
   const mimeType = record?.mimeType?.trim() || blob.type || 'application/octet-stream';
   const name = record?.name?.trim() || (blob instanceof File ? blob.name : '') || fallbackName;
-  return new File([blob], name, { type: mimeType, lastModified: Date.now() });
+  const parsed = record ? Date.parse(record.createdAt) : Number.NaN;
+  const lastModified = Number.isFinite(parsed) ? parsed : Date.now();
+  return new File([blob], name, { type: mimeType, lastModified });
 }
 
 /** Read a stored asset's bytes as a decodable `File` (name + MIME type restored). */
