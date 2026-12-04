@@ -2,6 +2,7 @@ import type { AudioCodec, VideoCodec } from 'mediabunny';
 import type { AudioChunk } from '@/engine/audio/chunks';
 import type { ReframeKeyframe } from '@/engine/autoedit/types';
 import type { FrameLease } from '@/engine/media/types';
+import type { MatteSource } from '@/engine/render/types';
 
 /** Container the shell asks for; `auto` prefers MP4 and falls back to WebM. */
 export type ExportFormat = 'auto' | 'mp4' | 'webm';
@@ -110,6 +111,11 @@ export interface ExportMedia {
 export interface ExportOptions extends ExportSettings {
   media: ExportMedia;
   signal?: AbortSignal;
+  /**
+   * Optional webcam alpha masks. Prepare them with `prepareProjectMattes()` from
+   * `@/ml/mattePipeline` before calling `exportProject`; the compositor samples one per source frame.
+   */
+  matteSource?: MatteSource;
 }
 
 export type ExportPhase = 'preparing' | 'audio' | 'video' | 'finalizing' | 'done';
