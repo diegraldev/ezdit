@@ -1,4 +1,5 @@
 import type { Background } from '@/state/schema';
+import type { CaptionTheme } from '../captions/style';
 
 /** Maps project pixels to a preview canvas, in CSS pixels. */
 export interface Viewport {
@@ -91,6 +92,10 @@ export interface SceneLayer extends ClipPlacement {
   frame: number;
   framePad: number;
   frameColor: string;
+  /** Webcam clips with `effects.matte` enabled sample an alpha mask. */
+  matte: boolean;
+  /** 0..1 edge softness from `effects.matteSoftness`. */
+  matteSoftness: number;
 }
 
 export interface SceneBackground {
@@ -139,6 +144,21 @@ export interface Scene {
   spotlight: SceneSpotlight;
 }
 
+/** Low-resolution person alpha produced by the webcam matte pipeline. */
+export interface MatteFrame {
+  width: number;
+  height: number;
+  /** Row-major alpha values in `0..255`, `width * height` entries. */
+  alpha: Uint8Array;
+}
+
+/**
+ * Synchronous mask lookup used by the compositor. `sourceTime` is already in
+ * source-media seconds. Return `null` while the mask is not ready; the layer
+ * renders unmasked instead of stalling.
+ */
+export type MatteSource = (clipId: string, sourceTime: number) => MatteFrame | null;
+
 export interface BuildSceneOptions {
   /** Explicit camera; when supplied it overrides zooms and clip keyframes. */
   camera?: Camera;
@@ -154,6 +174,14 @@ export interface RenderOptions extends BuildSceneOptions {
    * blur blocks with `follow: 'cursor'`. The renderer never smooths it again.
    */
   cursor?: { x: number; y: number };
+  /** Burn `project.captions` into the frame. Defaults to true. */
+  captions?: boolean;
+  /** Multiplies authored caption sizes (1 = authored size). */
+  captionScale?: number;
+  /** Palette for burned-in captions; defaults to `DEFAULT_CAPTION_THEME`. */
+  captionTheme?: CaptionTheme;
+  /** Webcam alpha masks. Missing entries render the unmasked frame. */
+  matteSource?: MatteSource;
 }
 
 export function identityCamera(defaultCenterX = 0, defaultCenterY = 0): Camera {

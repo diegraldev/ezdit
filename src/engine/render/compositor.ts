@@ -8,6 +8,7 @@ import {
 } from '@/engine/effects/blur';
 import type { Project } from '@/state/schema';
 import { BlurPass, type BlurPassInput } from './blurPass';
+import { CaptionPass } from './captionPass';
 import { hexToRgb } from './color';
 import {
   bindTarget,
@@ -23,6 +24,7 @@ import {
 } from './gl';
 import { SceneBuilder, type UvRect, writeCoverUV } from './layout';
 import { writeMotionBlurSample } from './math';
+import { MatteTextureCache, type MatteTextureEntry } from './matteTexture';
 import {
   BACKGROUND_FRAGMENT,
   DOWNSAMPLE_FRAGMENT,
@@ -35,7 +37,14 @@ import {
   UPSAMPLE_FRAGMENT,
 } from './shaders';
 import { TextureCache } from './texture';
-import type { BuildSceneOptions, FrameSource, RenderOptions, Scene, Viewport } from './types';
+import type {
+  BuildSceneOptions,
+  FrameSource,
+  MatteSource,
+  RenderOptions,
+  Scene,
+  Viewport,
+} from './types';
 
 const BACKGROUND_UNIFORMS = [
   'u_kind',
@@ -72,6 +81,9 @@ const LAYER_UNIFORMS = [
   'u_maskFeather',
   'u_borderWidth',
   'u_borderColor',
+  'u_matte',
+  'u_matteEnabled',
+  'u_matteSoftness',
 ] as const;
 
 const POST_UNIFORMS = [
@@ -138,6 +150,7 @@ export class Compositor {
   private readonly vaos: Vaos;
   private readonly quadBuffer: WebGLBuffer;
   private readonly textures: TextureCache;
+  private readonly matteTextures: MatteTextureCache;
   private readonly sceneBuilder = new SceneBuilder();
   private readonly buildOptions: BuildSceneOptions = {};
   private readonly colorCache = new Map<string, [number, number, number]>();
@@ -166,6 +179,7 @@ export class Compositor {
     zoomFocus: { x: 0.5, y: 0.5 },
   };
   private blurPass: BlurPass | null = null;
+  private captionPass: CaptionPass | null = null;
   private sceneTarget: RenderTarget | null = null;
   private blurTargets: RenderTarget[] = [];
   private width = 1;
@@ -205,6 +219,7 @@ export class Compositor {
       upsample: createQuadVao(gl, this.quadBuffer, this.programs.upsample.program),
     };
     this.textures = new TextureCache(gl);
+    this.matteTextures = new MatteTextureCache(gl);
 
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -417,7 +432,7 @@ export class Compositor {
     this.drawBackgroundPass(scene, kind, null, null);
   }
 
-  private drawLayers(scene: Scene, viewport: Viewport): void {
+  private drawLayers(scene: Scene, viewport: Viewport, matteSource?: MatteSource): void {
     const gl = this.gl;
     const program = this.programs.layer;
     if (scene.layerCount === 0) return;
@@ -426,6 +441,8 @@ export class Compositor {
     gl.useProgram(program.program);
     gl.bindVertexArray(this.vaos.layer);
     gl.uniform2f(program.uniforms.u_resolution ?? null, this.width, this.height);
+    // Sampler unit 1 is reserved for the optional webcam alpha mask.
+    gl.uniform1i(program.uniforms.u_matte ?? null, 1);
 
     const scale = viewport.scale * this.dpr;
     const offsetX = viewport.offsetX * this.dpr;
@@ -505,6 +522,16 @@ export class Compositor {
         borderColor[1],
         borderColor[2],
       );
+
+      let matteEntry: MatteTextureEntry | null = null;
+      if (layer.matte && matteSource) {
+        const frame = matteSource(layer.id, layer.sourceTime);
+        if (frame) matteEntry = this.matteTextures.ensure(layer.id, frame);
+      }
+      gl.uniform1f(program.uniforms.u_matteEnabled ?? null, matteEntry ? 1 : 0);
+      gl.uniform1f(program.uniforms.u_matteSoftness ?? null, layer.matteSoftness);
+      if (matteEntry) this.bindTexture(1, program.uniforms.u_matte ?? null, matteEntry.texture);
+
       this.bindTexture(0, program.uniforms.u_texture ?? null, entry.texture);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -654,6 +681,33 @@ export class Compositor {
     gl.enable(gl.BLEND);
   }
 
+  private drawCaptions(
+    project: Project,
+    time: number,
+    viewport: Viewport,
+    scene: Scene,
+    options: RenderOptions | undefined,
+  ): void {
+    if (options?.captions === false) return;
+    if (!Array.isArray(project.captions) || project.captions.length === 0) return;
+    if (!this.captionPass) this.captionPass = new CaptionPass(this.gl);
+
+    const scale = viewport.scale * this.dpr;
+    this.captionPass.draw({
+      project,
+      time,
+      captionScale: options?.captionScale,
+      theme: options?.captionTheme,
+      x: viewport.offsetX * this.dpr,
+      y: viewport.offsetY * this.dpr,
+      width: project.canvas.width * scale,
+      height: project.canvas.height * scale,
+      targetWidth: this.width,
+      targetHeight: this.height,
+      blackout: scene.blackout,
+    });
+  }
+
   /**
    * Draw one deterministic frame. `options.viewport` maps project pixels to CSS
    * pixels (the preview letterbox); export omits it so the frame renders 1:1.
@@ -674,11 +728,14 @@ export class Compositor {
     gl.clear(gl.COLOR_BUFFER_BIT);
     this.drawBackground(scene);
     bindTarget(gl, this.sceneTarget, this.width, this.height);
-    this.drawLayers(scene, viewport);
+    this.drawLayers(scene, viewport, options?.matteSource);
     if (scene.blackout > 0.001) this.drawBlackout(scene.blackout);
 
     bindTarget(gl, null, this.width, this.height);
     this.present(scene, viewport, project);
+    // Captions are a post pass so camera motion blur and the spotlight never
+    // smear them. Redaction blocks still composite on top.
+    this.drawCaptions(project, time, viewport, scene, options);
     this.drawBlurBlocks(scene, project, time, viewport, options?.cursor);
   }
 
@@ -687,9 +744,12 @@ export class Compositor {
     this.disposed = true;
     const gl = this.gl;
     this.textures.dispose();
+    this.matteTextures.dispose();
     this.disposeTargets();
     this.blurPass?.dispose();
     this.blurPass = null;
+    this.captionPass?.dispose();
+    this.captionPass = null;
     gl.deleteBuffer(this.quadBuffer);
     for (const vao of Object.values(this.vaos)) gl.deleteVertexArray(vao);
     for (const program of Object.values(this.programs)) gl.deleteProgram(program.program);

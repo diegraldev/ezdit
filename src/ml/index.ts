@@ -19,6 +19,25 @@ export {
   thresholdMask,
 } from './maskMath';
 export { createMatteProcessor } from './matte';
+export {
+  DEFAULT_MATTE_FPS,
+  DEFAULT_MATTE_MASK_WIDTH,
+  DEFAULT_MATTE_MAX_BYTES,
+  downsampleAlpha,
+  type MatteFrameProvider,
+  type MattePhase,
+  type MattePlan,
+  type MatteProgress,
+  matteSampleIndex,
+  type PreparedMatte,
+  type PrepareWebcamMatteOptions,
+  type ProjectMattes,
+  planMatteSamples,
+  prepareProjectMattes,
+  prepareWebcamMatte,
+  WebcamMatteController,
+  type WebcamMatteControllerOptions,
+} from './mattePipeline';
 export type {
   DownloadModelOptions,
   ModelDownloadResult,
