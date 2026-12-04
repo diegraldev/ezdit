@@ -1,4 +1,5 @@
 import { produce } from 'immer';
+import type { ZoomSegment } from '@/engine/autoedit/types';
 
 export const PROJECT_VERSION = 1;
 
@@ -111,6 +112,8 @@ export interface Project {
   /** Display order, top to bottom: video tracks then audio tracks. */
   tracks: Track[];
   captions: Caption[];
+  /** Auto-edit zoom blocks on the Effects lane. Additive and optional for older projects. */
+  zooms?: ZoomSegment[];
 }
 
 export const DEMO_PROJECT_ID = 'demo';
@@ -208,6 +211,7 @@ export function createDemoProject(): Project {
       },
     ],
     captions: [],
+    zooms: [],
   };
 }
 

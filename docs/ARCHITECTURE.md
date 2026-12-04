@@ -48,6 +48,7 @@ Project {
   background: { type, from, to, angle, url?, blur }
   tracks: Track[]
   captions: Caption[]
+  zooms?: ZoomSegment[]          // Effects lane; additive
 }
 
 Track { id, kind: 'video' | 'audio', name, muted, locked, clips: Clip[] }
@@ -171,6 +172,34 @@ shares media bytes with the source.
   layer id and re-uploaded only when the source frame changes.
 - Frame budget at 1080p: < 4 ms GPU, < 2 ms JS, zero allocations in the loop. Uploads use the
   decoded `VideoFrame` directly; no intermediate canvas.
+
+## Auto-edit
+
+`src/engine/autoedit` is pure and framework-free. Every planner takes the frozen telemetry
+contract (`TelemetryTrack`, normalized coordinates) and returns plain data, is deterministic, and
+never touches React. Preview, export and thumbnails therefore share the same values.
+
+| API                                                           | Purpose                                                                                             |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `planAutoZoom(track, opts)`                                   | Click cluster → editable `ZoomSegment[]` + sampled `CameraKeyframe[]`.                              |
+| `buildZoomSegments` / `buildCameraKeyframes`                  | The separate halves, for the Effects lane and precomputed render tracks.                            |
+| `cameraAt(segments, track, t, opts)`                          | Camera `{ scale, cx, cy, velocity, spotlight }` at any `t` from the current (user-edited) segments. |
+| `buildCursorPath` / `sampleCursor`                            | Offline spring-smoothed cursor, sampled at any `t`; `idleHide`, shape and velocity included.        |
+| `buildClickEffects` / `cursorMotionBlur` / `cursorAppearance` | Ripple + squash timing, velocity-gated blur, sprite size/hotspot.                                   |
+| `planSpeedSegments` / `createSpeedMap`                        | Idle ranges from activity + speech/VAD → `SpeedSegment[]` and a monotonic source↔output time map.   |
+| `buildKeystrokeChips`                                         | Shortcut/typing/named-key overlay chips with merge, hold and visibility limits.                     |
+| `planReframe` / `sampleReframe`                               | Smooth 9:16 or 1:1 export crop that follows the cursor and zoom focus.                              |
+
+`Project.zooms` (optional, additive) stores the `ZoomSegment` blocks. A segment has `start`, `end`,
+`scale`, `focus { mode: 'auto' | 'fixed', x, y }`, optional `spotlight { enabled, dim, radius,
+feather }` and `ease` (`spring` by default). `focus.mode: 'auto'` follows the smoothed cursor;
+`'fixed'` stays on `x/y`; spotlight intensity ramps with the same zoom envelope. `cameraAt` is a
+pure function of `t`, so seeking is exact. Pass a prebuilt `cursorPath` and a reused `out` state
+when sampling per frame; otherwise it builds the path on demand.
+
+The speed map is the only time mapping: `sourceToOutput` for video/audio, `outputToSource` for
+editing on the compressed timeline, and `speedAt` for UI labels. Never advance speed physics in
+the render loop.
 
 ## Media pipeline
 
