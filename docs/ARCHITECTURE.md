@@ -174,15 +174,45 @@ shares media bytes with the source.
 
 ## Media pipeline
 
-`openVideoFile(file)` creates a mediabunny `Input` over a `BlobSource`. Reads are lazy and ranged.
-`VideoSampleSink.getSample(t)` returns the frame displayed at `t`; samples are closed immediately
-after upload. A small LRU (planned) keeps the current GOP warm for scrubbing.
+`src/engine/media` is the only module that imports `mediabunny` or touches WebCodecs. Editor code
+uses the barrel (`src/engine/media/index.ts`):
 
-`timelineToSource(clip, t)` is the only time mapping. Export uses exact frame timestamps
-(`index / fps`), never wall-clock playback, so slow machines still produce complete files.
+- `MediaEngine` — one per editor session.
+  - `importFile(file, { id? })` probes a local video/audio/image and registers a `MediaAsset`
+    (`id`, `name`, `file`, `fingerprint`, `metadata`). Nothing is copied into memory.
+  - `getFrame(assetId, time)` returns the exact frame as a borrowed `VideoFrame | ImageBitmap`
+    (the provider owns it; do not close it).
+  - `getFrameLease(assetId, time)` returns a `FrameLease`; call `lease.release()` after the WebGL
+    upload. Evicted frames still in use are closed only after the last lease is released.
+  - `getScrubFrame(assetId, time)` decodes the nearest preceding keyframe first and returns it
+    immediately (`exact: false`), while the exact frame warms in the background. Call again to
+    pick up the exact frame.
+  - `prefetch(assetId, fromTime, { frames? })` decodes ahead during playback (default 8 frames).
+  - `getFilmstrip(assetId, { width?, count?, interval? })` returns WebP thumbnails; `getWaveform`
+    returns interleaved min/max peaks.
+  - `decodeAudio(assetId, { start?, end? })` returns an `AudioBuffer` for playback/mixdown.
+  - `removeAsset`, `dispose`.
+- `probeMediaFile(file)` → `MediaMetadata` (`kind`, `duration`, display `width`/`height`, `fps`,
+  `videoCodec`, `audioCodec`, `hasVideo`, `hasAudio`, `rotation`, `sampleRate`, `channels`,
+  `bitrate`, `fileSize`, `mimeType`). Frame rate is derived from packet timestamps, not metadata.
+- `FrameProvider` — the frame API above, backed by `FrameCache`. Default budget: 128 MiB / 120
+  frames, with decoded size estimated as `width × height × 1.5` (YUV 4:2:0). Lookups are by
+  presentation interval, so a 60 fps preview hitting a 30 fps source reuses frames. Decodes on one
+  asset are serialized through a `SerialQueue` so two sinks never fight over one decoder.
+- `MediaRegistry` — assets plus lazily opened `VideoSampleSink`/`EncodedPacketSink` pairs; the
+  source `File` is read lazily and ranged, so a 2 GB take never enters RAM.
 
-Audio playback uses an `AudioContext` graph per active clip (gain node + fades). Export uses
-`OfflineAudioContext` (`renderMixdown`) to produce one buffer for the muxer.
+`timelineToSource(clip, t)` remains the only timeline→source mapping. Export uses exact frame
+timestamps (`index / fps`), never wall-clock playback.
+
+Filmstrips and peaks are computed in `worker/media.worker.ts` (module worker). `MediaWorkerClient`
+bridges requests; results are persisted in IndexedDB `ezdit-media-cache` keyed by
+`fingerprintFile(file)` (name, size, last modified) plus generation parameters, so reopening a
+project does not decode thumbnails again. IndexedDB is optional; the cache falls back to memory.
+
+Audio playback/export shares decoded `AudioBuffer`s: range decoding is streamed chunk by chunk via
+`AudioBufferSink`, so only the requested window is materialized. `PeakAccumulator` turns those
+chunks into waveform peaks without holding the whole track.
 
 ## Export pipeline
 
