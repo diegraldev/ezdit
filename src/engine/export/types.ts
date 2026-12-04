@@ -2,7 +2,7 @@ import type { AudioCodec, VideoCodec } from 'mediabunny';
 import type { AudioChunk } from '@/engine/audio/chunks';
 import type { ReframeKeyframe } from '@/engine/autoedit/types';
 import type { FrameLease } from '@/engine/media/types';
-import type { MatteSource } from '@/engine/render/types';
+import type { MatteSource, RenderCursor } from '@/engine/render/types';
 
 /** Container the shell asks for; `auto` prefers MP4 and falls back to WebM. */
 export type ExportFormat = 'auto' | 'mp4' | 'webm';
@@ -116,6 +116,12 @@ export interface ExportOptions extends ExportSettings {
    * `@/ml/mattePipeline` before calling `exportProject`; the compositor samples one per source frame.
    */
   matteSource?: MatteSource;
+  /**
+   * Optional synthetic cursor. Pass one prebuilt `CursorOverlay.sample(t)` result (reuse its `out`
+   * object), or a provider called once per output frame with the timeline time. The compositor
+   * draws it with the same SDF pass the preview uses.
+   */
+  cursor?: RenderCursor | ((time: number) => RenderCursor | null);
 }
 
 export type ExportPhase = 'preparing' | 'audio' | 'video' | 'finalizing' | 'done';

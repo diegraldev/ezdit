@@ -59,6 +59,45 @@ describe('migrateProject', () => {
     expect((clip as unknown as { customClipField: number }).customClipField).toBe(42);
   });
 
+  it('preserves additive cursor settings and clamps their ranges', () => {
+    const project = migrateProject({
+      ...legacy,
+      tracks: [
+        {
+          id: 'v',
+          kind: 'video',
+          clips: [
+            {
+              id: 'clip',
+              kind: 'screen',
+              start: 0,
+              duration: 4,
+              effects: {
+                cursor: true,
+                motionBlur: 0.2,
+                cursorStyle: 'outline',
+                cursorSize: 9,
+                cursorIdleHide: 0.1,
+              },
+            },
+            {
+              id: 'clip-unknown',
+              kind: 'screen',
+              start: 5,
+              duration: 4,
+              effects: { cursor: true, cursorStyle: 'sparkle' },
+            },
+          ],
+        },
+      ],
+    });
+    const [outline, unknown] = project.tracks[0]?.clips ?? [];
+    expect(outline?.effects.cursorStyle).toBe('outline');
+    expect(outline?.effects.cursorSize).toBe(4);
+    expect(outline?.effects.cursorIdleHide).toBeCloseTo(0.1, 5);
+    expect(unknown?.effects.cursorStyle).toBeUndefined();
+  });
+
   it('sorts clips and keeps media references', () => {
     const project = migrateProject({
       ...legacy,

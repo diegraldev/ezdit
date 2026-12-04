@@ -498,3 +498,32 @@ describe('selection transform model', () => {
     expect(writeClipPlacement(out, project, 'hidden', 10)).toBe(false);
   });
 });
+
+describe('cursor overlay flag', () => {
+  it('enables the cursor for a visible clip that asks for it', () => {
+    const clip = makeClip({ id: 'screen', effects: { cursor: true, motionBlur: 0 } });
+    const scene = buildScene(makeProject([videoTrack([clip])]), 1);
+    expect(scene.cursorEnabled).toBe(true);
+    expect(findSceneLayer(scene, 'screen')?.cursorStyle).toBe('precise');
+    expect(findSceneLayer(scene, 'screen')?.cursorSize).toBe(1);
+  });
+
+  it('carries the clip style and size into the scene layer', () => {
+    const clip = makeClip({
+      id: 'screen',
+      effects: { cursor: true, motionBlur: 0, cursorStyle: 'outline', cursorSize: 1.4 },
+    });
+    const scene = buildScene(makeProject([videoTrack([clip])]), 1);
+    expect(findSceneLayer(scene, 'screen')?.cursorStyle).toBe('outline');
+    expect(findSceneLayer(scene, 'screen')?.cursorSize).toBeCloseTo(1.4, 5);
+  });
+
+  it('stays off when the clip is disabled or no longer visible', () => {
+    const clip = makeClip({ id: 'screen', effects: { cursor: false, motionBlur: 0 } });
+    const project = makeProject([videoTrack([clip])]);
+    expect(buildScene(project, 1).cursorEnabled).toBe(false);
+    expect(buildScene(makeProject([videoTrack([makeClip({ id: 'off' })])]), 10).cursorEnabled).toBe(
+      false,
+    );
+  });
+});
