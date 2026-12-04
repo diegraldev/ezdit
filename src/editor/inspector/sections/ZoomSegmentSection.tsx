@@ -66,7 +66,8 @@ export function ZoomSegmentSection({
       <div className="flex h-7 items-center justify-between rounded-sm border border-line bg-sunken px-2 text-[10.5px]">
         <span className="text-faint">Range</span>
         <span className="font-mono tabular-nums text-muted">
-          {formatTimecode(segment.start, true)} → {formatTimecode(segment.end, true)}
+          {formatTimecode(segment.start, project.canvas.fps)} →{' '}
+          {formatTimecode(segment.end, project.canvas.fps)}
         </span>
       </div>
 

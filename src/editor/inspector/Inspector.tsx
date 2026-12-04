@@ -175,7 +175,7 @@ export function Inspector({
                 </p>
               </div>
               <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-faint">
-                {formatTimecode(clip.start, true)}
+                {formatTimecode(clip.start, project.canvas.fps)}
               </span>
             </div>
 
@@ -198,7 +198,7 @@ export function Inspector({
               />
             ) : null}
             {hasCursor && clip ? <CursorSection clip={clip} /> : null}
-            {clip.kind === 'webcam' ? <WebcamSection clip={clip} /> : null}
+            {clip.kind === 'webcam' ? <WebcamSection clip={clip} fps={project.canvas.fps} /> : null}
             {hasFades ? <VideoSection clip={clip} /> : null}
             {hasAudio ? <AudioSection clip={clip} /> : null}
           </>

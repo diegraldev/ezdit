@@ -266,7 +266,7 @@ export function PreviewCanvas() {
         <canvas ref={canvasRef} className="absolute inset-0 size-full" aria-label="Video preview" />
         <div className="preview-grain pointer-events-none absolute inset-0" aria-hidden />
         {error ? (
-          <div className="absolute inset-0 z-10 grid place-items-center bg-scrim/45 p-8">
+          <div className="absolute inset-0 z-20 grid place-items-center bg-scrim/45 p-8">
             <EmptyState
               icon={<MonitorX />}
               title="Preview unavailable"
@@ -275,7 +275,7 @@ export function PreviewCanvas() {
             />
           </div>
         ) : empty ? (
-          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center p-8">
+          <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center p-8">
             <EmptyState
               icon={<Clapperboard />}
               title="Nothing on the stage"

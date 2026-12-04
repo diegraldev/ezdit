@@ -51,7 +51,7 @@ export function InspectorSection({
           {badge}
           <ChevronDown
             className={cn(
-              'ml-auto size-3.5 shrink-0 text-ghost transition-transform duration-[140ms] ease-[var(--ease-out)] group-hover:text-muted',
+              'ml-auto size-3.5 shrink-0 text-faint transition-transform duration-[140ms] ease-[var(--ease-out)] group-hover:text-muted',
               open ? 'rotate-0' : '-rotate-90',
             )}
           />
