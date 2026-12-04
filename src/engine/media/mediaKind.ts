@@ -1,21 +1,6 @@
 import type { MediaKind, Rotation } from './types';
 
-const VIDEO_EXTENSIONS = new Set([
-  'mp4',
-  'm4v',
-  'mov',
-  'webm',
-  'mkv',
-  'ogv',
-  'mp3',
-  'm4a',
-  'aac',
-  'wav',
-  'flac',
-  'ogg',
-  'oga',
-  'opus',
-]);
+const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv']);
 const AUDIO_EXTENSIONS = new Set(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus']);
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'bmp']);
 

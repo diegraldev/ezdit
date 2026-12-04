@@ -55,8 +55,23 @@ export class MediaWorkerClient {
 
     return new Promise<MediaWorkerResponse>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      worker.postMessage({ ...request, id });
+      try {
+        worker.postMessage({ ...request, id });
+      } catch (error) {
+        this.pending.delete(id);
+        reject(
+          new MediaError('decode-failed', 'The media worker could not accept the request.', {
+            cause: error,
+          }),
+        );
+      }
     });
+  }
+
+  /** Drop the worker after a crash so the next request starts a clean one. */
+  private resetWorker(worker: Worker): void {
+    worker.terminate();
+    if (this.worker === worker) this.worker = null;
   }
 
   private ensureWorker(): Worker {
@@ -86,11 +101,13 @@ export class MediaWorkerClient {
       }
     });
     worker.addEventListener('error', (event) => {
+      this.resetWorker(worker);
       const error = new MediaError('decode-failed', event.message || 'The media worker crashed.');
       for (const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();
     });
     worker.addEventListener('messageerror', () => {
+      this.resetWorker(worker);
       const error = new MediaError('decode-failed', 'The media worker sent unreadable data.');
       for (const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();

@@ -7,6 +7,7 @@ import {
   DEFAULT_FRAME_CACHE_ENTRIES,
   DEFAULT_LOOK_AHEAD_FRAMES,
   frameCovers,
+  frameKey,
   planPrefetchTimes,
 } from './frameMath';
 import type { MediaRegistry } from './registry';
@@ -26,6 +27,9 @@ function imageUnsupported(asset: MediaAsset): MediaError {
   return new MediaError('no-video', `"${asset.name}" has no video frames.`);
 }
 
+/** Frames decoded per queue task, so a scrub never waits for a whole look-ahead batch. */
+const PREFETCH_BATCH = 4;
+
 /**
  * Decodes frames on demand and keeps a bounded LRU of them.
  *
@@ -42,7 +46,8 @@ export class FrameProvider {
   private readonly registry: MediaRegistry;
   private readonly options: FrameProviderOptions;
   private readonly cache: FrameCache;
-  private readonly pending = new Map<string, Promise<void>>();
+  private readonly exactPending = new Map<string, Promise<string>>();
+  private readonly imagePending = new Map<string, Promise<void>>();
   private readonly prefetching = new Map<string, Promise<void>>();
 
   constructor(registry: MediaRegistry, options: FrameProviderOptions = {}) {
@@ -59,9 +64,10 @@ export class FrameProvider {
   }
 
   /**
-   * Borrowed frame image. The provider keeps it alive in its cache; do not call
-   * `close()` on the returned `VideoFrame` (use `getFrameLease` if you need an
-   * explicit lifetime).
+   * Borrowed frame image. The provider keeps it alive while the frame is cached,
+   * so do not call `close()` on it. Use `getFrameLease` when the frame must stay
+   * valid across an `await` (it pins the frame until released); a borrowed frame
+   * can be evicted and closed by the next decode.
    */
   async getFrame(
     assetId: string,
@@ -92,11 +98,8 @@ export class FrameProvider {
     if (!asset.metadata.hasVideo) throw imageUnsupported(asset);
 
     const target = clampTime(sourceTime, asset.metadata.duration);
-    await this.ensureExact(asset, target);
+    const key = await this.ensureExact(asset, target);
     options.signal?.throwIfAborted();
-
-    const key = this.cache.findKey(asset.id, target);
-    if (!key) throw new MediaError('decode-failed', `Could not decode a frame of "${asset.name}".`);
     return this.toLease(asset, key, target);
   }
 
@@ -131,19 +134,13 @@ export class FrameProvider {
     }
 
     if (Math.abs(keyframeTime - target) > 1e-3) {
-      await this.ensureExact(asset, keyframeTime);
-      const key = this.cache.findKey(asset.id, keyframeTime);
-      if (key) {
-        // Warm the exact frame without making the scrub wait for it.
-        void this.ensureExact(asset, target).catch((error) => this.options.onError?.(error));
-        return this.toLease(asset, key, target);
-      }
+      const key = await this.ensureExact(asset, keyframeTime);
+      // Warm the exact frame without making the scrub wait for it.
+      void this.ensureExact(asset, target).catch((error) => this.options.onError?.(error));
+      return this.toLease(asset, key, target);
     }
 
-    await this.ensureExact(asset, target);
-    const key = this.cache.findKey(asset.id, target);
-    if (!key) throw new MediaError('decode-failed', `Could not decode a frame of "${asset.name}".`);
-    return this.toLease(asset, key, target);
+    return this.toLease(asset, await this.ensureExact(asset, target), target);
   }
 
   /** Decode the next frames ahead of the playhead. Safe to call every frame. */
@@ -171,7 +168,8 @@ export class FrameProvider {
 
   clear(): void {
     this.cache.clear();
-    this.pending.clear();
+    this.exactPending.clear();
+    this.imagePending.clear();
     this.prefetching.clear();
   }
 
@@ -189,26 +187,42 @@ export class FrameProvider {
     );
     if (times.length === 0) return;
 
-    await runtime.queue.run(async () => {
-      const samples = runtime.sink.samplesAtTimestamps(times);
-      for await (const sample of samples) {
-        if (options.signal?.aborted) break;
-        if (sample) this.storeSample(asset.id, sample);
-      }
-    });
+    // Small batches keep the decoder queue usable: a scrub issued mid-prefetch
+    // waits for at most `PREFETCH_BATCH` frames instead of the whole look-ahead.
+    for (let index = 0; index < times.length; index += PREFETCH_BATCH) {
+      if (options.signal?.aborted) return;
+      const batch = times.slice(index, index + PREFETCH_BATCH);
+      await runtime.queue.run(async () => {
+        for await (const sample of runtime.sink.samplesAtTimestamps(batch)) {
+          if (!sample) continue;
+          if (options.signal?.aborted) {
+            // The yielded sample is ours to close, even when we stop early.
+            sample.close();
+            return;
+          }
+          this.storeSample(asset.id, sample);
+        }
+      });
+    }
   }
 
-  private async ensureExact(asset: MediaAsset, target: number): Promise<void> {
-    if (this.cache.findKey(asset.id, target)) return;
+  /**
+   * Decode the frame displayed at `target` and return its cache key. Concurrent
+   * requests for the same time share one decode.
+   */
+  private async ensureExact(asset: MediaAsset, target: number): Promise<string> {
+    const cached = this.cache.findKey(asset.id, target);
+    if (cached) return cached;
 
     const pendingKey = `${asset.id}@${Math.round(target * 1000)}`;
-    const existing = this.pending.get(pendingKey);
+    const existing = this.exactPending.get(pendingKey);
     if (existing) return existing;
 
     const task = (async () => {
       const runtime = await this.registry.getVideo(asset.id);
-      await runtime.queue.run(async () => {
-        if (this.cache.findKey(asset.id, target)) return;
+      return runtime.queue.run(async () => {
+        const cachedNow = this.cache.findKey(asset.id, target);
+        if (cachedNow) return cachedNow;
         const sample = await runtime.sink.getSample(target).catch((error) => {
           throw wrapMediaError(error, 'decode-failed', `Could not decode "${asset.name}".`);
         });
@@ -218,15 +232,24 @@ export class FrameProvider {
             `No frame is available at ${target.toFixed(2)}s in "${asset.name}".`,
           );
         }
-        this.storeSample(asset.id, sample);
+        // `getSample` returns the last frame starting at or before `target`, which
+        // can sit earlier than a gap, so use the stored frame's own key.
+        const key = this.storeSample(asset.id, sample);
+        if (!key) {
+          throw new MediaError(
+            'decode-failed',
+            `A frame of "${asset.name}" is too large for the preview cache.`,
+          );
+        }
+        return key;
       });
     })();
 
-    this.pending.set(pendingKey, task);
+    this.exactPending.set(pendingKey, task);
     try {
-      await task;
+      return await task;
     } finally {
-      if (this.pending.get(pendingKey) === task) this.pending.delete(pendingKey);
+      if (this.exactPending.get(pendingKey) === task) this.exactPending.delete(pendingKey);
     }
   }
 
@@ -234,7 +257,7 @@ export class FrameProvider {
     const key = imageKey(asset.id);
     if (this.cache.findKey(asset.id, 0)) return;
 
-    const existing = this.pending.get(key);
+    const existing = this.imagePending.get(key);
     if (existing) return existing;
 
     const task = (async () => {
@@ -263,16 +286,19 @@ export class FrameProvider {
       lease.release();
     })();
 
-    this.pending.set(key, task);
+    this.imagePending.set(key, task);
     try {
       await task;
     } finally {
-      if (this.pending.get(key) === task) this.pending.delete(key);
+      if (this.imagePending.get(key) === task) this.imagePending.delete(key);
     }
   }
 
-  /** Convert a decoded sample into a cached `VideoFrame`, closing the sample. */
-  private storeSample(assetId: string, sample: VideoSample): void {
+  /**
+   * Convert a decoded sample into a cached `VideoFrame`, closing the sample.
+   * Returns the cache key, or `null` when the frame did not fit the budget.
+   */
+  private storeSample(assetId: string, sample: VideoSample): string | null {
     try {
       const image = sample.toVideoFrame();
       const frame: CachedFrame = {
@@ -285,9 +311,9 @@ export class FrameProvider {
         static: false,
       };
       const lease = this.cache.insert(frame);
-      // A frame larger than the whole budget is disposed by the cache and simply
-      // not retained; the caller's pending exact decode will surface an error.
-      lease?.release();
+      if (!lease) return null;
+      lease.release();
+      return frameKey(assetId, frame.timestamp);
     } finally {
       sample.close();
     }

@@ -88,7 +88,8 @@ export class MediaEngine {
     return this.frames.stats;
   }
 
-  /** Borrowed exact frame (provider-owned). Do not close the `VideoFrame`. */
+  /** Borrowed exact frame (provider-owned, valid until it is evicted). For a
+   * frame that must survive an `await`, use `getFrameLease` and release it. */
   getFrame(
     assetId: string,
     sourceTime: number,

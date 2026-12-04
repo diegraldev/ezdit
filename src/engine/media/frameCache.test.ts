@@ -87,4 +87,27 @@ describe('FrameCache', () => {
     expect(cache.size).toBe(1);
     expect(cache.bytes).toBe(150);
   });
+
+  it('closes a frame that cannot fit the whole budget', () => {
+    const cache = new FrameCache({ maxBytes: 150 });
+    const huge = fakeFrame('a', 0, { width: 100, height: 100 });
+
+    expect(cache.insert(huge.frame)).toBeNull();
+    expect(cache.size).toBe(0);
+    expect(cache.findKey('a', 0)).toBeNull();
+    expect(huge.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces a stale frame under the same key', () => {
+    const cache = new FrameCache();
+    const stale = fakeFrame('a', 1);
+    const fresh = fakeFrame('a', 1);
+
+    cache.insert(stale.frame)?.release();
+    cache.insert(fresh.frame)?.release();
+
+    expect(cache.size).toBe(1);
+    expect(stale.close).toHaveBeenCalledTimes(1);
+    expect(cache.lease(cache.findKey('a', 1) ?? '')?.value).toBe(fresh.frame);
+  });
 });

@@ -1,5 +1,6 @@
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { MediaError } from '../errors';
+import { SerialQueue } from '../serialQueue';
 import { PeakAccumulator } from '../waveformMath';
 import type {
   FilmstripWorkerResult,
@@ -16,6 +17,7 @@ interface WorkerScope {
 }
 
 const scope = self as unknown as WorkerScope;
+const queue = new SerialQueue();
 
 async function canvasToBlob(
   canvas: HTMLCanvasElement | OffscreenCanvas,
@@ -178,14 +180,18 @@ async function handle(request: MediaWorkerRequest): Promise<void> {
 
 scope.onmessage = (event) => {
   const request = event.data;
-  void handle(request).catch((error: unknown) => {
-    const mediaError = error instanceof MediaError ? error : null;
-    scope.postMessage({
-      type: 'error',
-      id: request.id,
-      message:
-        mediaError?.message ?? (error instanceof Error ? error.message : 'Media worker failed.'),
-      code: mediaError?.code,
+  // One decode at a time: filmstrips and peaks both saturate a core, and a single
+  // worker is shared by every asset in the project.
+  void queue
+    .run(() => handle(request))
+    .catch((error: unknown) => {
+      const mediaError = error instanceof MediaError ? error : null;
+      scope.postMessage({
+        type: 'error',
+        id: request.id,
+        message:
+          mediaError?.message ?? (error instanceof Error ? error.message : 'Media worker failed.'),
+        code: mediaError?.code,
+      });
     });
-  });
 };
