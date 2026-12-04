@@ -1,6 +1,15 @@
 import { AlertTriangle, Check, Pause, Play, Settings2, Square, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Badge, Button, IconButton, Select, Toggle } from '@/ui';
+import {
+  type CompanionSettings,
+  createCompanionTelemetryProvider,
+  isAutoZoomEnabled,
+  loadCompanionSettings,
+  saveAutoZoomEnabled,
+  saveCompanionSettings,
+  testCompanionConnection,
+} from '@/app/media/companion';
+import { Badge, Button, IconButton, Input, Select, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { detectRecorderCapabilities, recordingBlockedMessage } from './capabilities';
 import { type DeviceCatalog, listDevices } from './devices';
@@ -15,6 +24,12 @@ const COUNTDOWN_OPTIONS = [
   { value: '3', label: '3 seconds' },
   { value: '5', label: '5 seconds' },
 ];
+
+type ConnectionState =
+  | { phase: 'idle' }
+  | { phase: 'connecting' }
+  | { phase: 'connected'; message: string }
+  | { phase: 'error'; message: string };
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
@@ -42,6 +57,9 @@ export function RecordButton() {
   const [telemetry, setTelemetry] = useState(true);
   const [includeSelfTab, setIncludeSelfTab] = useState(false);
   const [countdown, setCountdown] = useState(3);
+  const [companion, setCompanion] = useState<CompanionSettings>(loadCompanionSettings);
+  const [autoZoom, setAutoZoom] = useState(isAutoZoomEnabled);
+  const [connection, setConnection] = useState<ConnectionState>({ phase: 'idle' });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [snapshot, setSnapshot] = useState<RecordingSnapshot | null>(null);
@@ -55,6 +73,7 @@ export function RecordButton() {
   const settingsButton = useRef<HTMLButtonElement | null>(null);
   const settingsPanel = useRef<HTMLDivElement | null>(null);
   const settingsPanelId = `rec-settings-${useId()}`;
+  const companionTokenId = `rec-token-${useId()}`;
 
   const refreshDevices = useCallback(async () => {
     setCatalog(await listDevices());
@@ -110,14 +129,63 @@ export function RecordButton() {
     };
   }, []);
 
+  const updateCompanion = (patch: Partial<CompanionSettings>) => {
+    const next = { ...companion, ...patch };
+    setCompanion(next);
+    saveCompanionSettings(next);
+    if (patch.enabled !== undefined || patch.token !== undefined) {
+      setConnection({ phase: 'idle' });
+    }
+  };
+
+  const updateAutoZoom = (enabled: boolean) => {
+    setAutoZoom(enabled);
+    saveAutoZoomEnabled(enabled);
+  };
+
+  const runConnectionTest = () => {
+    const token = companion.token.trim();
+    if (!token) {
+      setConnection({ phase: 'error', message: 'Enter the token shown by ezdit-companion.' });
+      return;
+    }
+    setConnection({ phase: 'connecting' });
+    void testCompanionConnection({ token })
+      .then((result) => {
+        setConnection(
+          result.ok
+            ? { phase: 'connected', message: result.message }
+            : { phase: 'error', message: result.message },
+        );
+      })
+      .catch((cause: unknown) => {
+        setConnection({
+          phase: 'error',
+          message: cause instanceof Error ? cause.message : 'The companion did not answer.',
+        });
+      });
+  };
+
   const start = async () => {
     if (starting || snapshot) return;
+    const companionToken = companion.token.trim();
+    if (companion.enabled && !companionToken) {
+      setSettingsOpen(true);
+      setError(
+        'Desktop mouse is on but no companion token is set. Paste the token from ezdit-companion or turn Desktop mouse off.',
+      );
+      return;
+    }
     setStarting(true);
     setSettingsOpen(false);
     setError(null);
     setWarning(null);
     setSaved(null);
     try {
+      const telemetryProvider =
+        companion.enabled && companionToken
+          ? createCompanionTelemetryProvider({ token: companionToken })
+          : undefined;
       const instance = await startRecording({
         webcam: camera !== 'off',
         ...(camera !== 'off' && camera !== '' ? { camDeviceId: camera } : {}),
@@ -127,6 +195,7 @@ export function RecordButton() {
         telemetry,
         includeSelfTab,
         countdownSeconds: countdown,
+        ...(telemetryProvider ? { telemetryProvider } : {}),
       });
       controller.current = instance;
       unsubscribe.current?.();
@@ -344,14 +413,85 @@ export function RecordButton() {
 
             <div className="h-px bg-line" />
 
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] text-muted">Countdown</span>
-              <Select
-                aria-label="Recording countdown"
-                className="w-[152px]"
-                value={String(countdown)}
-                options={COUNTDOWN_OPTIONS}
-                onValueChange={(value) => setCountdown(Number(value))}
+            <div className="space-y-2.5">
+              <p className="text-[10px] font-semibold uppercase leading-3 tracking-[0.08em] text-faint">
+                Desktop mouse
+              </p>
+              <Toggle
+                label="Use desktop companion"
+                description="Capture global clicks outside this tab."
+                checked={companion.enabled}
+                onCheckedChange={(enabled) => updateCompanion({ enabled })}
+              />
+              <div className="space-y-1">
+                <label
+                  htmlFor={companionTokenId}
+                  className="block text-[10.5px] leading-4 text-muted"
+                >
+                  Pairing token
+                </label>
+                <Input
+                  id={companionTokenId}
+                  inputSize="sm"
+                  value={companion.token}
+                  placeholder="ABCD-2345"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => updateCompanion({ token: event.currentTarget.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  loading={connection.phase === 'connecting'}
+                  disabled={!companion.token.trim()}
+                  onClick={runConnectionTest}
+                >
+                  Test connection
+                </Button>
+                {connection.phase === 'connected' ? (
+                  <p role="status" className="text-[10.5px] leading-4 text-success">
+                    {connection.message}
+                  </p>
+                ) : null}
+                {connection.phase === 'error' ? (
+                  <p role="alert" className="text-[10.5px] leading-4 text-danger-ink">
+                    {connection.message}
+                  </p>
+                ) : null}
+              </div>
+              <p className="text-[10.5px] leading-4 text-faint">
+                Run{' '}
+                <code className="rounded-xs bg-sunken px-1 py-0.5 font-mono text-[10px] text-muted">
+                  ezdit-companion
+                </code>{' '}
+                and paste the token it prints. On Wayland, add your user to the{' '}
+                <code className="rounded-xs bg-sunken px-1 py-0.5 font-mono text-[10px] text-muted">
+                  input
+                </code>{' '}
+                group and keep the cursor visible so vision can place clicks.
+              </p>
+            </div>
+
+            <div className="h-px bg-line" />
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-muted">Countdown</span>
+                <Select
+                  aria-label="Recording countdown"
+                  className="w-[152px]"
+                  value={String(countdown)}
+                  options={COUNTDOWN_OPTIONS}
+                  onValueChange={(value) => setCountdown(Number(value))}
+                />
+              </div>
+              <Toggle
+                label="Auto-zoom after recording"
+                description="Add zoom blocks from the recorded clicks."
+                checked={autoZoom}
+                onCheckedChange={updateAutoZoom}
               />
             </div>
 

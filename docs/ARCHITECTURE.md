@@ -419,6 +419,13 @@ The UI states which mode is active rather than silently shipping a panel in the 
 Recording writes encoded chunks incrementally to OPFS (MediaRecorder/WebCodecs), so a 30-minute
 take does not need to fit in RAM.
 
+The recorder accepts an optional `telemetryProvider` bridge. `src/app/media/companion.ts` owns the
+persisted pairing token, adapts the loopback `createExternalTelemetryProvider` to the recorder
+contract and probes the connection from the recording settings; when the bridge fails, the session
+falls back to in-tab telemetry. After a take lands, `MediaLibrary` places the clips and — with the
+Auto-zoom preference on — runs `applyAutoZoomToRecording` on the screen clip in the same undo entry.
+`findTelemetryForClip` resolves the stored telemetry JSON for the inspector's manual regeneration.
+
 ## ML
 
 Everything under `src/ml` is lazy: runtimes, models and workers are dynamic imports, and no ML

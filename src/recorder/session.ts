@@ -418,6 +418,7 @@ class RecordingSession implements RecordingController {
 
   private startTabTelemetry(): void {
     if (this.tabTelemetry || !this.options.telemetry) return;
+    if (this.phase !== 'recording' && this.phase !== 'paused') return;
     if (this.surface !== 'browser' && this.surface !== 'unknown') return;
     this.tabTelemetry = new TabTelemetryRecorder({
       getTime: () => elapsedSeconds(this.clock, performance.now()),
@@ -451,6 +452,7 @@ class RecordingSession implements RecordingController {
     this.detachUnloadGuard();
     this.tabTelemetry?.stop();
     this.tabTelemetry = null;
+    await this.stopProvider();
     this.micMeter?.stop();
     this.micMeter = null;
     this.destroyPanel();

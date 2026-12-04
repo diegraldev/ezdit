@@ -153,6 +153,16 @@ export function createClipForAsset(
   };
 }
 
+/** Id of the clip that already references this media file, if it is still on the timeline. */
+export function findClipIdForMedia(project: Project, mediaId: string): string | null {
+  for (const track of project.tracks) {
+    for (const clip of track.clips) {
+      if (clip.mediaId === mediaId) return clip.id;
+    }
+  }
+  return null;
+}
+
 export function trackHasRoom(track: Track, start: number, duration: number): boolean {
   const end = start + duration;
   return !track.clips.some(

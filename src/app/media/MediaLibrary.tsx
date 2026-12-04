@@ -21,6 +21,8 @@ import {
   updateMediaAsset,
 } from '@/storage/media';
 import { toast } from '@/ui/toast';
+import { applyAutoZoomToRecording } from './autoZoom';
+import { isAutoZoomEnabled } from './companion';
 import { forgetMediaAsset, getMediaEngine } from './engine';
 import { commitPlacement } from './insert';
 import { insertMediaAssets } from './placement';
@@ -428,13 +430,51 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
             at: transport.time,
             canvas: project.canvas,
           });
+
+          // The take is placed first; generated zooms ride along in the same undo entry. A missing
+          // screen import or a telemetry problem must never discard the recording.
+          const screenEntry = imported.imported.find((entry) => entry.recorded.kind === 'screen');
+          const autoZoom = isAutoZoomEnabled();
+          let finalProject = placed.project;
+          let addedZooms = 0;
+          let screenClipPlaced = false;
+          let autoZoomError: string | null = null;
+          if (autoZoom && screenEntry) {
+            try {
+              const applied = applyAutoZoomToRecording(
+                finalProject,
+                screenEntry.recorded.id,
+                result.telemetry,
+              );
+              finalProject = applied.project;
+              addedZooms = applied.added;
+              screenClipPlaced = applied.screenClipId !== null;
+            } catch (cause) {
+              autoZoomError = describeError(cause);
+            }
+          }
+
           const first = placed.clips[0]?.clipId;
-          if (commitPlacement(placed.project, first)) {
+          if (commitPlacement(finalProject, first)) {
             toast.success(
               'Recording added to the timeline',
               `${binAssets.length} source${binAssets.length === 1 ? '' : 's'} imported.`,
             );
           }
+          if (autoZoom && screenClipPlaced) {
+            if (addedZooms > 0) {
+              toast.success(
+                `${addedZooms} auto-zoom block${addedZooms === 1 ? '' : 's'} added`,
+                'Generated from the clicks in this take. Fine-tune them in the Effects lane.',
+              );
+            } else {
+              toast.info(
+                'No clicks detected — no auto-zoom added',
+                'The take is on the timeline without zoom blocks.',
+              );
+            }
+          }
+          if (autoZoomError) toast.error('Auto-zoom could not be added', autoZoomError);
           if (warning) toast.error('Part of the recording was not imported', warning);
         } catch (cause) {
           toast.error('Recording could not be imported', describeError(cause));
