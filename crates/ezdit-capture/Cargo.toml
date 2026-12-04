@@ -14,5 +14,10 @@ workspace = true
 
 [dependencies]
 ezdit-core.workspace = true
+ezdit-input.workspace = true
+cpal.workspace = true
+nokhwa = { workspace = true, default-features = false, features = ["input-native"] }
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+tracing.workspace = true

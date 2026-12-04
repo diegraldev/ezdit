@@ -1,0 +1,745 @@
+//! Telemetry recording: global input events, HUD rectangles and the finished track.
+//!
+//! The platform seam is [`InputBackend`]; this module adapts it to the recorder-facing
+//! [`TelemetryProvider`] trait, rebases timestamps onto the take clock and drops events while the
+//! take is paused. HUD rectangles are tracked sparsely (on movement or a one-second heartbeat) and
+//! normalised into the captured surface for the editor's mask.
+
+use crate::state::Clock;
+use crate::{
+    CaptureError, CaptureSurface, PipRectSample, RecorderPhase, TelemetryProvider,
+    TelemetryProviderContext,
+};
+use ezdit_core::{CursorShape, TelemetryEvent, TelemetryRect, TelemetrySource, TelemetryTrack};
+use ezdit_input::{InputBackend, InputEvent};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Requested HUD window width.
+pub const HUD_WIDTH: f64 = 300.0;
+/// Requested HUD window height.
+pub const HUD_HEIGHT: f64 = 44.0;
+/// Collapsed HUD width.
+pub const HUD_COLLAPSED_WIDTH: f64 = 288.0;
+/// Collapsed HUD height.
+pub const HUD_COLLAPSED_HEIGHT: f64 = 40.0;
+/// Dot mode width.
+pub const HUD_DOT_WIDTH: f64 = 64.0;
+/// Dot mode height.
+pub const HUD_DOT_HEIGHT: f64 = 64.0;
+/// Expanded HUD widths must stay inside this band.
+pub const HUD_MIN_WIDTH: f64 = 280.0;
+/// Expanded HUD widths must stay inside this band.
+pub const HUD_MAX_WIDTH: f64 = 320.0;
+/// A taller window is not a HUD.
+pub const HUD_MAX_HEIGHT: f64 = 96.0;
+
+/// The coordinate space of a raw HUD rectangle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HudRectSpace {
+    /// Virtual-desktop physical pixels.
+    Screen,
+    /// Viewport pixels.
+    Viewport,
+}
+
+/// A HUD window position sample before normalisation.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HudRect {
+    pub t: f64,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub space: HudRectSpace,
+    pub collapsed: bool,
+}
+
+/// Origin and size of the captured surface in a rectangle's own space.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HudRectMapping {
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Limits for the HUD position history.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HudRectTrackerOptions {
+    /// Re-record an unchanged rectangle at least this often, in seconds.
+    pub heartbeat_seconds: f64,
+    /// Ignore sub-pixel / no-op movement, in pixels.
+    pub min_delta_px: f64,
+}
+
+impl Default for HudRectTrackerOptions {
+    fn default() -> Self {
+        Self {
+            heartbeat_seconds: 1.0,
+            min_delta_px: 2.0,
+        }
+    }
+}
+
+/// Keeps the panel's position history small: sample on real movement or once per heartbeat.
+#[derive(Clone, Debug)]
+pub struct HudRectTracker {
+    rects: Vec<HudRect>,
+    last: Option<HudRect>,
+    heartbeat: f64,
+    min_delta: f64,
+}
+
+impl HudRectTracker {
+    /// Creates a tracker with the given limits.
+    #[must_use]
+    pub fn new(options: HudRectTrackerOptions) -> Self {
+        Self {
+            rects: Vec::new(),
+            last: None,
+            heartbeat: options.heartbeat_seconds.max(0.0),
+            min_delta: options.min_delta_px.max(0.0),
+        }
+    }
+
+    /// Records one sample; returns `true` when it was kept.
+    pub fn sample(&mut self, rect: HudRect) -> bool {
+        let changed = match self.last {
+            None => true,
+            Some(last) => {
+                last.space != rect.space
+                    || last.collapsed != rect.collapsed
+                    || (rect.x - last.x).abs() >= self.min_delta
+                    || (rect.y - last.y).abs() >= self.min_delta
+                    || (rect.w - last.w).abs() >= self.min_delta
+                    || (rect.h - last.h).abs() >= self.min_delta
+            }
+        };
+        let due = match self.last {
+            None => true,
+            Some(last) => rect.t - last.t >= self.heartbeat,
+        };
+        if !changed && !due {
+            return false;
+        }
+        self.rects.push(rect);
+        self.last = Some(rect);
+        true
+    }
+
+    /// Returns the kept samples.
+    #[must_use]
+    pub fn samples(&self) -> &[HudRect] {
+        &self.rects
+    }
+
+    /// Drops every sample and resets the movement baseline.
+    pub fn clear(&mut self) {
+        self.rects.clear();
+        self.last = None;
+    }
+}
+
+impl Default for HudRectTracker {
+    fn default() -> Self {
+        Self::new(HudRectTrackerOptions::default())
+    }
+}
+
+/// Did the compositor give the panel a normal HUD-sized window?
+#[must_use]
+pub fn is_tiled_hud_size(width: f64, height: f64) -> bool {
+    if width <= 0.0 || height <= 0.0 {
+        return true;
+    }
+    width > HUD_MAX_WIDTH + 40.0 || height > HUD_MAX_HEIGHT + 40.0
+}
+
+/// Is this window inside the compact band (including the dot and small slack)?
+#[must_use]
+pub fn is_compact_hud_size(width: f64, height: f64, slack: f64) -> bool {
+    let dot = width <= HUD_DOT_WIDTH + slack && height <= HUD_DOT_HEIGHT + slack;
+    if dot {
+        return true;
+    }
+    width >= HUD_MIN_WIDTH - slack
+        && width <= HUD_MAX_WIDTH + slack
+        && height <= HUD_MAX_HEIGHT + slack
+}
+
+/// Bottom-right placement inside a monitor.
+#[must_use]
+pub fn hud_position(width: f64, height: f64, screen: HudRectMapping, margin: f64) -> (f64, f64) {
+    (
+        (screen.origin_x + screen.width - width - margin).max(screen.origin_x),
+        (screen.origin_y + screen.height - height - margin).max(screen.origin_y),
+    )
+}
+
+/// Guards against platforms that report a fake full-screen PiP rectangle.
+#[must_use]
+pub fn is_plausible_hud_rect(width: f64, height: f64, screen: HudRectMapping) -> bool {
+    if width <= 0.0 || height <= 0.0 {
+        return false;
+    }
+    if screen.width <= 0.0 || screen.height <= 0.0 {
+        return true;
+    }
+    !(width > screen.width * 0.6 && height > screen.height * 0.6)
+}
+
+/// Normalises raw rectangles into the canonical `0..1` telemetry space.
+#[must_use]
+pub fn normalize_hud_rects(rects: &[HudRect], mapping: HudRectMapping) -> Vec<TelemetryRect> {
+    let width = mapping.width.max(1.0);
+    let height = mapping.height.max(1.0);
+    rects
+        .iter()
+        .map(|rect| TelemetryRect {
+            t: rect.t,
+            x: (rect.x - mapping.origin_x) / width,
+            y: (rect.y - mapping.origin_y) / height,
+            w: rect.w / width,
+            h: rect.h / height,
+        })
+        .collect()
+}
+
+/// Screen-space samples for [`crate::RecordingResult::pip_rects`].
+#[must_use]
+pub fn pip_rects_from_samples(rects: &[HudRect]) -> Vec<PipRectSample> {
+    rects
+        .iter()
+        .filter(|rect| rect.space == HudRectSpace::Screen)
+        .map(|rect| PipRectSample {
+            t: rect.t,
+            screen_x: rect.x,
+            screen_y: rect.y,
+            width: rect.w,
+            height: rect.h,
+            collapsed: rect.collapsed,
+        })
+        .collect()
+}
+
+struct InputCollector {
+    width: f64,
+    height: f64,
+    baseline: Option<f64>,
+    last: (f64, f64),
+    events: Vec<TelemetryEvent>,
+}
+
+impl InputCollector {
+    fn new(width: u32, height: u32) -> Self {
+        Self {
+            width: f64::from(width.max(1)),
+            height: f64::from(height.max(1)),
+            baseline: None,
+            last: (0.5, 0.5),
+            events: Vec::new(),
+        }
+    }
+
+    fn rebase(&mut self, t: f64) -> f64 {
+        match self.baseline {
+            // A backend on an unrelated monotonic origin is detected and rebased at its first
+            // event instead of producing a take-long offset.
+            Some(baseline) if (t - baseline).abs() <= 86_400.0 => (t - baseline).max(0.0),
+            _ => {
+                self.baseline = Some(t);
+                0.0
+            }
+        }
+    }
+
+    fn push(&mut self, event: InputEvent) {
+        let t = self.rebase(event.time());
+        match event {
+            InputEvent::MoveAbs { x, y, .. } => {
+                let point = (
+                    (x / self.width).clamp(0.0, 1.0),
+                    (y / self.height).clamp(0.0, 1.0),
+                );
+                self.last = point;
+                self.events.push(TelemetryEvent::Move {
+                    t,
+                    x: point.0,
+                    y: point.1,
+                });
+            }
+            InputEvent::MoveRel { dx, dy, .. } => {
+                let point = (
+                    (self.last.0 + dx / self.width).clamp(0.0, 1.0),
+                    (self.last.1 + dy / self.height).clamp(0.0, 1.0),
+                );
+                self.last = point;
+                self.events.push(TelemetryEvent::Move {
+                    t,
+                    x: point.0,
+                    y: point.1,
+                });
+            }
+            InputEvent::Down { button, .. } => self.events.push(TelemetryEvent::Down {
+                t,
+                x: self.last.0,
+                y: self.last.1,
+                button,
+            }),
+            InputEvent::Up { button, .. } => self.events.push(TelemetryEvent::Up {
+                t,
+                x: self.last.0,
+                y: self.last.1,
+                button,
+            }),
+            InputEvent::Wheel { dx, dy, .. } => self.events.push(TelemetryEvent::Wheel {
+                t,
+                x: self.last.0,
+                y: self.last.1,
+                dx,
+                dy,
+            }),
+            InputEvent::Key {
+                key,
+                code,
+                modifiers,
+                down,
+                ..
+            } => self.events.push(TelemetryEvent::Key {
+                t,
+                key,
+                code,
+                modifiers,
+                down,
+            }),
+            InputEvent::Cursor { shape, .. } => {
+                self.events.push(TelemetryEvent::Cursor { t, shape })
+            }
+        }
+    }
+}
+
+/// A [`TelemetryProvider`] backed by the platform input hooks.
+///
+/// The backend stamps events on the same monotonic clock as capture; this adapter subtracts the
+/// take's start instant and drops events while the take is paused.
+pub struct InputTelemetryProvider {
+    backend: Box<dyn InputBackend>,
+    clock: Arc<dyn Clock>,
+    collector: Arc<Mutex<InputCollector>>,
+    active: Arc<AtomicBool>,
+    width: u32,
+    height: u32,
+    started: bool,
+}
+
+impl InputTelemetryProvider {
+    /// Wraps a platform input backend.
+    #[must_use]
+    pub fn new(backend: Box<dyn InputBackend>, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            backend,
+            clock,
+            collector: Arc::new(Mutex::new(InputCollector::new(1, 1))),
+            active: Arc::new(AtomicBool::new(false)),
+            width: 1,
+            height: 1,
+            started: false,
+        }
+    }
+
+    /// Returns the backend's permission report, e.g. for the permission onboarding card.
+    #[must_use]
+    pub fn permissions(&self) -> Vec<(ezdit_input::PermissionKind, ezdit_input::PermissionStatus)> {
+        self.backend.permissions()
+    }
+}
+
+impl TelemetryProvider for InputTelemetryProvider {
+    fn start(&mut self, context: &TelemetryProviderContext) -> Result<(), CaptureError> {
+        if self.started {
+            return Ok(());
+        }
+        self.width = context.width.max(1);
+        self.height = context.height.max(1);
+        let mut collector = self.collector.lock().map_err(|_| CaptureError::Start {
+            message: "the input recorder could not be prepared. Restart ezdit and try again."
+                .to_owned(),
+        })?;
+        *collector = InputCollector::new(context.width, context.height);
+        collector.baseline = Some(self.clock.now());
+        drop(collector);
+
+        self.active.store(true, Ordering::SeqCst);
+        let events = Arc::clone(&self.collector);
+        let active = Arc::clone(&self.active);
+        let sink: ezdit_input::InputSink = Box::new(move |event| {
+            if !active.load(Ordering::Relaxed) {
+                return;
+            }
+            if let Ok(mut collector) = events.lock() {
+                collector.push(event);
+            }
+        });
+        self.backend
+            .start(sink)
+            .map_err(|error| CaptureError::Permission {
+                message: format!(
+                    "{} Allow input monitoring, then start the take again.",
+                    error
+                ),
+            })?;
+        self.started = true;
+        Ok(())
+    }
+
+    fn set_active(&mut self, active: bool) {
+        self.active.store(active, Ordering::SeqCst);
+    }
+
+    fn stop(&mut self) -> Result<Option<TelemetryTrack>, CaptureError> {
+        self.active.store(false, Ordering::SeqCst);
+        if !self.started {
+            return Ok(None);
+        }
+        self.started = false;
+        self.backend.stop().map_err(|error| CaptureError::Start {
+            message: format!("input monitoring could not be stopped: {error}"),
+        })?;
+        let collector = std::mem::replace(
+            &mut self.collector,
+            Arc::new(Mutex::new(InputCollector::new(1, 1))),
+        );
+        let Ok(collector) = Arc::try_unwrap(collector) else {
+            return Ok(None);
+        };
+        let mut collector = collector.into_inner().map_err(|_| CaptureError::Start {
+            message: "the recorded input events could not be read back.".to_owned(),
+        })?;
+        if collector.events.is_empty() {
+            return Ok(None);
+        }
+        collector
+            .events
+            .sort_by(|a, b| a.time().total_cmp(&b.time()));
+        let mut track = TelemetryTrack::new(TelemetrySource::Companion, self.width, self.height);
+        track.events = collector.events;
+        Ok(Some(track))
+    }
+}
+
+/// Collects one take's telemetry: provider events plus the HUD rectangle history.
+pub struct TelemetryRecorder {
+    provider: Option<Box<dyn TelemetryProvider>>,
+    hud: HudRectTracker,
+    surface: CaptureSurface,
+    width: u32,
+    height: u32,
+    started: bool,
+    mapping: HudRectMapping,
+}
+
+impl TelemetryRecorder {
+    /// Creates a recorder. Without a provider the track is an empty `tab` track, matching the
+    /// browser recorder's graceful fallback.
+    #[must_use]
+    pub fn new(
+        provider: Option<Box<dyn TelemetryProvider>>,
+        surface: CaptureSurface,
+        width: u32,
+        height: u32,
+        mapping: HudRectMapping,
+    ) -> Self {
+        Self {
+            provider,
+            hud: HudRectTracker::default(),
+            surface,
+            width: width.max(1),
+            height: height.max(1),
+            started: false,
+            mapping,
+        }
+    }
+
+    /// Starts the provider at the take's epoch timestamp.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input backend could not install its hooks; the session turns that
+    /// into a warning and keeps recording without telemetry.
+    pub fn start(&mut self, started_at: u64) -> Result<(), CaptureError> {
+        let Some(provider) = self.provider.as_mut() else {
+            return Ok(());
+        };
+        provider.start(&TelemetryProviderContext {
+            surface: self.surface,
+            started_at,
+            width: self.width,
+            height: self.height,
+        })?;
+        self.started = true;
+        Ok(())
+    }
+
+    /// Drops events while the take is paused and resumes them on the next recording phase.
+    pub fn set_phase(&mut self, phase: RecorderPhase) {
+        if let Some(provider) = self.provider.as_mut() {
+            provider.set_active(phase == RecorderPhase::Recording);
+        }
+    }
+
+    /// Updates the captured surface size once the first frame reveals the real resolution.
+    pub fn set_surface_size(&mut self, width: u32, height: u32) {
+        self.width = width.max(1);
+        self.height = height.max(1);
+        self.mapping.width = f64::from(self.width);
+        self.mapping.height = f64::from(self.height);
+    }
+
+    /// Records one HUD rectangle if it moved or the heartbeat elapsed.
+    pub fn sample_hud(&mut self, rect: HudRect) -> bool {
+        self.hud.sample(rect)
+    }
+
+    /// Returns how many HUD samples were kept.
+    #[must_use]
+    pub fn hud_sample_count(&self) -> usize {
+        self.hud.samples().len()
+    }
+
+    /// Stops the provider and returns the finished track with HUD rectangles applied.
+    #[must_use]
+    pub fn finish(mut self) -> TelemetryTrack {
+        let mut track = match self.provider.as_mut() {
+            Some(provider) if self.started => provider.stop().ok().flatten(),
+            _ => None,
+        }
+        .unwrap_or_else(|| TelemetryTrack::new(TelemetrySource::Tab, self.width, self.height));
+
+        let rects = normalize_hud_rects(self.hud.samples(), self.mapping);
+        if !rects.is_empty() {
+            track.hud_rects = Some(rects);
+        }
+        track
+    }
+
+    /// Returns the HUD samples for [`crate::RecordingResult::pip_rects`].
+    #[must_use]
+    pub fn pip_rects(&self) -> Vec<PipRectSample> {
+        pip_rects_from_samples(self.hud.samples())
+    }
+}
+
+/// The cursor shape emitted for a platform cursor id, used by fake backends in tests.
+#[must_use]
+pub fn cursor_shape_from_name(name: &str) -> CursorShape {
+    match name {
+        "pointer" | "hand" => CursorShape::Pointer,
+        "text" | "ibeam" => CursorShape::Text,
+        "grab" => CursorShape::Grab,
+        "grabbing" => CursorShape::Grabbing,
+        "crosshair" => CursorShape::Crosshair,
+        "arrow" | "default" => CursorShape::Arrow,
+        _ => CursorShape::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::ManualClock;
+    use ezdit_core::MouseButton;
+    use ezdit_input::{InputError, InputSink, PermissionKind, PermissionStatus};
+
+    struct FakeBackend {
+        sink: Option<InputSink>,
+        stopped: bool,
+    }
+
+    impl InputBackend for FakeBackend {
+        fn start(&mut self, sink: InputSink) -> Result<(), InputError> {
+            self.sink = Some(sink);
+            Ok(())
+        }
+
+        fn stop(&mut self) -> Result<(), InputError> {
+            self.stopped = true;
+            self.sink = None;
+            Ok(())
+        }
+
+        fn permissions(&self) -> Vec<(PermissionKind, PermissionStatus)> {
+            vec![(PermissionKind::Accessibility, PermissionStatus::Granted)]
+        }
+    }
+
+    fn rect(t: f64, x: f64) -> HudRect {
+        HudRect {
+            t,
+            x,
+            y: 100.0,
+            w: HUD_WIDTH,
+            h: HUD_HEIGHT,
+            space: HudRectSpace::Screen,
+            collapsed: false,
+        }
+    }
+
+    #[test]
+    fn hud_tracker_keeps_movement_and_heartbeats_only() {
+        let mut tracker = HudRectTracker::default();
+        assert!(tracker.sample(rect(0.0, 10.0)));
+        assert!(!tracker.sample(rect(0.1, 11.0)));
+        assert!(tracker.sample(rect(0.2, 14.0)));
+        assert!(tracker.sample(rect(1.3, 14.0)));
+        assert!(!tracker.sample(rect(1.4, 15.0)));
+        assert_eq!(tracker.samples().len(), 3);
+        tracker.clear();
+        assert!(tracker.samples().is_empty());
+        assert!(tracker.sample(rect(2.0, 10.0)));
+    }
+
+    #[test]
+    fn hud_geometry_helpers_match_the_reference() {
+        assert!(is_tiled_hud_size(1280.0, 720.0));
+        assert!(!is_tiled_hud_size(HUD_WIDTH, HUD_HEIGHT));
+        assert!(is_compact_hud_size(HUD_DOT_WIDTH, HUD_DOT_HEIGHT, 8.0));
+        assert!(is_compact_hud_size(HUD_WIDTH, HUD_HEIGHT, 8.0));
+        assert!(!is_compact_hud_size(800.0, 44.0, 8.0));
+        let screen = HudRectMapping {
+            origin_x: -1920.0,
+            origin_y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let (x, y) = hud_position(HUD_WIDTH, HUD_HEIGHT, screen, 24.0);
+        assert!((x - (-1920.0 + 1920.0 - 300.0 - 24.0)).abs() < 1e-9);
+        assert!((y - (1080.0 - 44.0 - 24.0)).abs() < 1e-9);
+        assert!(!is_plausible_hud_rect(1900.0, 1000.0, screen));
+        assert!(is_plausible_hud_rect(HUD_WIDTH, HUD_HEIGHT, screen));
+    }
+
+    #[test]
+    fn hud_rects_are_normalised_and_pip_samples_keep_screen_space() {
+        let mapping = HudRectMapping {
+            origin_x: 100.0,
+            origin_y: 50.0,
+            width: 1000.0,
+            height: 500.0,
+        };
+        let normalized = normalize_hud_rects(&[rect(0.0, 200.0)], mapping);
+        assert_eq!(normalized.len(), 1);
+        assert!((normalized[0].x - 0.1).abs() < 1e-9);
+        assert!((normalized[0].y - 0.1).abs() < 1e-9);
+
+        let mut viewport = rect(1.0, 5.0);
+        viewport.space = HudRectSpace::Viewport;
+        let pip = pip_rects_from_samples(&[rect(0.0, 10.0), viewport]);
+        assert_eq!(pip.len(), 1);
+        assert_eq!(pip[0].screen_x, 10.0);
+    }
+
+    #[test]
+    fn input_provider_rebases_normalizes_and_drops_paused_events() {
+        let clock = Arc::new(ManualClock::new(10.0));
+        let backend = Arc::new(Mutex::new(FakeBackend {
+            sink: None,
+            stopped: false,
+        }));
+        struct SharedBackend(Arc<Mutex<FakeBackend>>);
+        impl InputBackend for SharedBackend {
+            fn start(&mut self, sink: InputSink) -> Result<(), InputError> {
+                self.0.lock().expect("backend lock").sink = Some(sink);
+                Ok(())
+            }
+            fn stop(&mut self) -> Result<(), InputError> {
+                let mut guard = self.0.lock().expect("backend lock");
+                guard.stopped = true;
+                guard.sink = None;
+                Ok(())
+            }
+            fn permissions(&self) -> Vec<(PermissionKind, PermissionStatus)> {
+                Vec::new()
+            }
+        }
+        let shared = SharedBackend(Arc::clone(&backend));
+        let mut provider = InputTelemetryProvider::new(Box::new(shared), clock.clone());
+        provider
+            .start(&TelemetryProviderContext {
+                surface: CaptureSurface::Monitor,
+                started_at: 0,
+                width: 1000,
+                height: 500,
+            })
+            .expect("provider starts");
+
+        let emit = |event: InputEvent| {
+            let mut guard = backend.lock().expect("backend lock");
+            if let Some(sink) = guard.sink.as_mut() {
+                sink(event);
+            }
+        };
+        emit(InputEvent::MoveAbs {
+            t: 10.5,
+            x: 250.0,
+            y: 500.0,
+        });
+        emit(InputEvent::Down {
+            t: 10.6,
+            button: MouseButton::Left,
+        });
+        emit(InputEvent::Key {
+            t: 10.7,
+            key: "a".to_owned(),
+            code: "KeyA".to_owned(),
+            modifiers: ezdit_core::KeyModifiers::default(),
+            down: true,
+        });
+        provider.set_active(false);
+        emit(InputEvent::Up {
+            t: 10.8,
+            button: MouseButton::Left,
+        });
+        provider.set_active(true);
+        emit(InputEvent::MoveRel {
+            t: 11.0,
+            dx: 100.0,
+            dy: 50.0,
+        });
+
+        let track = provider.stop().expect("stop succeeds").expect("track");
+        assert_eq!(track.source, TelemetrySource::Companion);
+        assert_eq!(track.events.len(), 4);
+        let times: Vec<f64> = track.events.iter().map(TelemetryEvent::time).collect();
+        for (actual, expected) in times.iter().zip([0.5, 0.6, 0.7, 1.0]) {
+            assert!((actual - expected).abs() < 1e-9);
+        }
+        let first = track.events.first().expect("first event");
+        assert!(matches!(first, TelemetryEvent::Move { .. }));
+        if let TelemetryEvent::Move { x, y, .. } = first {
+            assert!((x - 0.25).abs() < 1e-9);
+            assert!((y - 1.0).abs() < 1e-9);
+        }
+        let last = track.events.last().expect("last event");
+        assert!(matches!(last, TelemetryEvent::Move { .. }));
+        if let TelemetryEvent::Move { x, y, .. } = last {
+            assert!((x - 0.35).abs() < 1e-9);
+            assert!((y - 1.0).abs() < 1e-9);
+        }
+        assert!(backend.lock().expect("backend lock").stopped);
+    }
+
+    #[test]
+    fn cursor_names_map_to_reference_shapes() {
+        assert_eq!(cursor_shape_from_name("pointer"), CursorShape::Pointer);
+        assert_eq!(cursor_shape_from_name("text"), CursorShape::Text);
+        assert_eq!(cursor_shape_from_name("banana"), CursorShape::Other);
+    }
+}
