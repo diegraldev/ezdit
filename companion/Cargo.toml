@@ -1,6 +1,6 @@
 [package]
 name = "ezdit-companion"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.85"
 description = "Opt-in desktop input telemetry bridge with a tray companion for the ezdit browser editor"
