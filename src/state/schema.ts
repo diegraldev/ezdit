@@ -1,4 +1,5 @@
 import { produce } from 'immer';
+import type { ZoomSegment } from '@/engine/autoedit/types';
 
 export const PROJECT_VERSION = 1;
 
@@ -105,6 +106,11 @@ export interface Clip {
   /** Seconds of fade from/to black at each end. */
   videoFadeIn: number;
   videoFadeOut: number;
+  /**
+   * Seconds of overlap with the previous clip on the same track (a crossfade).
+   * When set, this clip starts earlier than the previous clip ends.
+   */
+  crossfade?: number;
   muted: boolean;
   effects: ClipEffects;
 }
@@ -169,6 +175,8 @@ export interface Project {
   /** Display order, top to bottom: video tracks then audio tracks. */
   tracks: Track[];
   captions: Caption[];
+  /** Auto-edit zoom blocks on the Effects lane. Additive and optional for older projects. */
+  zooms?: ZoomSegment[];
 }
 
 export const DEMO_PROJECT_ID = 'demo';
@@ -266,6 +274,7 @@ export function createDemoProject(): Project {
       },
     ],
     captions: [],
+    zooms: [],
   };
 }
 

@@ -48,6 +48,7 @@ Project {
   background: { type, from, to, angle, url?, blur }
   tracks: Track[]
   captions: Caption[]
+  zooms?: ZoomSegment[]          // Effects lane; additive
 }
 
 Track { id, kind: 'video' | 'audio', name, muted, locked, clips: Clip[] }
@@ -68,6 +69,94 @@ Edits are pure functions in `src/state/ops.ts` (`splitClip`, `trimClip`, `moveCl
 `removeClip`, `addTrack`). The store wraps each in a commit that pushes the previous project onto a
 100-entry undo stack. Structural sharing keeps that cheap.
 
+## State
+
+`src/state` owns the document and its history. It never touches the DOM, WebGL or media APIs;
+dependencies flow `editor → state → storage`.
+
+### Schema and migrations
+
+`src/state/schema.ts` is the versioned contract (`PROJECT_VERSION`). `migrateProject(raw)` in
+`src/state/migrations.ts` upgrades stored or imported JSON step by step: `PROJECT_MIGRATIONS[n]`
+maps version `n` to `n + 1`, then `normalizeProject` fills defaults without dropping unknown fields
+(so newer documents round-trip). Damaged JSON and versions newer than the build throw a
+`ProjectLoadError` with a message that is safe to show; `migrateProjectJson(text)` adds JSON parse
+handling. `createEmptyProject(name)` in `src/state/factory.ts` builds the blank document used by
+"New project".
+
+`Clip.crossfade` (optional) is the overlap in seconds between a clip and the previous clip on its
+track. Crossfaded neighbours overlap by exactly that much; `clip.crossfade` is undefined or `0`
+when there is no transition.
+
+### Ops
+
+`src/state/ops.ts` is pure and synchronous. Every function returns the original project when
+nothing changes, so the store can skip a history entry.
+
+- Properties: `setClipVolume(project, clipId, volume)`, `setClipFades(project, clipId, { fadeIn,
+  fadeOut })`, `setClipTransform(project, clipId, patch)`.
+  `setClipFades` writes `fadeIn`/`fadeOut` on audio clips and `videoFadeIn`/`videoFadeOut` on
+  visual clips (fade from/to black).
+- Timing: `splitClip` (both halves keep the source offset; fades and keyframes are clipped to
+  their half), `trimClip`, `rippleDelete` (delete and close the gap on that track), `duplicateClip`
+  (copy directly after the original).
+- Structure: `addTrack(project, kind, position?)` (video tracks stack upward, audio downward;
+  `position` is 0-based within the kind group), `moveClip` (rejects cross-kind targets and locked
+  tracks), `addCrossfade(project, trackId, leftClipId, rightClipId, duration)` and
+  `removeCrossfade(project, rightClipId)`.
+- General: `updateClip`, `updateTrack`, `removeClip`, `sortedClips`.
+
+Crossfades shorten the track: adding one moves the incoming clip (and later clips) earlier by the
+overlap. Moving, trimming, splitting or ripple-deleting a clip drops a crossfade that no longer
+matches its neighbour.
+
+### Store and history
+
+`useProjectStore` (Zustand) is the single document store:
+
+- `project`, `past`, `future`, `selectedClipId`, `transaction`, `saveStatus`, `saveError`.
+- Bound actions for every op above plus `renameProject`, `updateBackground`, `loadProject`,
+  `undo`, `redo`, `reset`.
+- Each mutating action is one commit and one undo entry (history capped at 100). A commit that
+  returns the same project adds nothing.
+- Continuous gestures call `beginTransaction()` once, then their normal actions, then
+  `commitTransaction()`. All edits between them collapse into one undo entry. Transactions nest
+  (only the outermost commits); `cancelTransaction()` restores the starting snapshot. Undo during
+  a transaction cancels the gesture.
+- `loadProject(project)` replaces the document and clears history, selection and transaction.
+  `flushProjectAutosave()` force-writes the current document.
+
+### Autosave and project library
+
+`createAutosave({ save, delayMs, onStatus, describeError })` in `src/state/autosave.ts` debounces
+snapshots (600 ms by default), keeps only the newest one, serialises writes so an old save cannot
+overwrite a new one, and reports `saving | saved | error` without rejecting the caller. The store
+wires it to `saveProject` whenever IndexedDB is available.
+
+`src/state/library.ts` is the project-list API: `listProjects`, `createProject`, `openProject`
+(loads, migrates and replaces the store), `renameProject`, `duplicateProject`, `deleteProject`
+(falls back to the newest project or a blank one) and `saveCurrentProject`. Duplicating a project
+shares media bytes with the source.
+
+### Storage
+
+`src/storage` owns persistence and contains no editing logic.
+
+- IndexedDB database `ezdit` v2 (`src/storage/db.ts`): `projects` (JSON), `thumbnails` (WebP
+  blobs) and `media` (asset metadata).
+- `src/storage/projects.ts`: `saveProject`, `loadProject`, `listProjects`, `renameProject`,
+  `duplicateProject`, `deleteProject`, `saveThumbnail`, `loadThumbnail`.
+- `src/storage/media.ts`: the OPFS-backed registry — `putMediaAsset(blob, meta)`,
+  `getMediaBlob(id)`, `getMediaAsset(id)`, `listMediaAssets`, `deleteMediaAsset`,
+  `createMediaWriter(id, meta)` for streaming recordings, and `mediaStorageEstimate()`.
+- `src/storage/opfs.ts`: bytes live at `media/<assetId>` in the origin private file system.
+  `saveMediaFile`/`readMediaFile` handle whole blobs; `createOpfsWriter` appends chunks without
+  buffering the take in RAM and removes partial files on abort or failure.
+- Failures are wrapped in `StorageError` using `storageErrorMessage`: quota, blocked storage,
+  missing media and aborted writes each get one actionable sentence for the UI.
+- Deleting a project does not delete media because assets can be shared between copies;
+  reference-counted media GC is still a gap.
+
 ## Render loop (preview)
 
 - `transport` owns time, play state and duration as a plain observable (no React state).
@@ -84,17 +173,75 @@ Edits are pure functions in `src/state/ops.ts` (`splitClip`, `trimClip`, `moveCl
 - Frame budget at 1080p: < 4 ms GPU, < 2 ms JS, zero allocations in the loop. Uploads use the
   decoded `VideoFrame` directly; no intermediate canvas.
 
+## Auto-edit
+
+`src/engine/autoedit` is pure and framework-free. Every planner takes the frozen telemetry
+contract (`TelemetryTrack`, normalized coordinates) and returns plain data, is deterministic, and
+never touches React. Preview, export and thumbnails therefore share the same values.
+
+| API                                                           | Purpose                                                                                             |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `planAutoZoom(track, opts)`                                   | Click cluster → editable `ZoomSegment[]` + sampled `CameraKeyframe[]`.                              |
+| `buildZoomSegments` / `buildCameraKeyframes`                  | The separate halves, for the Effects lane and precomputed render tracks.                            |
+| `cameraAt(segments, track, t, opts)`                          | Camera `{ scale, cx, cy, velocity, spotlight }` at any `t` from the current (user-edited) segments. |
+| `buildCursorPath` / `sampleCursor`                            | Offline spring-smoothed cursor, sampled at any `t`; `idleHide`, shape and velocity included.        |
+| `buildClickEffects` / `cursorMotionBlur` / `cursorAppearance` | Ripple + squash timing, velocity-gated blur, sprite size/hotspot.                                   |
+| `planSpeedSegments` / `createSpeedMap`                        | Idle ranges from activity + speech/VAD → `SpeedSegment[]` and a monotonic source↔output time map.   |
+| `buildKeystrokeChips`                                         | Shortcut/typing/named-key overlay chips with merge, hold and visibility limits.                     |
+| `planReframe` / `sampleReframe`                               | Smooth 9:16 or 1:1 export crop that follows the cursor and zoom focus.                              |
+
+`Project.zooms` (optional, additive) stores the `ZoomSegment` blocks. A segment has `start`, `end`,
+`scale`, `focus { mode: 'auto' | 'fixed', x, y }`, optional `spotlight { enabled, dim, radius,
+feather }` and `ease` (`spring` by default). `focus.mode: 'auto'` follows the smoothed cursor;
+`'fixed'` stays on `x/y`; spotlight intensity ramps with the same zoom envelope. `cameraAt` is a
+pure function of `t`, so seeking is exact. Pass a prebuilt `cursorPath` and a reused `out` state
+when sampling per frame; otherwise it builds the path on demand.
+
+The speed map is the only time mapping: `sourceToOutput` for video/audio, `outputToSource` for
+editing on the compressed timeline, and `speedAt` for UI labels. Never advance speed physics in
+the render loop.
+
 ## Media pipeline
 
-`openVideoFile(file)` creates a mediabunny `Input` over a `BlobSource`. Reads are lazy and ranged.
-`VideoSampleSink.getSample(t)` returns the frame displayed at `t`; samples are closed immediately
-after upload. A small LRU (planned) keeps the current GOP warm for scrubbing.
+`src/engine/media` is the only module that imports `mediabunny` or touches WebCodecs. Editor code
+uses the barrel (`src/engine/media/index.ts`):
 
-`timelineToSource(clip, t)` is the only time mapping. Export uses exact frame timestamps
-(`index / fps`), never wall-clock playback, so slow machines still produce complete files.
+- `MediaEngine` — one per editor session.
+  - `importFile(file, { id? })` probes a local video/audio/image and registers a `MediaAsset`
+    (`id`, `name`, `file`, `fingerprint`, `metadata`). Nothing is copied into memory.
+  - `getFrame(assetId, time)` returns the exact frame as a borrowed `VideoFrame | ImageBitmap`
+    (the provider owns it; do not close it).
+  - `getFrameLease(assetId, time)` returns a `FrameLease`; call `lease.release()` after the WebGL
+    upload. Evicted frames still in use are closed only after the last lease is released.
+  - `getScrubFrame(assetId, time)` decodes the nearest preceding keyframe first and returns it
+    immediately (`exact: false`), while the exact frame warms in the background. Call again to
+    pick up the exact frame.
+  - `prefetch(assetId, fromTime, { frames? })` decodes ahead during playback (default 8 frames).
+  - `getFilmstrip(assetId, { width?, count?, interval? })` returns WebP thumbnails; `getWaveform`
+    returns interleaved min/max peaks.
+  - `decodeAudio(assetId, { start?, end? })` returns an `AudioBuffer` for playback/mixdown.
+  - `removeAsset`, `dispose`.
+- `probeMediaFile(file)` → `MediaMetadata` (`kind`, `duration`, display `width`/`height`, `fps`,
+  `videoCodec`, `audioCodec`, `hasVideo`, `hasAudio`, `rotation`, `sampleRate`, `channels`,
+  `bitrate`, `fileSize`, `mimeType`). Frame rate is derived from packet timestamps, not metadata.
+- `FrameProvider` — the frame API above, backed by `FrameCache`. Default budget: 128 MiB / 120
+  frames, with decoded size estimated as `width × height × 1.5` (YUV 4:2:0). Lookups are by
+  presentation interval, so a 60 fps preview hitting a 30 fps source reuses frames. Decodes on one
+  asset are serialized through a `SerialQueue` so two sinks never fight over one decoder.
+- `MediaRegistry` — assets plus lazily opened `VideoSampleSink`/`EncodedPacketSink` pairs; the
+  source `File` is read lazily and ranged, so a 2 GB take never enters RAM.
 
-Audio playback uses an `AudioContext` graph per active clip (gain node + fades). Export uses
-`OfflineAudioContext` (`renderMixdown`) to produce one buffer for the muxer.
+`timelineToSource(clip, t)` remains the only timeline→source mapping. Export uses exact frame
+timestamps (`index / fps`), never wall-clock playback.
+
+Filmstrips and peaks are computed in `worker/media.worker.ts` (module worker). `MediaWorkerClient`
+bridges requests; results are persisted in IndexedDB `ezdit-media-cache` keyed by
+`fingerprintFile(file)` (name, size, last modified) plus generation parameters, so reopening a
+project does not decode thumbnails again. IndexedDB is optional; the cache falls back to memory.
+
+Audio playback/export shares decoded `AudioBuffer`s: range decoding is streamed chunk by chunk via
+`AudioBufferSink`, so only the requested window is materialized. `PeakAccumulator` turns those
+chunks into waveform peaks without holding the whole track.
 
 ## Export pipeline
 
@@ -125,14 +272,40 @@ take does not need to fit in RAM.
 
 ## ML
 
-- **Webcam matte**: MediaPipe `ImageSegmenter` in `VIDEO` mode with GPU delegate. Each frame yields
-  a confidence mask; the compositor samples it as an alpha texture (edge soften + spill suppression
-  in the shader). Runs off the render thread where possible.
-- **Subtitles**: transformers.js `pipeline('automatic-speech-recognition', 'whisper-base')` on
-  WebGPU, WASM fallback. Audio is resampled to 16 kHz, chunked with overlap, and word timestamps are
-  mapped back to timeline seconds. Results are ordinary captions and fully editable.
+Everything under `src/ml` is lazy: runtimes, models and workers are dynamic imports, and no ML
+code sits on the preview or export critical path. Models are self-hosted or cached; media never
+leaves the browser. Assets and licensing are documented in `public/models/README.md`.
 
-Both are lazy-loaded, cache weights in the browser, and never upload media.
+- **Webcam matte** — `createMatteProcessor(options) → { process(frame, time), dispose() }`.
+  MediaPipe `ImageSegmenter` (selfie multiclass) runs in `VIDEO` mode inside a worker. Frames are
+  downscaled to 512 px, the confidence masks become `alpha = 1 - background`, then
+  `MaskSmoother` applies temporal lerp (0.35), an optional soft threshold and a feathered edge.
+  `process` resolves to `Mask { width, height, alpha: Float32Array, timestamp }` at up to
+  `maxFps` (24 default); lower calls return the previous mask. Pass `offline: true` with a fresh
+  processor for export: every frame is segmented in order with no throttle. The worker owns and
+  closes the transferred `VideoFrame`/`ImageBitmap`. The compositor samples the mask as an alpha
+  texture.
+- **Transcription** — `transcribeAudio(audio, sampleRate, options) → Transcript` in a worker.
+  Audio is resampled to 16 kHz mono and split into 30 s chunks with 2 s overlap; words from the
+  overlap are de-duplicated, so timings stay continuous. `whisper-base_timestamped` on WebGPU
+  (`encoder fp16`, `decoder q4`) falls back to WASM (`q8`). `language` forces a language; omit it
+  (or pass `'auto'`) and Whisper detects it per chunk. Progress events report loading and chunk
+  completion; `AbortSignal` cancels and terminates the worker.
+- **Captions** — `layoutCaptions(words, options) → Caption[]` groups `CaptionWord[]` into at most
+  42 chars × 2 lines, 6 s, breaking on pauses and sentence punctuation while keeping every word's
+  timing for karaoke. `editCaptionText`, `splitCaption` and `mergeCaptions` are the pure timeline
+  lane helpers: editing re-spreads word timings proportionally inside the same block range.
+  Results are ordinary `Caption` objects from `src/state/schema.ts`.
+- **Speech activity** — `detectSpeech(audio, sampleRate) → [start, end][]` is a deterministic
+  energy + zero-crossing VAD with an adaptive noise floor, hangover and padding. It needs no model,
+  so auto-edit can compress idle stretches (`detectIdle`) during preview.
+
+Both models are fetched once with progress (`downloadModel`) and cached in Cache Storage — the
+matte model in `ezdit-models-v1`, Whisper in transformers.js' `transformers-cache` — with an OPFS
+fallback for `fetchModelAsset`. The matte worker serves weights and its WASM binary from that
+cache; MediaPipe's ESM loader script is fetched by the library itself (browser HTTP cache, or a
+service-worker route when WS-11 adds one). The service worker skips `public/models/**`; see
+`public/models/README.md` for the self-hosting layout.
 
 ## Persistence
 
