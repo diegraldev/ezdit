@@ -3,6 +3,8 @@
 //! Run with `cargo run --release -- --frames 600 --encoder auto --out out.mp4`.
 //! Prints per-stage timings and the achieved realtime multiplier.
 
+#![forbid(unsafe_code)]
+
 mod encoder;
 mod gpu;
 
