@@ -7,7 +7,7 @@
 use ezdit_core::Transport;
 use ezdit_model::{
     AssetId, AssetMetadata, Clip, ClipId, ClipKind, MediaKind, Project, ProjectAsset, ProjectId,
-    Store, Track, TrackId, TrackKind,
+    Store, Track, TrackId, TrackKind, Transform,
 };
 use rune::edit::TextEdit;
 use rune::native_surface::{ByteFrame, ColorInfo, Format};
@@ -98,6 +98,8 @@ pub struct App {
     pub transport: Transport,
     /// The preview texture Rune presents. T3.3 feeds it compositor frames.
     pub surface: NativeSurface,
+    /// Preview viewport, selection overlay and compositor feed.
+    pub preview: crate::preview::Preview,
     /// Collapsed panels.
     pub collapse: Collapse,
     /// Media panel width in points.
@@ -139,10 +141,15 @@ impl App {
         let project = demo_project();
         let transport = Transport::new(project.duration());
         let surface = NativeSurface::new();
+        let preview = crate::preview::Preview::new(
+            f64::from(project.canvas.width),
+            f64::from(project.canvas.height),
+        );
         let mut app = Self {
             store: Store::new(project),
             transport,
             surface,
+            preview,
             collapse: Collapse::default(),
             media_w: metrics::MEDIA_W,
             inspector_w: metrics::INSPECTOR_W,
@@ -503,6 +510,23 @@ fn demo_project() -> Project {
 }
 
 fn demo_clip(id: &str, name: &str, kind: ClipKind, duration: f64) -> Clip {
+    let transform = match kind {
+        ClipKind::Webcam => Transform {
+            x: 1360.0,
+            y: 660.0,
+            width: 480.0,
+            height: 360.0,
+            ..Transform::default()
+        },
+        ClipKind::Audio => Transform::default(),
+        _ => Transform {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+            ..Transform::default()
+        },
+    };
     Clip {
         id: ClipId::from(id),
         name: name.to_string(),
@@ -511,7 +535,7 @@ fn demo_clip(id: &str, name: &str, kind: ClipKind, duration: f64) -> Clip {
         duration,
         source_in: 0.0,
         media_id: None,
-        transform: Default::default(),
+        transform,
         keyframes: Default::default(),
         volume: 1.0,
         fade_in: 0.0,
@@ -926,7 +950,7 @@ pub fn view(app: &App, _cx: &mut Cx<App>) -> El {
 }
 
 /// Rune's per-frame poll: advance the transport, expire toasts and update frame timing.
-pub fn poll(app: &mut App, clock: f64, _tx: &mut Tx) -> bool {
+pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
     let dt = (clock - app.last_clock).max(0.0);
     app.last_clock = clock;
     if dt > 0.0 {
@@ -952,19 +976,22 @@ pub fn poll(app: &mut App, clock: f64, _tx: &mut Tx) -> bool {
     if app.perf.open {
         changed = true;
     }
+    let dpr = f64::from(tx.scale());
+    let time = app.transport.time();
+    if app.preview.tick(time, &app.store, &app.surface, dpr) {
+        changed = true;
+    }
     changed
 }
 
 /// Rune's setup hook: hand the preview surface the frame waker.
 pub fn setup(app: &mut App, wake: Waker) {
     app.surface.set_waker(wake);
+    app.preview.request_render();
 }
 
 /// Rune's global key router. Overlays that consume a key never reach this.
 pub fn on_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(action) = shortcuts::action_for(event) else {
-        return false;
-    };
     // Overlays own the keyboard: typing a space in the palette must not start playback, and
     // Escape must still close the topmost one.
     let overlay = app.palette.open
@@ -972,6 +999,13 @@ pub fn on_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
         || app.cheatsheet_open
         || app.project_menu_open
         || app.open_select.is_some();
+    if !overlay && app.preview.handle_key(event, &mut app.store) {
+        tx.request_poll();
+        return true;
+    }
+    let Some(action) = shortcuts::action_for(event) else {
+        return false;
+    };
     if overlay && !matches!(action, Action::Dismiss | Action::Palette) {
         return false;
     }

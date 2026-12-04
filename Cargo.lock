@@ -1297,8 +1297,11 @@ name = "ezdit-app"
 version = "0.1.0"
 dependencies = [
  "ezdit-core",
+ "ezdit-editor",
+ "ezdit-media",
  "ezdit-model",
  "ezdit-render",
+ "ezdit-scene",
  "ezdit-storage",
  "rfd",
  "rune",
