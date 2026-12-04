@@ -25,9 +25,9 @@ Layout: `src/portal_capture.rs` (portal + PipeWire + cursor metadata + FFmpeg),
 `src/evdev_monitor.rs`, `src/webcam_probe.rs`, `src/probe.rs`, `src/uinput_poke.rs`.
 `src/main.rs` parses the tiny CLI.
 
-`scap-probe/` is a separate workspace crate: scap 0.1.0-beta.1 pins pipewire
-0.8 while this crate uses 0.10, and Cargo forbids two `links = "pipewire-0.3"`
-packages in one graph.
+`scap-probe/` is a separate workspace crate: both scap 0.0.8 and 0.1.0-beta.1
+pin pipewire 0.8 while this crate uses 0.10, and Cargo forbids two
+`links = "pipewire-0.3"` packages in one graph.
 
 ## Path notes
 
@@ -48,17 +48,17 @@ packages in one graph.
 
 ## Measured on this machine (niri 25, PipeWire 1.6.11, RTX 3070, 1920×1080)
 
-| Check | Result |
-| --- | --- |
-| Portal cursor modes | `0b111` (hidden + embedded + metadata) |
-| `SPA_META_Cursor` samples | **0** — niri advertises metadata but emits no cursor meta |
-| evdev devices / `input` group | 18 devices visible, user in `input` |
-| Uncapped capture (`--no-write`) | 441 real frames / 9.95 s ≈ **44 fps** |
-| Encode test, 10 s, audio + motion | 416 real + 178 duplicated frames, 57 fps output |
-| A/V drift over 10 s (`-shortest`) | **+9.7 ms** |
-| Fragmented MP4 after SIGKILL at 7 s | **6.0 s decodable**, ffprobe clean |
-| `nokhwa` 720p MJPEG | 7.8 fps (native `v4l2-ctl` same camera ≈ 9.8 fps) |
-| `scap` 0.0.8 / 0.1.0-beta.1 | **does not compile**: libspa 0.8 bindings vs PipeWire 1.6 `spa_pod_builder` fields |
+| Check                               | Result                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------- |
+| Portal cursor modes                 | `0b111` (hidden + embedded + metadata)                                             |
+| `SPA_META_Cursor` samples           | **0** — niri advertises metadata but emits no cursor meta                          |
+| evdev devices / `input` group       | 18 devices visible, user in `input`                                                |
+| Uncapped capture (`--no-write`)     | 441 real frames / 9.95 s ≈ **44 fps**                                              |
+| Encode test, 10 s, audio + motion   | 416 real + 178 duplicated frames, 57 fps output                                    |
+| A/V drift over 10 s (`-shortest`)   | **+9.7 ms**                                                                        |
+| Fragmented MP4 after SIGKILL at 7 s | **6.0 s decodable**, ffprobe clean                                                 |
+| `nokhwa` 720p MJPEG                 | 7.8 fps (native `v4l2-ctl` same camera ≈ 9.8 fps)                                  |
+| `scap` 0.0.8 / 0.1.0-beta.1         | **does not compile**: libspa 0.8 bindings vs PipeWire 1.6 `spa_pod_builder` fields |
 
 Hardware encode used `h264_nvenc`; `libopenh264`/`libx264` are available as
 software fallbacks. `scap` was tested in `scap-probe/` and fails before linking,

@@ -1,4 +1,7 @@
-//! Isolated evaluation of `scap` 0.1.0-beta.1 on Linux (T0.4 / S2-L).
+//! Isolated evaluation of `scap` 0.0.8 on Linux (T0.4 / S2-L).
+//!
+//! `scap` 0.1.0-beta.1 was tried first and fails at the same `libspa` 0.8
+//! `spa_pod_builder` bindings, so this probe pins the published 0.0.8.
 //!
 //! Reports target enumeration, negotiated format, achieved fps and whether the
 //! public frame API exposes absolute cursor metadata. Run:
@@ -8,7 +11,7 @@
 //! the main spike uses pipewire 0.10, and Cargo forbids both `pipewire-0.3`
 //! links in one graph.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use scap::{
     capturer::{Capturer, Options},

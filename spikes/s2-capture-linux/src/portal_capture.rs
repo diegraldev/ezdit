@@ -500,6 +500,9 @@ fn capture(portal: PortalStream, options: &RecordOptions) -> Result<CaptureStats
                 if fd < 0 || len == 0 {
                     return;
                 }
+                // SAFETY: `fd` is the live dmabuf fd owned by the PipeWire
+                // buffer (valid for this callback), and `len` is the computed
+                // size of one linear BGRx frame; mmap only reads it.
                 let ptr = unsafe {
                     libc::mmap(
                         std::ptr::null_mut(),
@@ -516,6 +519,8 @@ fn capture(portal: PortalStream, options: &RecordOptions) -> Result<CaptureStats
                     }
                     return;
                 }
+                // SAFETY: `ptr` is the successful mmap above, valid for `len`
+                // bytes and outliving this borrow (unmapped before return).
                 let frame = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
                 if st.first.is_none() {
                     st.first = Some(Instant::now());
@@ -526,6 +531,8 @@ fn capture(portal: PortalStream, options: &RecordOptions) -> Result<CaptureStats
                 if let Err(err) = st.write_frame(frame, row_bytes, row_bytes) {
                     tracing::error!("writing frame to ffmpeg: {err}");
                 }
+                // SAFETY: unmapping exactly the region mapped above, after the
+                // last read through `frame`.
                 unsafe {
                     libc::munmap(ptr, len);
                 }
