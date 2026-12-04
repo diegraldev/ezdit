@@ -75,3 +75,40 @@ pub fn filter_media_assets(assets: &[MediaAsset], filter: MediaFilter) -> Vec<&M
             .collect(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset(id: &str, kind: MediaKind) -> MediaAsset {
+        MediaAsset {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            kind,
+        }
+    }
+
+    #[test]
+    fn counts_each_filter_bucket() {
+        let assets = [
+            asset("a", MediaKind::Video),
+            asset("b", MediaKind::Video),
+            asset("c", MediaKind::Image),
+            asset("d", MediaKind::Audio),
+        ];
+        let counts = media_counts(&assets);
+        assert_eq!(
+            counts,
+            MediaCounts {
+                all: 4,
+                video: 2,
+                image: 1,
+                audio: 1,
+            }
+        );
+        assert_eq!(filter_media_assets(&assets, MediaFilter::Video).len(), 2);
+        assert_eq!(filter_media_assets(&assets, MediaFilter::Image).len(), 1);
+        assert_eq!(filter_media_assets(&assets, MediaFilter::Audio).len(), 1);
+        assert_eq!(filter_media_assets(&assets, MediaFilter::All).len(), 4);
+    }
+}

@@ -805,11 +805,15 @@ pub fn merge_caption(
         return project.clone();
     };
     let selected = sorted[index].clone();
-    let neighbor = neighbor_id
-        .and_then(|id| sorted.iter().find(|caption| caption.id == *id))
-        .or_else(|| sorted.get(index + 1))
-        .or_else(|| index.checked_sub(1).and_then(|i| sorted.get(i)));
-    let Some(neighbor) = neighbor.cloned() else {
+    // An explicit neighbour that is missing is a no-op; only the implicit case falls back.
+    let neighbor = match neighbor_id {
+        Some(id) => sorted.iter().find(|caption| caption.id == *id).cloned(),
+        None => sorted
+            .get(index + 1)
+            .or_else(|| index.checked_sub(1).and_then(|i| sorted.get(i)))
+            .cloned(),
+    };
+    let Some(neighbor) = neighbor else {
         return project.clone();
     };
     if neighbor.id == selected.id {
@@ -859,3 +863,46 @@ pub fn round_start(value: f64) -> f64 {
 /// Keeps the unused import warning away in builds without the optional helpers.
 #[allow(dead_code)]
 fn _assert_track_kind(_: TrackKind) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ezdit_model::ProjectId;
+
+    fn caption(id: &str, start: f64) -> Caption {
+        Caption {
+            id: CaptionId::from(id),
+            start,
+            end: start + 1.0,
+            text: id.to_owned(),
+            words: Vec::new(),
+            style: None,
+            extra: Default::default(),
+        }
+    }
+
+    fn project() -> Project {
+        Project {
+            captions: vec![caption("a", 0.0), caption("b", 2.0)],
+            ..Project::blank(ProjectId::from("p"), "Untitled")
+        }
+    }
+
+    #[test]
+    fn missing_explicit_neighbor_is_a_no_op() {
+        let merged = merge_caption(
+            &project(),
+            &CaptionId::from("a"),
+            Some(&CaptionId::from("gone")),
+        );
+        assert_eq!(merged, project());
+    }
+
+    #[test]
+    fn implicit_neighbor_is_the_next_caption() {
+        let merged = merge_caption(&project(), &CaptionId::from("a"), None);
+        assert_eq!(merged.captions.len(), 1);
+        assert_eq!(merged.captions[0].id, CaptionId::from("a"));
+        assert_eq!(merged.captions[0].text, "a b");
+    }
+}

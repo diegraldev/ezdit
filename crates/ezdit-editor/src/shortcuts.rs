@@ -135,3 +135,46 @@ pub fn shortcut_label(keys: &[String], platform: ShortcutPlatform) -> String {
     };
     format_shortcut(keys, platform).join(separator)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_has_the_three_named_groups() {
+        let groups = shortcut_groups();
+        let titles: Vec<&str> = groups.iter().map(|group| group.title.as_str()).collect();
+        assert_eq!(titles, ["Playback", "Editing", "Project"]);
+        assert!(groups.iter().all(|group| !group.items.is_empty()));
+    }
+
+    #[test]
+    fn mac_uses_glyphs_and_other_uses_words() {
+        let keys = vec!["Mod".to_owned(), "Shift".to_owned(), "Z".to_owned()];
+        assert_eq!(
+            format_shortcut(&keys, ShortcutPlatform::Mac),
+            ["⌘", "⇧", "Z"]
+        );
+        assert_eq!(
+            format_shortcut(&keys, ShortcutPlatform::Other),
+            ["Ctrl", "Shift", "Z"]
+        );
+        assert_eq!(shortcut_label(&keys, ShortcutPlatform::Mac), "⌘⇧Z");
+        assert_eq!(
+            shortcut_label(&keys, ShortcutPlatform::Other),
+            "Ctrl+Shift+Z"
+        );
+    }
+
+    #[test]
+    fn platform_detection_reads_ua_strings() {
+        assert_eq!(
+            detect_platform_from("MacIntel Mozilla/5.0"),
+            ShortcutPlatform::Mac
+        );
+        assert_eq!(
+            detect_platform_from("Linux x86_64"),
+            ShortcutPlatform::Other
+        );
+    }
+}

@@ -4,7 +4,7 @@
 //! by the caller. Nothing here touches the DOM or the GPU.
 
 use ezdit_core::{Point, Rect, Size};
-use ezdit_model::{Clip, ClipKind, Project, TrackKind, Transform, ZoomFocusMode, ZoomSegment};
+use ezdit_model::{Clip, Project, TrackKind, Transform, ZoomFocusMode, ZoomSegment};
 use serde::{Deserialize, Serialize};
 
 const DEG: f64 = std::f64::consts::PI / 180.0;
@@ -793,14 +793,11 @@ pub fn preview_camera(project: &Project, time: f64) -> Camera {
         };
     }
     let camera_clip = project.tracks.iter().find_map(|track| {
-        if track.kind != TrackKind::Video {
+        if track.kind != TrackKind::Video || track.muted {
             return None;
         }
         track.clips.iter().find(|clip| {
-            matches!(
-                clip.kind,
-                ClipKind::Screen | ClipKind::Webcam | ClipKind::Video
-            ) && time >= clip.start
+            time >= clip.start
                 && time < clip.start + clip.duration
                 && (!clip
                     .keyframes

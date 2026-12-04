@@ -26,3 +26,46 @@ pub fn commit_timeline_project(store: &mut Store, next: Project, label: &str) ->
 pub fn commit_placement(store: &mut Store, next: Project) -> bool {
     commit_timeline_project(store, next, "Insert media")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ezdit_model::ProjectId;
+
+    fn blank() -> Project {
+        Project::blank(ProjectId::from("p"), "Untitled")
+    }
+
+    fn renamed() -> Project {
+        Project {
+            name: "Renamed".to_owned(),
+            ..blank()
+        }
+    }
+
+    #[test]
+    fn unchanged_project_is_not_committed() {
+        let mut store = Store::new(blank());
+        assert!(!commit_timeline_project(&mut store, blank(), "Rename"));
+        assert_eq!(store.history_len(), 0);
+    }
+
+    #[test]
+    fn changed_project_is_one_undo_entry() {
+        let mut store = Store::new(blank());
+        assert!(commit_timeline_project(&mut store, renamed(), "Rename"));
+        assert_eq!(store.history_len(), 1);
+        assert!(store.undo());
+        assert_eq!(store.project().name, "Untitled");
+    }
+
+    #[test]
+    fn open_transaction_absorbs_the_edit() {
+        let mut store = Store::new(blank());
+        store.begin_transaction("Gesture");
+        assert!(commit_timeline_project(&mut store, renamed(), "Rename"));
+        assert_eq!(store.history_len(), 0);
+        store.commit_transaction();
+        assert_eq!(store.history_len(), 1);
+    }
+}

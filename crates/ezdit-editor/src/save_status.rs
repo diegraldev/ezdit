@@ -61,3 +61,23 @@ pub fn save_status_copy(status: SaveStatus) -> SaveStatusCopy {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_state_has_one_word_copy_and_a_tone() {
+        let expected = [
+            (SaveStatus::Idle, "Local", SaveStatusTone::Faint),
+            (SaveStatus::Saving, "Saving", SaveStatusTone::Muted),
+            (SaveStatus::Saved, "Saved", SaveStatusTone::Success),
+            (SaveStatus::Error, "Save failed", SaveStatusTone::Danger),
+        ];
+        for (status, label, tone) in expected {
+            let copy = save_status_copy(status);
+            assert_eq!(copy.label, label);
+            assert_eq!(copy.tone, tone);
+        }
+    }
+}

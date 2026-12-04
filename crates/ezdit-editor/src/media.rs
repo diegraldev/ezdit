@@ -71,3 +71,32 @@ pub fn from_engine_filmstrip(
         height,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interleaved_min_max_becomes_one_amplitude() {
+        let waveform = from_engine_waveform(&[0.2, 0.8, -0.9, 0.1, -0.3]);
+        assert_eq!(waveform.peaks.len(), 3);
+        assert!((waveform.peaks[0] - 0.8).abs() < 1e-9);
+        assert!((waveform.peaks[1] - 0.9).abs() < 1e-9);
+        // An odd final sample uses a zero max, matching the TS adapter.
+        assert!((waveform.peaks[2] - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn frame_url_prefers_the_explicit_url() {
+        let frame = FilmstripFrame {
+            time: 1.0,
+            url: Some("blob:one".to_owned()),
+        };
+        assert_eq!(filmstrip_frame_url(&frame), Some("blob:one"));
+        let empty = FilmstripFrame {
+            time: 0.0,
+            url: None,
+        };
+        assert_eq!(filmstrip_frame_url(&empty), None);
+    }
+}
