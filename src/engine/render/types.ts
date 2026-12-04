@@ -1,4 +1,4 @@
-import type { Background, Easing, Project } from '@/state/schema';
+import type { Background } from '@/state/schema';
 
 /** Maps project pixels to a preview canvas, in CSS pixels. */
 export interface Viewport {
@@ -7,7 +7,7 @@ export interface Viewport {
   scale: number;
 }
 
-/** Screen-space camera driven by timeline keyframes. */
+/** Screen-space camera driven by timeline keyframes or auto-edit zoom blocks. */
 export interface Camera {
   scale: number;
   /** Focus point in project pixels. */
@@ -21,6 +21,24 @@ export interface Camera {
 }
 
 /**
+ * Structural subset of `FrameLease` from `engine/media`. Keeping it structural
+ * means the renderer never imports mediabunny or the media engine runtime.
+ */
+export interface FrameLeaseLike {
+  readonly image: VideoFrame | ImageBitmap;
+  /** Presentation timestamp of the decoded frame, in source seconds. */
+  readonly timestamp: number;
+  /** Duration of the decoded frame, in seconds; `0` for still images. */
+  readonly duration: number;
+  release(): void;
+}
+
+/** The frame API the preview/export adapter consumes. */
+export interface FrameLeaseProvider {
+  getFrameLease(assetId: string, sourceTime: number): Promise<FrameLeaseLike>;
+}
+
+/**
  * The media engine plugs into the renderer here. `sourceTime` is already in
  * source-media seconds; return null while a frame is not decoded yet.
  */
@@ -30,24 +48,27 @@ export interface FrameSource {
    * Optional stable identity for the decoded frame. When provided, the
    * compositor skips the GPU upload while the key is unchanged.
    */
-  frameKey?: (assetId: string, sourceTime: number) => string | number;
+  frameKey?: (assetId: string, sourceTime: number) => string | number | undefined;
 }
 
-export interface SceneLayer {
-  /** Clip id, used for texture cache identity and debugging. */
-  id: string;
-  assetId: string;
-  sourceTime: number;
-  /** Project-space rect after transform, padding and camera. */
+/** Project-space placement of one visible clip, after transform and camera. */
+export interface ClipPlacement {
   x: number;
   y: number;
   width: number;
   height: number;
   /** Radians. */
   rotation: number;
-  opacity: number;
   /** Project pixels at the current scale. */
   radius: number;
+  opacity: number;
+}
+
+export interface SceneLayer extends ClipPlacement {
+  /** Clip id, used for texture cache identity and debugging. */
+  id: string;
+  assetId: string;
+  sourceTime: number;
   /** Normalized crop inside the source, 0..1. */
   cropX: number;
   cropY: number;
@@ -93,13 +114,12 @@ export interface SceneSpotlight {
   /** Canvas-space centre in project pixels. */
   centerX: number;
   centerY: number;
-  radiusX: number;
-  radiusY: number;
+  /** Canvas pixels. */
+  radius: number;
+  /** Canvas pixels. */
   feather: number;
   /** 0..1, already multiplied by the zoom envelope. */
   dim: number;
-  /** 0 = rounded rect, 1 = circle. */
-  shape: number;
 }
 
 export interface Scene {
@@ -119,43 +139,8 @@ export interface Scene {
   spotlight: SceneSpotlight;
 }
 
-/** Spotlight parameters, optionally attached to a zoom segment. */
-export interface SpotlightSettings {
-  enabled?: boolean;
-  /** 0..1 darkening outside the focus region. */
-  dim?: number;
-  /** Fraction of the canvas short side. */
-  radius?: number;
-  /** Fraction of the canvas short side. */
-  feather?: number;
-  shape?: 'rect' | 'circle';
-}
-
-/**
- * Structural contract for WS-7 zoom segments. The renderer accepts any object
- * with this shape through `project.zooms`; no compile-time dependency.
- */
-export interface ZoomSegmentLike {
-  start: number;
-  end: number;
-  scale: number;
-  /** Flat focus in project pixels (custom segments). */
-  focusX?: number;
-  focusY?: number;
-  /** Normalized focus used by the canonical `ZoomSegment`. */
-  focus?: { x: number; y: number; mode?: string };
-  rampIn?: number;
-  rampOut?: number;
-  easing?: Easing;
-  ease?: string;
-  spotlight?: SpotlightSettings;
-}
-
-/** `Project.zooms` is canonical (`ZoomSegment`); only the global spotlight is local. */
-export type RenderProject = Project & { spotlight?: SpotlightSettings };
-
 export interface BuildSceneOptions {
-  /** Explicit camera; when omitted the active keyframed clip drives it. */
+  /** Explicit camera; when supplied it overrides zooms and clip keyframes. */
   camera?: Camera;
   /** Disable deriving the camera from clip keyframes. */
   useKeyframeCamera?: boolean;
