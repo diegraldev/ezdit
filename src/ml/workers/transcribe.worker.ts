@@ -193,7 +193,7 @@ async function handle(message: TranscribeWorkerRequest): Promise<void> {
       code: 'model',
       message: errorMessage(
         error,
-        'Whisper could not transcribe this audio. Download the model in Settings → Models or check your connection.',
+        'Whisper could not transcribe this audio. Check your connection and free browser storage, then try again.',
       ),
     };
     scope.postMessage(response);

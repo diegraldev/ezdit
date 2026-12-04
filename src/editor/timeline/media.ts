@@ -50,6 +50,8 @@ export interface TimelineProps {
   onMediaDrop?: (assetId: string, trackId: string | null, time: number) => void;
   /** Desktop shell: collapse the timeline to its rail. */
   onCollapse?: () => void;
+  /** Opens the on-device transcription flow for the caption lane. */
+  onGenerateCaptions?: () => void;
 }
 
 /** Custom drag type set by the media bin and accepted by the timeline. */

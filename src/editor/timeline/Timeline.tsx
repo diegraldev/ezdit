@@ -141,6 +141,7 @@ export function Timeline({
   initialTool = 'select',
   onMediaDrop,
   onCollapse,
+  onGenerateCaptions,
 }: TimelineProps = {}) {
   const project = useProjectStore((state) => state.project);
   const storeSelectedId = useProjectStore((state) => state.selectedClipId);
@@ -966,6 +967,7 @@ export function Timeline({
               onUpdateText={updateCaption}
               onSplit={splitCaptionAt}
               onMerge={mergeCaptionWith}
+              onGenerate={onGenerateCaptions}
             />
 
             <div ref={guidesRef} className="pointer-events-none absolute inset-0 z-40">

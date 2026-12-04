@@ -1,6 +1,7 @@
 import { FolderOpen, PanelRight, Rows3 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Inspector } from '@/editor/inspector/Inspector';
+import { timelineSelection } from '@/editor/timeline';
 import { Timeline } from '@/editor/timeline/Timeline';
 import {
   defaultTimelinePanelHeight,
@@ -9,11 +10,12 @@ import {
   timelineDensity,
 } from '@/editor/timeline/timelineMath';
 import { useProjectStore } from '@/state/projectStore';
-import { projectDuration } from '@/state/schema';
+import { type Caption, projectDuration } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { ResizablePanel } from '@/ui';
 import { toast } from '@/ui/toast';
 import { CheatsheetDialog } from './CheatsheetDialog';
+import { GenerateCaptionsDialog } from './captions/GenerateCaptionsDialog';
 import { ExportDialog } from './export/ExportDialog';
 import { Header } from './Header';
 import { MediaBin } from './MediaBin';
@@ -43,6 +45,7 @@ export function EditorShell() {
   const { openPicker, assets } = useMediaLibrary();
   const [exportOpen, setExportOpen] = useState(false);
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
+  const [captionsOpen, setCaptionsOpen] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [mediaCollapsed, setMediaCollapsed] = usePanelCollapse('media.collapsed');
@@ -81,6 +84,18 @@ export function EditorShell() {
     },
     [assets, insertAsset],
   );
+
+  const adoptCaptions = useCallback((captions: Caption[]) => {
+    const store = useProjectStore.getState();
+    store.setProjectCaptions(captions);
+    store.selectClip(null);
+    const first = captions[0];
+    if (first) {
+      transport.pause();
+      transport.seek(first.start);
+      timelineSelection.set({ type: 'caption', id: first.id });
+    }
+  }, []);
 
   usePreviewAudio(project, {
     onWarning: (message) => toast.info('Preview audio', message),
@@ -190,6 +205,7 @@ export function EditorShell() {
             <Inspector
               className="border-l-0"
               onCollapse={inspectorCollapsed ? undefined : () => setInspectorCollapsed(true)}
+              onGenerateCaptions={() => setCaptionsOpen(true)}
             />
           </ResizablePanel>
         ) : null}
@@ -218,6 +234,7 @@ export function EditorShell() {
         <Timeline
           onCollapse={timelineCollapsed ? undefined : () => setTimelineCollapsed(true)}
           onMediaDrop={insertAssetById}
+          onGenerateCaptions={() => setCaptionsOpen(true)}
         />
       </ResizablePanel>
 
@@ -250,7 +267,10 @@ export function EditorShell() {
             className="absolute inset-0 animate-fade-in bg-scrim/70 backdrop-blur-sm"
           />
           <div className="relative h-full w-[min(88vw,360px)] animate-dialog-in border-l border-line-strong bg-panel shadow-dialog">
-            <Inspector onClose={() => setInspectorOpen(false)} />
+            <Inspector
+              onClose={() => setInspectorOpen(false)}
+              onGenerateCaptions={() => setCaptionsOpen(true)}
+            />
           </div>
         </div>
       ) : null}
@@ -260,6 +280,12 @@ export function EditorShell() {
         onOpenChange={setExportOpen}
         project={project}
         duration={projectDuration(project)}
+      />
+      <GenerateCaptionsDialog
+        open={captionsOpen}
+        onOpenChange={setCaptionsOpen}
+        project={project}
+        onGenerated={adoptCaptions}
       />
       <CheatsheetDialog open={cheatsheetOpen} onOpenChange={setCheatsheetOpen} />
     </div>

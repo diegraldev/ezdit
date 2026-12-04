@@ -1,4 +1,4 @@
-import { Captions as CaptionsIcon, GitMerge, Plus, Scissors } from 'lucide-react';
+import { Captions as CaptionsIcon, GitMerge, Plus, Scissors, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Caption } from '@/state/schema';
 import { transport } from '@/state/transport';
@@ -22,6 +22,7 @@ interface CaptionLaneProps {
   onUpdateText: (id: string, text: string) => void;
   onSplit: (id: string, time: number) => void;
   onMerge: (id: string) => void;
+  onGenerate?: () => void;
 }
 
 export function CaptionLane({
@@ -39,6 +40,7 @@ export function CaptionLane({
   onUpdateText,
   onSplit,
   onMerge,
+  onGenerate,
 }: CaptionLaneProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -81,6 +83,11 @@ export function CaptionLane({
           Captions
         </span>
         <div className="ml-auto flex items-center gap-0.5">
+          {onGenerate ? (
+            <HeaderButton label="Generate captions from audio" onClick={onGenerate}>
+              <Sparkles />
+            </HeaderButton>
+          ) : null}
           <HeaderButton
             label="Split caption at current time"
             disabled={!selectedId}

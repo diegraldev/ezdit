@@ -58,6 +58,7 @@ export {
   getModel,
   installModelCacheInterceptor,
   isModelCached,
+  isWhisperModelCached,
   MODEL_CACHE,
   MODELS,
   ModelError,
