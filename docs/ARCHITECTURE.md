@@ -139,6 +139,13 @@ wires it to `saveProject` whenever IndexedDB is available.
 (falls back to the newest project or a blank one) and `saveCurrentProject`. Duplicating a project
 shares media bytes with the source.
 
+`src/app/projects/useProjectBoot.ts` reopens the last document on boot: the last-visited id in
+`localStorage` (`ezdit.project.last`) wins, the newest library entry is the fallback, and a fresh
+install seeds the sample project. If no stored document opens, the editor starts blank rather than
+blocking the shell. The project breadcrumb in the header opens `ProjectMenu`, which owns rename,
+new, duplicate, delete and switches; `flushProjectAutosave()` runs before every switch, and a
+`pagehide` flush covers the last 600 ms.
+
 ### Storage
 
 `src/storage` owns persistence and contains no editing logic.

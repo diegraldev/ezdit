@@ -1,5 +1,5 @@
-import { Pause, Play, Scan } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Maximize2, Minimize2, Pause, Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { PreviewCanvas } from '@/editor/preview/PreviewCanvas';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
@@ -7,6 +7,7 @@ import { allClips, projectDuration } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { useTransportPlaying } from '@/state/useTransport';
 import { cn, IconButton } from '@/ui';
+import { toast } from '@/ui/toast';
 import { WelcomeState } from './WelcomeState';
 
 const GRAIN =
@@ -42,10 +43,30 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
   const playing = useTransportPlaying();
   const clips = allClips(project);
   const empty = clips.length === 0;
-  const duration = projectDuration(project);
+  const duration = empty ? 0 : projectDuration(project);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === paneRef.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    const pane = paneRef.current;
+    if (!pane) return;
+    if (document.fullscreenElement === pane) {
+      void document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    void pane.requestFullscreen().catch(() => {
+      toast.info('Full screen is unavailable', 'Your browser blocked the request.');
+    });
+  };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
+    <div ref={paneRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
         <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-ink">
           <span
@@ -59,7 +80,9 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
           {project.canvas.width}×{project.canvas.height}
         </span>
         <span className="hidden shrink-0 text-[10.5px] text-faint md:inline">
-          {clips.length} clip{clips.length === 1 ? '' : 's'} · {formatTimecode(duration)}
+          {empty
+            ? 'Empty timeline'
+            : `${clips.length} clip${clips.length === 1 ? '' : 's'} · ${formatTimecode(duration)}`}
         </span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <TransportReadout />
@@ -71,13 +94,16 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
           >
             {playing ? <Pause /> : <Play className="translate-x-px" />}
           </IconButton>
-          <span
-            className="ml-1 flex items-center gap-1 px-1 text-[10.5px] text-faint"
-            title="Preview is fit to the stage"
+          <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
+          <IconButton
+            label={fullscreen ? 'Exit full screen' : 'Full screen preview'}
+            tooltip={fullscreen ? 'Exit full screen' : 'Full screen preview'}
+            size="sm"
+            aria-pressed={fullscreen}
+            onClick={toggleFullscreen}
           >
-            <Scan className="size-3" aria-hidden />
-            Fit
-          </span>
+            {fullscreen ? <Minimize2 /> : <Maximize2 />}
+          </IconButton>
         </div>
       </div>
 

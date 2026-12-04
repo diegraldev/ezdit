@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { type DragEvent, useRef, useState } from 'react';
-import { Button, cn, EmptyState, IconButton, Skeleton, Tabs } from '@/ui';
+import { Button, cn, EmptyState, IconButton, Kbd, Skeleton, Tabs } from '@/ui';
 import { toast } from '@/ui/toast';
 import { filterMediaAssets, type MediaFilter, mediaCounts } from './media/counts';
 import { useMediaLibrary } from './media/MediaLibrary';
@@ -148,6 +148,38 @@ function AssetSkeleton() {
         <Skeleton height={8} width="72%" radius="xs" />
         <Skeleton height={7} width="44%" radius="xs" />
       </div>
+    </div>
+  );
+}
+
+/** First-run panel: one obvious target, the formats that work, and the shortcut. */
+function MediaDropZone({ onImport }: { onImport: () => void }) {
+  return (
+    <div className="flex h-full min-h-[248px] flex-col items-center justify-center px-1 py-6">
+      <div className="w-full rounded-md border border-dashed border-line-strong bg-surface/60 px-3 py-7 text-center">
+        <span className="mx-auto grid size-9 place-items-center rounded-sm border border-line-strong bg-panel-raised text-muted">
+          <Upload className="size-4" aria-hidden />
+        </span>
+        <p className="mt-3 text-[12px] font-medium text-ink">Drop a recording</p>
+        <p className="mt-1 text-[10.5px] leading-4 text-faint">
+          MP4, WebM, MOV, PNG, JPG, MP3 or WAV. It stays on this device.
+        </p>
+        <Button
+          variant="primary"
+          size="sm"
+          className="mt-3"
+          onClick={onImport}
+          leading={<Upload className="size-3.5" />}
+        >
+          Import media
+        </Button>
+        <p className="mt-2 flex items-center justify-center gap-1 text-[10px] text-faint">
+          or press <Kbd>I</Kbd>
+        </p>
+      </div>
+      <p className="mt-3 text-center text-[10px] leading-4 text-faint">
+        Recording a demo? Use <span className="font-medium text-muted">REC</span> in the header.
+      </p>
     </div>
   );
 }
@@ -324,33 +356,22 @@ export function MediaBin({
         ) : null}
 
         {!showSkeletons && visible.length === 0 ? (
-          <div className="grid h-full min-h-[220px] place-items-center">
-            <EmptyState
-              icon={<Upload />}
-              title={assets.length === 0 ? 'No media yet' : 'Nothing in this filter'}
-              description={
-                assets.length === 0
-                  ? 'Drop a recording or import a file. It stays on this device.'
-                  : 'Switch filters or import another file.'
-              }
-              action={
-                assets.length === 0 ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => openPicker()}
-                    leading={<Upload className="size-3.5" />}
-                  >
-                    Import
-                  </Button>
-                ) : (
+          assets.length === 0 ? (
+            <MediaDropZone onImport={() => openPicker()} />
+          ) : (
+            <div className="grid h-full min-h-[220px] place-items-center">
+              <EmptyState
+                icon={<Upload />}
+                title="Nothing in this filter"
+                description="Switch filters or import another file."
+                action={
                   <Button variant="ghost" size="sm" onClick={() => setFilter('all')}>
                     Show all media
                   </Button>
-                )
-              }
-            />
-          </div>
+                }
+              />
+            </div>
+          )
         ) : null}
       </div>
 

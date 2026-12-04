@@ -27,7 +27,11 @@ export function ProjectSection({ project }: { project: Project }) {
         <Stat label="Frame rate" value={`${project.canvas.fps} fps`} />
         <Stat
           label="Duration"
-          value={formatTimecode(projectDuration(project), project.canvas.fps)}
+          value={
+            clips.length === 0
+              ? '00:00:00:00'
+              : formatTimecode(projectDuration(project), project.canvas.fps)
+          }
         />
         <Stat
           label="Tracks"

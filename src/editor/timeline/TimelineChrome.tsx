@@ -155,7 +155,7 @@ export function TimelineToolbar({
   const playing = useTransportPlaying();
 
   return (
-    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
+    <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <IconButton
         variant="solid"
         size="xs"
@@ -200,11 +200,12 @@ export function TimelineToolbar({
         size="xs"
         onClick={onRippleDelete}
         disabled={clipCount === 0}
+        className="hidden sm:inline-flex"
       >
         <Eraser />
       </IconButton>
 
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         <IconButton
           label="Toggle snapping"
           tooltip="Snapping"
@@ -216,7 +217,13 @@ export function TimelineToolbar({
         >
           <Magnet />
         </IconButton>
-        <IconButton label="Zoom out" size="xs" variant="ghost" onClick={onZoomOut}>
+        <IconButton
+          label="Zoom out"
+          size="xs"
+          variant="ghost"
+          onClick={onZoomOut}
+          className="hidden sm:inline-flex"
+        >
           <ZoomOut />
         </IconButton>
         <input
@@ -226,10 +233,16 @@ export function TimelineToolbar({
           step={2}
           value={pixelsPerSecond}
           onChange={(event) => onZoom(Number(event.target.value))}
-          className="h-0.5 w-24 cursor-pointer accent-accent"
+          className="hidden h-0.5 w-24 cursor-pointer accent-accent md:block"
           aria-label="Timeline zoom"
         />
-        <IconButton label="Zoom in" size="xs" variant="ghost" onClick={onZoomIn}>
+        <IconButton
+          label="Zoom in"
+          size="xs"
+          variant="ghost"
+          onClick={onZoomIn}
+          className="hidden sm:inline-flex"
+        >
           <ZoomIn />
         </IconButton>
         <IconButton label="Fit timeline" size="xs" variant="ghost" onClick={onFit}>

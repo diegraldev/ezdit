@@ -16,6 +16,7 @@ import { RecordButton } from '@/recorder/RecordButton';
 import type { SaveStatus } from '@/state/autosave';
 import { useProjectStore } from '@/state/projectStore';
 import { Button, cn, IconButton, Tooltip } from '@/ui';
+import { ProjectMenu } from './projects/ProjectMenu';
 import { type SaveStatusTone, saveStatusCopy } from './saveStatus';
 import { detectPlatform, shortcutLabel } from './shortcuts';
 
@@ -75,12 +76,7 @@ export function Header({
           ezdit
         </span>
         <ChevronRight className="hidden size-3 shrink-0 text-ghost sm:block" aria-hidden />
-        <span
-          className="max-w-[132px] truncate text-[12.5px] font-medium text-ink sm:max-w-[220px]"
-          title={project.name}
-        >
-          {project.name}
-        </span>
+        <ProjectMenu />
         <span className="hidden rounded-xs border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-faint lg:inline">
           {project.canvas.width}×{project.canvas.height} · {project.canvas.fps} fps
         </span>
@@ -97,7 +93,7 @@ export function Header({
         )}
       >
         <SaveIcon className={cn('size-3', saving && 'animate-spin')} aria-hidden />
-        <span>{save.label}</span>
+        <span className="sr-only sm:not-sr-only">{save.label}</span>
       </div>
 
       <div className="ml-auto flex min-w-0 items-center gap-0.5">
@@ -129,6 +125,7 @@ export function Header({
           tooltip={`Undo (${shortcutLabel(['Mod', 'Z'], platform)})`}
           onClick={undo}
           disabled={!canUndo}
+          className="hidden sm:inline-flex"
         >
           <Undo2 />
         </IconButton>
@@ -137,6 +134,7 @@ export function Header({
           tooltip={`Redo (${shortcutLabel(['Mod', 'Shift', 'Z'], platform)})`}
           onClick={redo}
           disabled={!canRedo}
+          className="hidden sm:inline-flex"
         >
           <Redo2 />
         </IconButton>
@@ -160,9 +158,10 @@ export function Header({
             variant="primary"
             size="sm"
             onClick={onOpenExport}
+            aria-label="Export MP4"
             leading={<Download className="size-3.5" />}
           >
-            Export
+            <span className="hidden sm:inline">Export</span>
           </Button>
         </Tooltip>
       </div>
