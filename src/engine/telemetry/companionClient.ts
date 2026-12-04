@@ -3,8 +3,8 @@
  * `ExternalTelemetryProvider`.
  *
  * The companion listens on loopback, so the socket is never exposed to the
- * network. The pairing token is shown in the companion terminal and supplied by
- * the user; it is not persisted by this module.
+ * network. The pairing token is auto-detected by the app layer; this client
+ * does not persist or display it.
  */
 
 import {
@@ -24,7 +24,11 @@ import {
 import { type CapturedSurface, type MonitorGeometry, resolveMonitor } from './screenMap';
 import type { TelemetryTrack } from './types';
 
-const DEFAULT_PORTS = Array.from({ length: 10 }, (_, index) => 47823 + index);
+/** Loopback ports the companion tries first; the PWA probes the same range. */
+export const COMPANION_PORTS: readonly number[] = Array.from(
+  { length: 10 },
+  (_, index) => 47823 + index,
+);
 const CONNECT_TIMEOUT_MS = 4000;
 const MESSAGE_TIMEOUT_MS = 3000;
 
@@ -100,7 +104,7 @@ export class CompanionClient {
   async connect(): Promise<CompanionHello> {
     const urls = this.options.url
       ? [this.options.url]
-      : (this.options.ports ?? DEFAULT_PORTS).map((port) => `ws://127.0.0.1:${port}`);
+      : (this.options.ports ?? COMPANION_PORTS).map((port) => `ws://127.0.0.1:${port}`);
     let lastError: unknown = null;
     for (const url of urls) {
       let handshakeReached = false;
@@ -135,7 +139,7 @@ export class CompanionClient {
       }
     }
     throw new Error(
-      `Desktop companion not found. Start ezdit-companion and check the token. (${readableError(lastError)})`,
+      `Desktop companion not found. Start ezdit-companion and allow local network access if the browser asks. (${readableError(lastError)})`,
     );
   }
 

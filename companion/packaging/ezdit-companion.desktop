@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ezdit companion
+Comment=Global mouse for ezdit
+Exec=ezdit-companion
+Icon=ezdit-companion
+Terminal=false
+Categories=AudioVideo;Utility;
+Keywords=ezdit;screen recording;auto-zoom;global mouse;
+StartupNotify=false

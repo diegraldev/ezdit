@@ -5,9 +5,11 @@ import type { TelemetryTrack } from '@/engine/telemetry/types';
 import {
   AUTO_ZOOM_KEY,
   COMPANION_ENABLED_KEY,
+  COMPANION_NOT_RUNNING_MESSAGE,
   COMPANION_TOKEN_KEY,
   type CompanionProbeClient,
   createCompanionTelemetryProvider,
+  discoverCompanion,
   isAutoZoomEnabled,
   type KeyValueStorage,
   loadCompanionSettings,
@@ -48,6 +50,13 @@ describe('companion settings storage', () => {
     const storage = new MemoryStorage();
     expect(loadCompanionSettings(storage)).toEqual({ enabled: false, token: '' });
     expect(isAutoZoomEnabled(storage)).toBe(true);
+  });
+
+  it('keeps the auto-pair hint short and token-free', () => {
+    expect(COMPANION_NOT_RUNNING_MESSAGE).toBe(
+      'Companion not running — open ezdit companion from your app menu.',
+    );
+    expect(COMPANION_NOT_RUNNING_MESSAGE.toLowerCase()).not.toContain('token');
   });
 
   it('persists the enabled flag and trims the token', () => {
@@ -143,6 +152,67 @@ describe('createCompanionTelemetryProvider', () => {
     ).rejects.toThrow('companion not found');
     await expect(provider.stop()).resolves.toBeNull();
     expect(stop).not.toHaveBeenCalled();
+  });
+});
+
+describe('discoverCompanion', () => {
+  function pairResponse(token: string): Response {
+    return new Response(JSON.stringify({ token, version: 1, platform: 'linux-wayland' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  it('finds the first companion and returns its WebSocket URL', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === 'http://127.0.0.1:47824/pair') return pairResponse('ABCD-2345');
+      throw new TypeError('connection refused');
+    });
+
+    const found = await discoverCompanion({
+      ports: [47823, 47824],
+      fetcher: fetcher as unknown as typeof fetch,
+      timeoutMs: 20,
+    });
+
+    expect(found).toEqual({
+      token: 'ABCD-2345',
+      url: 'ws://127.0.0.1:47824',
+      version: 1,
+      platform: 'linux-wayland',
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores rejected and malformed responses', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(':47823')) return new Response('no', { status: 403 });
+      if (url.includes(':47824')) return new Response('{"token":""}', { status: 200 });
+      return new Response('not json', { status: 200 });
+    });
+
+    await expect(
+      discoverCompanion({
+        ports: [47823, 47824, 47825],
+        fetcher: fetcher as unknown as typeof fetch,
+        timeoutMs: 20,
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it('stops probing after the first valid companion', async () => {
+    const fetcher = vi.fn(async () => pairResponse('WXYZ-2345'));
+
+    const found = await discoverCompanion({
+      ports: [47823, 47824, 47825],
+      fetcher: fetcher as unknown as typeof fetch,
+      timeoutMs: 20,
+    });
+
+    expect(found?.token).toBe('WXYZ-2345');
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
 

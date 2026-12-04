@@ -9,6 +9,7 @@
  */
 
 import {
+  COMPANION_PORTS,
   CompanionClient,
   type CompanionClientOptions,
   type CompanionProviderOptions,
@@ -20,8 +21,13 @@ import type { TelemetryProvider } from '@/recorder/types';
 
 export const COMPANION_TOKEN_KEY = 'ezdit.companion.token';
 export const COMPANION_ENABLED_KEY = 'ezdit.companion.enabled';
+/** Short user-facing hint when auto-pair cannot find a running companion. */
+export const COMPANION_NOT_RUNNING_MESSAGE =
+  'Companion not running — open ezdit companion from your app menu.';
 /** Per-recording auto-zoom preference, read by the media library when a take lands. */
 export const AUTO_ZOOM_KEY = 'ezdit.recording.autoZoom';
+/** How long a single `/pair` probe may take before moving to the next port. */
+const DISCOVERY_TIMEOUT_MS = 350;
 
 /** The small slice of `localStorage` these helpers need. */
 export interface KeyValueStorage {
@@ -87,6 +93,74 @@ export function saveAutoZoomEnabled(
   storage: KeyValueStorage | null = defaultStorage(),
 ): void {
   writeItem(storage, AUTO_ZOOM_KEY, enabled ? 'true' : 'false');
+}
+
+export interface DiscoveredCompanion {
+  token: string;
+  url: string;
+  version: number;
+  platform: string;
+}
+
+export interface CompanionDiscoveryOptions {
+  ports?: readonly number[];
+  timeoutMs?: number;
+  /** Test seam. Defaults to the browser's `fetch`. */
+  fetcher?: typeof fetch;
+}
+
+function isPairPayload(
+  value: unknown,
+): value is { token: string; version: number; platform?: unknown } {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.token === 'string' &&
+    record.token.trim().length > 0 &&
+    typeof record.version === 'number'
+  );
+}
+
+/**
+ * Ask a running companion for its pairing token over the same loopback port.
+ *
+ * The companion only answers `GET /pair` for the editor origins it already
+ * trusts, so the token never becomes readable by a random website. This is what
+ * removes the copy/paste step: ezdit probes the same 47823–47832 range it uses
+ * for the socket and stores the token it finds.
+ */
+export async function discoverCompanion(
+  options: CompanionDiscoveryOptions = {},
+): Promise<DiscoveredCompanion | null> {
+  const fetcher = options.fetcher ?? (typeof fetch === 'function' ? fetch : null);
+  if (!fetcher) return null;
+  const ports = options.ports ?? COMPANION_PORTS;
+  const timeoutMs = options.timeoutMs ?? DISCOVERY_TIMEOUT_MS;
+
+  for (const port of ports) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetcher(`http://127.0.0.1:${port}/pair`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!response.ok) continue;
+      const payload: unknown = await response.json();
+      if (!isPairPayload(payload)) continue;
+      return {
+        token: payload.token.trim(),
+        url: `ws://127.0.0.1:${port}`,
+        version: payload.version,
+        platform: typeof payload.platform === 'string' ? payload.platform : '',
+      };
+    } catch {
+      // Connection refused, CORS rejection or timeout: try the next port.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
 }
 
 export interface CompanionTelemetryConfig {
@@ -194,7 +268,7 @@ export async function testCompanionConnection(
 ): Promise<CompanionConnectionResult> {
   const token = options.token.trim();
   if (!token) {
-    return { ok: false, message: 'Enter the pairing token shown by ezdit-companion.' };
+    return { ok: false, message: COMPANION_NOT_RUNNING_MESSAGE };
   }
   const create =
     options.createClient ?? ((config: CompanionClientOptions) => new CompanionClient(config));

@@ -4,6 +4,7 @@
 //! written anywhere.
 
 use std::fs;
+#[cfg(unix)]
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -46,7 +47,7 @@ pub fn tokens_match(expected: &str, provided: &str) -> bool {
     diff == 0
 }
 
-fn config_dir() -> Option<PathBuf> {
+pub(crate) fn config_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("ezdit-companion"))

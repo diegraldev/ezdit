@@ -15,6 +15,7 @@ use std::sync::Arc;
 use crate::hub::Hub;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Backend {
     Evdev,
     Rdev,
@@ -101,4 +102,27 @@ pub fn desktop_hint() -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Permission guidance shared by the terminal and the panel's error tooltip.
+pub fn permission_hint() -> &'static str {
+    #[cfg(target_os = "linux")]
+    {
+        "Linux: your user must be able to read /dev/input/event*.\n\
+         Run `sudo usermod -aG input $USER`, then log out and back in.\n\
+         On Wayland this is the only way to observe clicks in other apps."
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macOS: grant Accessibility permission in System Settings →\n\
+         Privacy & Security → Accessibility, then restart the companion."
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Windows: no extra permission is required."
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        "This platform has no supported input backend."
+    }
 }
