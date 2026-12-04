@@ -1,0 +1,547 @@
+/**
+ * Pure geometry for direct manipulation in the preview.
+ *
+ * Every function here is framework-free and unit-tested. Coordinates are project pixels
+ * (1920x1080 by default) unless a `Viewport` conversion is done by the caller.
+ */
+import type { Clip, Project, Transform } from '@/state/schema';
+
+const DEG = Math.PI / 180;
+
+/** Smallest effective (rendered) edge length during a free resize, in project pixels. */
+export const MIN_SIZE = 32;
+
+export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+export const RESIZE_HANDLES: readonly ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The subset of a clip the overlay needs to hit-test and draw. */
+export interface SelectableClip {
+  id: string;
+  transform: Transform;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+function safeScale(transform: Transform): number {
+  return Number.isFinite(transform.scale) && transform.scale > 0 ? transform.scale : 1;
+}
+
+export function clipCenter(transform: Transform): Point {
+  return { x: transform.x + transform.width / 2, y: transform.y + transform.height / 2 };
+}
+
+/** Rendered rectangle before rotation. `scale` grows the box around its centre. */
+export function effectiveRect(transform: Transform): Rect {
+  const center = clipCenter(transform);
+  const scale = safeScale(transform);
+  const width = transform.width * scale;
+  const height = transform.height * scale;
+  return { x: center.x - width / 2, y: center.y - height / 2, width, height };
+}
+
+/** Axis-aligned bounding box of a rotated, scaled clip. */
+export function boundsOf(transform: Transform): Rect {
+  if (!transform.rotation) return effectiveRect(transform);
+  const corners = clipCorners(transform);
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const corner of corners) {
+    minX = Math.min(minX, corner.x);
+    minY = Math.min(minY, corner.y);
+    maxX = Math.max(maxX, corner.x);
+    maxY = Math.max(maxY, corner.y);
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+export function unionBounds(transforms: readonly Transform[]): Rect | null {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const transform of transforms) {
+    const bounds = boundsOf(transform);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.width);
+    maxY = Math.max(maxY, bounds.y + bounds.height);
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/** Corners in world space: top-left, top-right, bottom-right, bottom-left. */
+export function clipCorners(transform: Transform): [Point, Point, Point, Point] {
+  const center = clipCenter(transform);
+  const rect = effectiveRect(transform);
+  const halfWidth = rect.width / 2;
+  const halfHeight = rect.height / 2;
+  const rad = transform.rotation * DEG;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const corner = (x: number, y: number): Point => ({
+    x: center.x + x * cos - y * sin,
+    y: center.y + x * sin + y * cos,
+  });
+  return [
+    corner(-halfWidth, -halfHeight),
+    corner(halfWidth, -halfHeight),
+    corner(halfWidth, halfHeight),
+    corner(-halfWidth, halfHeight),
+  ];
+}
+
+export function pointInClip(transform: Transform, point: Point): boolean {
+  const center = clipCenter(transform);
+  const rad = -transform.rotation * DEG;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = point.x - center.x;
+  const dy = point.y - center.y;
+  const localX = dx * cos - dy * sin;
+  const localY = dx * sin + dy * cos;
+  const rect = effectiveRect(transform);
+  return Math.abs(localX) <= rect.width / 2 && Math.abs(localY) <= rect.height / 2;
+}
+
+/** First clip under the point. Callers pass clips in top-most-first order. */
+export function hitTestClips(
+  clips: readonly SelectableClip[],
+  point: Point,
+): SelectableClip | undefined {
+  for (const clip of clips) {
+    if (pointInClip(clip.transform, point)) return clip;
+  }
+  return undefined;
+}
+
+export function translateTransform(transform: Transform, dx: number, dy: number): Transform {
+  return { ...transform, x: transform.x + dx, y: transform.y + dy };
+}
+
+export interface ResizeOptions {
+  /** Shift: keep the original width/height ratio. */
+  keepAspect?: boolean;
+  /** Alt: resize around the centre instead of anchoring the opposite edge. */
+  fromCenter?: boolean;
+  minSize?: number;
+}
+
+function normalizeRotation(rotation: number): number {
+  const wrapped = (((rotation + 180) % 360) + 360) % 360;
+  return wrapped - 180;
+}
+
+/**
+ * Resize from one of eight handles. `delta` is the pointer movement in world pixels since the
+ * gesture started. Widths and heights stay unscaled; `scale` is untouched.
+ */
+export function resizeTransform(
+  original: Transform,
+  handle: ResizeHandle,
+  delta: Point,
+  options: ResizeOptions = {},
+): Transform {
+  const scale = safeScale(original);
+  const rad = original.rotation * DEG;
+  const ux = Math.cos(rad);
+  const uy = Math.sin(rad);
+  const vx = -Math.sin(rad);
+  const vy = Math.cos(rad);
+  const du = delta.x * ux + delta.y * uy;
+  const dv = delta.x * vx + delta.y * vy;
+
+  const sx =
+    handle === 'e' || handle === 'ne' || handle === 'se'
+      ? 1
+      : handle === 'w' || handle === 'nw' || handle === 'sw'
+        ? -1
+        : 0;
+  const sy =
+    handle === 's' || handle === 'se' || handle === 'sw'
+      ? 1
+      : handle === 'n' || handle === 'ne' || handle === 'nw'
+        ? -1
+        : 0;
+
+  const min = options.minSize ?? MIN_SIZE;
+  const factor = options.fromCenter ? 2 : 1;
+  const baseWidth = Math.max(original.width * scale, 1);
+  const baseHeight = Math.max(original.height * scale, 1);
+  let width = baseWidth + sx * du * factor;
+  let height = baseHeight + sy * dv * factor;
+  if (sx === 0) width = baseWidth;
+  if (sy === 0) height = baseHeight;
+
+  const ratio = baseHeight / baseWidth;
+  if (options.keepAspect) {
+    if (sx !== 0 && sy !== 0) {
+      const kx = width / baseWidth;
+      const ky = height / baseHeight;
+      const k = Math.abs(kx - 1) >= Math.abs(ky - 1) ? kx : ky;
+      width = baseWidth * k;
+      height = baseHeight * k;
+    } else if (sx !== 0) {
+      height = width * ratio;
+    } else if (sy !== 0) {
+      width = height / ratio;
+    }
+    const k = Math.max(
+      width / baseWidth,
+      height / baseHeight,
+      min / baseWidth,
+      min / baseHeight,
+      0.01,
+    );
+    width = baseWidth * k;
+    height = baseHeight * k;
+  } else {
+    width = Math.max(min, width);
+    height = Math.max(min, height);
+  }
+
+  const shiftU = options.fromCenter ? 0 : (sx * (width - baseWidth)) / 2;
+  const shiftV = options.fromCenter ? 0 : (sy * (height - baseHeight)) / 2;
+  const center = clipCenter(original);
+  const centerX = center.x + shiftU * ux + shiftV * vx;
+  const centerY = center.y + shiftU * uy + shiftV * vy;
+
+  return {
+    ...original,
+    x: centerX - width / 2 / scale,
+    y: centerY - height / 2 / scale,
+    width: width / scale,
+    height: height / scale,
+  };
+}
+
+export interface RotateOptions {
+  /** Shift: snap to `snapStep` degrees. */
+  snap?: boolean;
+  snapStep?: number;
+}
+
+export function pointerAngle(center: Point, point: Point): number {
+  return Math.atan2(point.y - center.y, point.x - center.x) / DEG;
+}
+
+/** Rotation follows the pointer around the clip centre; Shift snaps to 15° by default. */
+export function rotateTransform(
+  original: Transform,
+  start: Point,
+  current: Point,
+  options: RotateOptions = {},
+): Transform {
+  const center = clipCenter(original);
+  const delta = pointerAngle(center, current) - pointerAngle(center, start);
+  let rotation = original.rotation + delta;
+  if (options.snap) {
+    const step = options.snapStep ?? 15;
+    rotation = Math.round(rotation / step) * step;
+  }
+  return { ...original, rotation: normalizeRotation(rotation) };
+}
+
+export interface SnapGuide {
+  axis: 'x' | 'y';
+  /** World position of the guide line. */
+  position: number;
+}
+
+export interface SnapOptions {
+  canvas: Size;
+  /** Other clips, as axis-aligned boxes. */
+  targets?: readonly Rect[];
+  /** Snap distance in world pixels (callers divide a screen threshold by viewport scale). */
+  threshold: number;
+}
+
+export interface SnapResult {
+  dx: number;
+  dy: number;
+  guides: SnapGuide[];
+}
+
+function nearestDelta(
+  values: readonly number[],
+  targets: readonly number[],
+  threshold: number,
+): { delta: number; line: number } | null {
+  let best: { delta: number; line: number } | null = null;
+  for (const value of values) {
+    for (const target of targets) {
+      const delta = target - value;
+      if (Math.abs(delta) > threshold) continue;
+      if (!best || Math.abs(delta) < Math.abs(best.delta)) best = { delta, line: target };
+    }
+  }
+  return best;
+}
+
+/**
+ * Snap a moving box to canvas edges/centre and to other clips' edges/centres.
+ * Returns the correction to apply plus the lines to draw.
+ */
+export function snapBounds(bounds: Rect, options: SnapOptions): SnapResult {
+  const xs = [bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width];
+  const ys = [bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height];
+  const targetXs = [0, options.canvas.width / 2, options.canvas.width];
+  const targetYs = [0, options.canvas.height / 2, options.canvas.height];
+  for (const target of options.targets ?? []) {
+    targetXs.push(target.x, target.x + target.width / 2, target.x + target.width);
+    targetYs.push(target.y, target.y + target.height / 2, target.y + target.height);
+  }
+
+  const x = nearestDelta(xs, targetXs, options.threshold);
+  const y = nearestDelta(ys, targetYs, options.threshold);
+  const guides: SnapGuide[] = [];
+  if (x) guides.push({ axis: 'x', position: x.line });
+  if (y) guides.push({ axis: 'y', position: y.line });
+  return { dx: x?.delta ?? 0, dy: y?.delta ?? 0, guides };
+}
+
+export function rectFromPoints(a: Point, b: Point): Rect {
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    width: Math.abs(a.x - b.x),
+    height: Math.abs(a.y - b.y),
+  };
+}
+
+export function rectCorners(rect: Rect): Point[] {
+  return [
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+    { x: rect.x, y: rect.y + rect.height },
+  ];
+}
+
+function polygonAxes(polygon: readonly Point[]): Point[] {
+  const axes: Point[] = [];
+  for (let index = 0; index < polygon.length; index += 1) {
+    const current = polygon[index];
+    const next = polygon[(index + 1) % polygon.length];
+    if (!current || !next) continue;
+    const edgeX = next.x - current.x;
+    const edgeY = next.y - current.y;
+    const length = Math.hypot(edgeX, edgeY);
+    if (length < 1e-6) continue;
+    axes.push({ x: -edgeY / length, y: edgeX / length });
+  }
+  return axes;
+}
+
+function projectPolygon(polygon: readonly Point[], axis: Point): { min: number; max: number } {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const point of polygon) {
+    const value = point.x * axis.x + point.y * axis.y;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  return { min, max };
+}
+
+/** Separating-axis test for two convex polygons (rotated clips vs. the marquee). */
+export function polygonsIntersect(a: readonly Point[], b: readonly Point[]): boolean {
+  for (const axis of [...polygonAxes(a), ...polygonAxes(b)]) {
+    const projectedA = projectPolygon(a, axis);
+    const projectedB = projectPolygon(b, axis);
+    if (projectedA.max < projectedB.min || projectedB.max < projectedA.min) return false;
+  }
+  return true;
+}
+
+/** Clip ids whose rotated footprint overlaps the marquee. */
+export function marqueeSelection(clips: readonly SelectableClip[], marquee: Rect): string[] {
+  if (marquee.width < 0.5 && marquee.height < 0.5) return [];
+  const frame = rectCorners(marquee);
+  return clips
+    .filter((clip) => polygonsIntersect(clipCorners(clip.transform), frame))
+    .map((clip) => clip.id);
+}
+
+/** Visible, editable video clips at `time`, top-most first (project track order). */
+export function visibleClips(project: Project, time: number): Clip[] {
+  const clips: Clip[] = [];
+  for (const track of project.tracks) {
+    if (track.kind !== 'video' || track.locked || track.muted) continue;
+    for (const clip of track.clips) {
+      if (time >= clip.start && time < clip.start + clip.duration) clips.push(clip);
+    }
+  }
+  return clips;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Zoom focus
+
+export const MIN_ZOOM = 1;
+export const MAX_ZOOM = 4;
+
+/** Authored zoom segment. Optional on `Project` today; WS-7 owns the real contract. */
+export interface ZoomSegment {
+  id: string;
+  /** Timeline seconds. */
+  start: number;
+  end: number;
+  scale: number;
+  /** Fixed focus point, normalised to the project canvas (0..1). */
+  focusX: number;
+  focusY: number;
+}
+
+function isZoomSegment(value: unknown): value is ZoomSegment {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    Number.isFinite(candidate.start) &&
+    Number.isFinite(candidate.end) &&
+    Number.isFinite(candidate.scale) &&
+    Number.isFinite(candidate.focusX) &&
+    Number.isFinite(candidate.focusY)
+  );
+}
+
+/** Read `project.zooms` defensively; the field is optional and may be absent. */
+export function readZooms(project: unknown): ZoomSegment[] {
+  if (!project || typeof project !== 'object') return [];
+  const zooms = (project as { zooms?: unknown }).zooms;
+  if (!Array.isArray(zooms)) return [];
+  return zooms.filter(isZoomSegment).map((zoom) => ({
+    id: zoom.id,
+    start: zoom.start,
+    end: zoom.end,
+    scale: clamp(zoom.scale, MIN_ZOOM, MAX_ZOOM),
+    focusX: clamp(zoom.focusX, 0, 1),
+    focusY: clamp(zoom.focusY, 0, 1),
+  }));
+}
+
+export function activeZoom(zooms: readonly ZoomSegment[], time: number): ZoomSegment | undefined {
+  return zooms.find((zoom) => time >= zoom.start && time < zoom.end);
+}
+
+/** World rectangle that the zoomed camera shows. */
+export function zoomedArea(zoom: ZoomSegment, canvas: Size): Rect {
+  const scale = Math.max(zoom.scale, MIN_ZOOM);
+  const width = canvas.width / scale;
+  const height = canvas.height / scale;
+  return {
+    x: zoom.focusX * canvas.width - width / 2,
+    y: zoom.focusY * canvas.height - height / 2,
+    width,
+    height,
+  };
+}
+
+/** Keep the framed area inside the canvas, so the preview never shows empty space. */
+export function clampZoomFocus(focus: Point, scale: number, canvas: Size): Point {
+  const factor = Math.max(scale, MIN_ZOOM);
+  const halfWidth = canvas.width / factor / 2;
+  const halfHeight = canvas.height / factor / 2;
+  const minX = halfWidth / canvas.width;
+  const minY = halfHeight / canvas.height;
+  return {
+    x: clamp(focus.x, minX, 1 - minX),
+    y: clamp(focus.y, minY, 1 - minY),
+  };
+}
+
+/** Wheel over the zoom rectangle: up (negative delta) zooms in, clamped to 1x–4x. */
+export function zoomScaleFromWheel(scale: number, deltaY: number): number {
+  const next = scale * Math.exp(-deltaY * 0.0015);
+  return clamp(Number(next.toFixed(2)), MIN_ZOOM, MAX_ZOOM);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Webcam bubble presets
+
+export type BubbleCorner = 'nw' | 'ne' | 'sw' | 'se';
+
+export const BUBBLE_CORNERS: readonly BubbleCorner[] = ['nw', 'ne', 'sw', 'se'];
+
+export const BUBBLE_MARGIN = 48;
+
+export function bubblePreset(
+  canvas: Size,
+  size: Size,
+  corner: BubbleCorner,
+  margin = BUBBLE_MARGIN,
+): Rect {
+  const x = corner === 'nw' || corner === 'sw' ? margin : canvas.width - size.width - margin;
+  const y = corner === 'nw' || corner === 'ne' ? margin : canvas.height - size.height - margin;
+  return { x, y, width: size.width, height: size.height };
+}
+
+export interface BubbleSnap {
+  dx: number;
+  dy: number;
+  corner: BubbleCorner;
+}
+
+/** Snap a dragged bubble to the nearest inset corner when it gets close. */
+export function snapBubbleCorner(
+  bounds: Rect,
+  canvas: Size,
+  threshold: number,
+  margin = BUBBLE_MARGIN,
+): BubbleSnap | null {
+  let best: BubbleSnap | null = null;
+  for (const corner of BUBBLE_CORNERS) {
+    const preset = bubblePreset(
+      canvas,
+      { width: bounds.width, height: bounds.height },
+      corner,
+      margin,
+    );
+    const dx = preset.x - bounds.x;
+    const dy = preset.y - bounds.y;
+    if (Math.abs(dx) > threshold || Math.abs(dy) > threshold) continue;
+    if (!best || Math.abs(dx) + Math.abs(dy) < Math.abs(best.dx) + Math.abs(best.dy)) {
+      best = { dx, dy, corner };
+    }
+  }
+  return best;
+}
+
+/** Move a bubble to a corner preset, keeping its current size and rotation. */
+export function placeBubble(
+  transform: Transform,
+  canvas: Size,
+  corner: BubbleCorner,
+  margin = BUBBLE_MARGIN,
+): Transform {
+  const rect = effectiveRect(transform);
+  const preset = bubblePreset(canvas, { width: rect.width, height: rect.height }, corner, margin);
+  return {
+    ...transform,
+    x: preset.x + preset.width / 2 - transform.width / 2,
+    y: preset.y + preset.height / 2 - transform.height / 2,
+  };
+}
