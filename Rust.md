@@ -907,7 +907,7 @@ PR: <URL>
 | T2.1  | todo  |                 |                                                                                     |
 | T2.2a | todo  |                 |                                                                                     |
 | T2.2b | todo  |                 |                                                                                     |
-| T2.3  | todo  |                 |                                                                                     |
+| T2.3  | done  | #70 (`e5569b2`) | cpal playback, realtime no-alloc mixer, atomic clock, offline 48kHz mixdown         |
 | T2.4  | todo  |                 |                                                                                     |
 | T2.5C | todo  |                 |                                                                                     |
 | T2.5L | todo  |                 |                                                                                     |
