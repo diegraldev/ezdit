@@ -564,7 +564,11 @@ mod tests {
     }
 
     impl InputBackend for FakeBackend {
-        fn start(&mut self, sink: InputSink) -> Result<(), InputError> {
+        fn start_at(
+            &mut self,
+            _origin: std::time::Instant,
+            sink: InputSink,
+        ) -> Result<(), InputError> {
             self.sink = Some(sink);
             Ok(())
         }
@@ -577,6 +581,10 @@ mod tests {
 
         fn permissions(&self) -> Vec<(PermissionKind, PermissionStatus)> {
             vec![(PermissionKind::Accessibility, PermissionStatus::Granted)]
+        }
+
+        fn origin(&self) -> Option<std::time::Instant> {
+            None
         }
     }
 
@@ -655,7 +663,11 @@ mod tests {
         }));
         struct SharedBackend(Arc<Mutex<FakeBackend>>);
         impl InputBackend for SharedBackend {
-            fn start(&mut self, sink: InputSink) -> Result<(), InputError> {
+            fn start_at(
+                &mut self,
+                _origin: std::time::Instant,
+                sink: InputSink,
+            ) -> Result<(), InputError> {
                 self.0.lock().expect("backend lock").sink = Some(sink);
                 Ok(())
             }
@@ -667,6 +679,9 @@ mod tests {
             }
             fn permissions(&self) -> Vec<(PermissionKind, PermissionStatus)> {
                 Vec::new()
+            }
+            fn origin(&self) -> Option<std::time::Instant> {
+                None
             }
         }
         let shared = SharedBackend(Arc::clone(&backend));

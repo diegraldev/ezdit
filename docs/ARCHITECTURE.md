@@ -789,6 +789,12 @@ compositor.render(&scene, &frames, &options, &target)?; // preview texture or of
 - `next_render_scale` steps preview resolution through `1 / 0.85 / 0.7 / 0.55` from the measured
   compositor frame time; export always renders at project resolution.
 
+Global input is session-scoped: `ezdit_input::InputSession::start_at(origin, sink)` installs the
+hooks and stamps every event's `t` in seconds from `origin`, which the recorder passes as the
+capture clock's instant. `stop()` drops the sink, so no events reach the app outside a take.
+`ezdit_input::probe_permissions()` reports macOS Accessibility/Input Monitoring and Linux
+`/dev/input` access, and `PermissionKind::fix()` returns the one-sentence remedy.
+
 ### Conventions
 
 - Pure crates use `#![forbid(unsafe_code)]`; `unsafe` is limited to FFI modules with `// SAFETY:`.
