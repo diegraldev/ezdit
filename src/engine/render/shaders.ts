@@ -207,7 +207,6 @@ uniform sampler2D u_texture;
 uniform vec2 u_size;         // content size in device pixels
 uniform float u_radius;      // device pixels
 uniform float u_opacity;
-uniform float u_dim;         // fade toward black, 0..1
 uniform float u_expand;
 uniform float u_shadowAlpha;
 uniform float u_shadowBlur;
@@ -240,7 +239,7 @@ float shapeDistance(vec2 p, vec2 size, float radius, int kind) {
     return roundedBox(p, size * 0.5, r);
   }
   if (kind == 3) return roundedBox(p, size * 0.5, 0.0);
-  if (kind == 4) return -1.0;
+  if (kind == 4) return roundedBox(p, size * 0.5, 0.0);
   return roundedBox(p, size * 0.5, min(radius, shortSide * 0.5));
 }
 
@@ -259,7 +258,6 @@ void main() {
   vec2 uv = u_uvRect.xy + contentUv * u_uvRect.zw;
   vec4 texel = texture(u_texture, uv);
   vec3 straight = texel.a > 0.0001 ? texel.rgb / texel.a : vec3(0.0);
-  straight *= u_dim;
   float contentAlpha = texel.a * mask * u_opacity;
   vec3 contentRgb = straight * contentAlpha;
 
@@ -273,6 +271,10 @@ void main() {
   if (u_frame > 0) {
     float frameDistance = roundedBox(p, outerHalf, outerRadius);
     frameMask = 1.0 - smoothstep(-0.75, 0.75, frameDistance);
+    // Keep the bezel as a ring: the content area stays fully transparent so a
+    // semi-transparent clip does not tint with the frame colour.
+    float contentDistance = roundedBox(p, u_size * 0.5, radius);
+    frameMask *= smoothstep(-0.75, 0.75, contentDistance);
     float bar = max(u_framePad, 1.0);
 
     if (u_frame == 1 || u_frame == 2) {
@@ -378,14 +380,9 @@ in vec2 v_uv;
 uniform sampler2D u_texture;
 uniform vec2 u_velocity;      // normalized UV offset at half a frame
 uniform vec2 u_resolution;    // device pixels
-uniform vec4 u_spotlight;     // centre px (x, y), radiusX px, radiusY px
-uniform vec4 u_spotlight2;    // feather px, dim 0..1, shape (0 rect, 1 circle), enabled
+uniform vec3 u_spotlight;     // centre px (x, y), radius px
+uniform vec3 u_spotlightMeta; // feather px, dim 0..1, enabled
 out vec4 out_color;
-
-float roundedBox(vec2 p, vec2 halfSize, float radius) {
-  vec2 q = abs(p) - halfSize + radius;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-}
 
 vec4 motionBlurred(vec2 uv) {
   if (dot(u_velocity, u_velocity) < 1e-12) return texture(u_texture, uv);
@@ -402,21 +399,13 @@ vec4 motionBlurred(vec2 uv) {
 
 void main() {
   vec4 base = motionBlurred(v_uv);
-  if (u_spotlight2.w < 0.5) {
+  if (u_spotlightMeta.z < 0.5) {
     out_color = base;
     return;
   }
 
-  vec2 p = v_uv * u_resolution - u_spotlight.xy;
-  float distanceToFocus;
-  if (u_spotlight2.z > 0.5) {
-    distanceToFocus = length(p) - u_spotlight.z;
-  } else {
-    vec2 halfSize = u_spotlight.zw;
-    distanceToFocus = roundedBox(p, halfSize, min(halfSize.x, halfSize.y) * 0.18);
-  }
-
-  float feather = max(u_spotlight2.x, 0.5);
+  float distanceToFocus = length(v_uv * u_resolution - u_spotlight.xy) - u_spotlight.z;
+  float feather = max(u_spotlightMeta.x, 0.5);
   float mask = 1.0 - smoothstep(-feather, 0.0, distanceToFocus);
   if (mask > 0.999) {
     out_color = base;
@@ -431,7 +420,7 @@ void main() {
     sum += texture(u_texture, v_uv + offset);
   }
   vec4 blurred = sum / 8.0;
-  vec3 dimmed = blurred.rgb * (1.0 - clamp(u_spotlight2.y, 0.0, 1.0));
+  vec3 dimmed = blurred.rgb * (1.0 - clamp(u_spotlightMeta.y, 0.0, 1.0));
   out_color = vec4(mix(dimmed, base.rgb, mask), 1.0);
 }
 `;

@@ -58,7 +58,6 @@ const LAYER_UNIFORMS = [
   'u_size',
   'u_radius',
   'u_opacity',
-  'u_dim',
   'u_shadowAlpha',
   'u_shadowBlur',
   'u_shadowOffset',
@@ -80,13 +79,20 @@ const POST_UNIFORMS = [
   'u_velocity',
   'u_resolution',
   'u_spotlight',
-  'u_spotlight2',
+  'u_spotlightMeta',
 ] as const;
 const FILL_UNIFORMS = ['u_color'] as const;
 const BLUR_UNIFORMS = ['u_texture', 'u_texel'] as const;
 
 const BLUR_LEVELS = 3;
 const IDENTITY_VIEWPORT: Viewport = { offsetX: 0, offsetY: 0, scale: 1 };
+
+/** Dual-Kawase levels for a 0..100 background blur; 0 means no blur pass. */
+export function blurLevelsFor(blur: number): number {
+  if (!(blur > 0.5)) return 0;
+  const strength = Math.min(Math.max(blur, 0), 100) / 100;
+  return Math.min(BLUR_LEVELS, Math.max(1, Math.round(strength * BLUR_LEVELS)));
+}
 
 /** Legacy shape used by the procedural demo scene; real frames use SceneLayer. */
 export interface LayerFrame {
@@ -334,17 +340,23 @@ export class Compositor {
     gl.bindVertexArray(this.vaos.post);
     this.bindTexture(0, program.uniforms.u_texture ?? null, texture);
     gl.uniform2f(program.uniforms.u_velocity ?? null, 0, 0);
+    gl.uniform2f(program.uniforms.u_resolution ?? null, this.width, this.height);
+    // This pass only presents the blurred background; spotlight/motion blur are
+    // applied once, when the composed scene is presented.
+    gl.uniform3f(program.uniforms.u_spotlight ?? null, 0, 0, 0);
+    gl.uniform3f(program.uniforms.u_spotlightMeta ?? null, 0, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.BLEND);
   }
 
-  private runBlur(): void {
+  private runBlur(levels: number): void {
     const gl = this.gl;
     const down = this.programs.downsample;
     const up = this.programs.upsample;
+    const count = Math.min(levels, this.blurTargets.length);
     gl.disable(gl.BLEND);
 
-    for (let level = 1; level < this.blurTargets.length; level += 1) {
+    for (let level = 1; level < count; level += 1) {
       const source = this.blurTargets[level - 1];
       const target = this.blurTargets[level];
       if (!source || !target) continue;
@@ -356,7 +368,7 @@ export class Compositor {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
-    for (let level = this.blurTargets.length - 1; level > 0; level -= 1) {
+    for (let level = count - 1; level > 0; level -= 1) {
       const source = this.blurTargets[level];
       const target = this.blurTargets[level - 1];
       if (!source || !target) continue;
@@ -391,7 +403,7 @@ export class Compositor {
           bindTarget(gl, target, this.width, this.height);
           gl.clear(gl.COLOR_BUFFER_BIT);
           this.drawBackgroundPass(scene, 2, uvRect, entry.texture);
-          this.runBlur();
+          this.runBlur(blurLevelsFor(background.blur));
           if (this.sceneTarget) bindTarget(gl, this.sceneTarget, this.width, this.height);
           this.presentTexture(target.texture);
           return;
@@ -463,7 +475,6 @@ export class Compositor {
       gl.uniform2f(program.uniforms.u_size ?? null, width, height);
       gl.uniform1f(program.uniforms.u_radius ?? null, radius);
       gl.uniform1f(program.uniforms.u_opacity ?? null, layer.opacity);
-      gl.uniform1f(program.uniforms.u_dim ?? null, 1);
       gl.uniform1f(program.uniforms.u_shadowAlpha ?? null, layer.shadowOpacity);
       gl.uniform1f(program.uniforms.u_shadowBlur ?? null, Math.max(0.001, shadowBlur));
       gl.uniform2f(program.uniforms.u_shadowOffset ?? null, 0, shadowOffsetY);
@@ -634,18 +645,11 @@ export class Compositor {
     const spotlight = scene.spotlight;
     const centerX = viewport.offsetX * this.dpr + spotlight.centerX * projectToPixels;
     const centerY = viewport.offsetY * this.dpr + spotlight.centerY * projectToPixels;
-    const radiusX = spotlight.radiusX * projectToPixels;
-    const radiusY = spotlight.radiusY * projectToPixels;
+    const radius = spotlight.radius * projectToPixels;
     const feather = spotlight.feather * projectToPixels;
-    const enabled = spotlight.enabled && spotlight.dim > 0.001 && radiusX > 0.5;
-    gl.uniform4f(program.uniforms.u_spotlight ?? null, centerX, centerY, radiusX, radiusY);
-    gl.uniform4f(
-      program.uniforms.u_spotlight2 ?? null,
-      feather,
-      spotlight.dim,
-      spotlight.shape,
-      enabled ? 1 : 0,
-    );
+    const enabled = spotlight.enabled && spotlight.dim > 0.001 && radius > 0.5;
+    gl.uniform3f(program.uniforms.u_spotlight ?? null, centerX, centerY, radius);
+    gl.uniform3f(program.uniforms.u_spotlightMeta ?? null, feather, spotlight.dim, enabled ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.BLEND);
   }

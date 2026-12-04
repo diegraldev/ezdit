@@ -1,6 +1,8 @@
 import { produce } from 'immer';
 import type { ZoomSegment } from '@/engine/autoedit/types';
 
+export type { ZoomEase, ZoomFocusMode, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
+
 export const PROJECT_VERSION = 1;
 
 export type TrackKind = 'video' | 'audio';
@@ -51,6 +53,10 @@ export interface ClipEffects {
   cursor: boolean;
   /** 0..1, adds directional blur while the layer moves. */
   motionBlur: number;
+  /** Remove the webcam background with the on-device matte. Optional; defaults to off. */
+  matte?: boolean;
+  /** 0..1 matte edge softness. Optional; defaults to 0.35. */
+  matteSoftness?: number;
 }
 
 /** Shape of a webcam (or any layer) mask. */
@@ -198,12 +204,22 @@ export interface CaptionWord {
   end: number;
 }
 
+export interface CaptionStyle {
+  font: 'sans' | 'serif' | 'mono';
+  /** Font size in project pixels (1080p reference). */
+  size: number;
+  position: 'top' | 'middle' | 'bottom';
+  /** Emphasise the word currently being spoken. */
+  highlightWord: boolean;
+}
+
 export interface Caption {
   id: string;
   start: number;
   end: number;
   text: string;
   words: CaptionWord[];
+  style?: CaptionStyle;
 }
 
 export interface Project {

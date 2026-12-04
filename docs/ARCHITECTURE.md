@@ -166,30 +166,44 @@ and exported frames; the only difference is the output size and whether a viewpo
 ### API
 
 ```ts
-import { Compositor } from '@/engine/render/compositor';
+import { Compositor, createLeasedFrameSource, renderFrame } from '@/engine/render';
 import type { FrameSource } from '@/engine/render/types';
 
 interface FrameSource {
   getFrame(assetId: string, sourceTime: number): TexImageSource | null;
-  frameKey?(assetId: string, sourceTime: number): string | number;
+  frameKey?(assetId: string, sourceTime: number): string | number | undefined;
 }
 
+// Preview: own the compositor for the canvas lifetime.
 const compositor = new Compositor(canvas); // HTMLCanvasElement | OffscreenCanvas
 compositor.resize(cssWidth, cssHeight, dpr);
 compositor.render(project, time, frameSource, { viewport }); // deterministic
+
+// Offline export/thumbnail: one cached compositor per canvas.
+renderFrame(canvas, project, time, frameSource, { width, height, dpr: 1 });
 ```
 
 - `render(project, t, frameSource)` is a pure function of the project, time and frames. It never reads
   wall-clock time or playback state, so export can iterate `index / fps` offline.
+- `createLeasedFrameSource(() => provider)` adapts `FrameProvider.getFrameLease` (WS-2) to the
+  synchronous `FrameSource` API: it pins the current frame, decodes at most one frame per asset at a
+  time, keeps the last good frame while seeking, and reports a new `frameKey` only when a fresh lease
+  lands. `createCompositeFrameSource(demo, media)` keeps the procedural demo fixtures visible while a
+  real asset is missing.
 - `FrameSource` is the media-engine seam: `assetId` is `clip.mediaId ?? clip.id` (or
   `background.assetId ?? background.url`). `sourceTime` is already mapped through
   `timelineToSource`. Return `null` while a frame is not ready; the last uploaded frame is reused.
   Provide `frameKey` when a source mutates in place (e.g. a canvas); otherwise a new `VideoFrame`
   object per frame is the change signal.
-- `resize` takes CSS pixels plus DPR, capped at 2 by the preview. Export creates the compositor on an
+- `resize` takes CSS pixels plus DPR, capped at 2 by the preview and multiplied by an adaptive render
+  scale (`nextRenderScale`): the preview steps down to 0.85/0.7/0.55 when average compositor work
+  exceeds ~8 ms and climbs back when it stays under ~4 ms. Export creates the compositor on an
   `OffscreenCanvas` at project resolution with DPR 1 and no viewport.
-- The preview fits the project with `fitProject` and passes that viewport in. React never renders at
-  60 Hz: `PreviewCanvas` reads `transport.time` inside the single rAF loop.
+- The preview fits the project with `writeFitProject` (allocation-free) and passes that viewport in.
+  React never renders at 60 Hz: `PreviewCanvas` reads `transport.time` inside the single rAF loop.
+- Selection/gestures (WS-6) use `findSceneLayer(scene, clipId)` or `writeClipPlacement(out, project,
+  clipId, time, options, builder)`, which return the same project-space rect, rotation and radius
+  the compositor draws (after keyframes, padding and camera).
 
 ### Scene assembly
 
@@ -200,16 +214,15 @@ place, so steady-state frames allocate nothing. The stable math lives in `math.t
   corner radius. Clip keyframes animate `scale` (log-space) and `x`/`y` (linear), with the left
   keyframe's easing.
 - **Camera**: `project.zooms` (the canonical `ZoomSegment` from `engine/autoedit/types`) drives the
-  camera when present; otherwise the top-most active keyframed clip does. Focus is normalized to the
-  canvas, scale interpolates in log space, and each segment ramps between 1× at `start`, the target
-  `scale`, and 1× at `end` (`rampIn`/`rampOut`, default 0.35/0.45 s; spring is approximated by a
-  smooth ease). Velocity is a deterministic finite difference from one frame earlier. A supplied
-  `options.camera` overrides both, and `options.useKeyframeCamera: false` treats keyframes as
-  per-clip transforms instead.
-- **Spotlight**: each zoom segment can carry `spotlight` (`enabled`, `dim`, `radius`, `feather`) or the
-  project can supply a global one. It is tied to the zoom envelope, so dimming and background blur
-  fade in/out with the zoom. Radius is a fraction of the short side; feather is a fraction of the
-  radius. The shape is a circle by default, or a rounded rect when `shape: 'rect'` is supplied.
+  camera when present; otherwise the top-most active keyframed clip does. The builder calls
+  `cameraAt(zooms, undefined, t, { out })` directly, so the spring ramp, normalized focus clamping and
+  spotlight envelope are identical to WS-7 and export. Velocity is a deterministic finite difference
+  from one frame earlier. A supplied `options.camera` overrides both, and
+  `options.useKeyframeCamera: false` treats keyframes as per-clip transforms instead.
+- **Spotlight**: each zoom segment can carry `spotlight` (`enabled`, `dim`, `radius`, `feather`). It is
+  tied to the zoom envelope, so dimming and background blur fade in/out with the zoom. Radius is a
+  fraction of the visible viewport's short side; feather is a fraction of the radius. The spotlight
+  is circular.
 - **Masks**: `Clip.mask` supports `rounded`, `circle`, `square`, `rectangle` and `full`, with a
   border and feather. `mask.keyframes` morphs between shapes over `duration` seconds by blending
   SDFs, so webcam masks can animate without a shader permutation.
@@ -227,8 +240,9 @@ place, so steady-state frames allocate nothing. The stable math lives in `math.t
 
 1. **Background**: one fullscreen pass. Solid, linear or radial gradient, image/video sampled with
    object-fit cover, or one of six animated presets (`aurora`, `mesh`, `waves`, `plasma`, `sunset`,
-   `silk`). Image/video blur runs a three-level dual-Kawase chain at half resolution and composites
-   the result, roughly 0.8 ms at 1080p instead of a naive multi-pass blur.
+   `silk`). Image/video blur runs a dual-Kawase chain at half resolution (1–3 levels scaled by
+   `background.blur`) and composites the result, roughly 0.8 ms at 1080p instead of a naive
+   multi-pass blur.
 2. **Layers**: one draw call per visible clip, bottom track first. The vertex shader expands the quad
    for the shadow and device frame; the fragment shader computes the shape SDF (rounded rect, circle,
    rounded square, rectangle or full), morph blend, mask feather/border, soft shadow SDF, crop/cover
@@ -256,8 +270,8 @@ steady-state loop.
   `duration?: number`, `padding?: number`.
 - `Clip.crop?: CropRect`, `Clip.shadow?: Shadow`, `Clip.mask?: MaskStyle`,
   `Clip.frame?: DeviceFrame`.
-- `Project.zooms` uses the canonical `ZoomSegment` type from `engine/autoedit/types`.
-  `Project.spotlight` is read structurally so a project-wide default does not block WS-7.
+- `Project.zooms` uses the canonical `ZoomSegment` type from `engine/autoedit/types`; there is no
+  second renderer-only zoom type.
 - `Project.blurs?: BlurBlock[]` stores timeline redaction blocks. A block carries `start`,
   `duration`, a normalized centre/size, rotation, strength, feather, corner radius, `follow`
   (`fixed | cursor | zoom`) and an optional entry/exit `fade`. `engine/effects/blur.ts` resolves a

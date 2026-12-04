@@ -1,3 +1,4 @@
+import type { CameraState } from '@/engine/autoedit/types';
 import { timelineToSource } from '@/engine/media/time';
 import type {
   Background,
@@ -16,17 +17,15 @@ import {
   smoothstep,
   writeCamera,
   writeZoomCamera,
-  type ZoomState,
 } from './math';
 import {
   type BuildSceneOptions,
   type Camera,
+  type ClipPlacement,
   identityCamera,
-  type RenderProject,
   type Scene,
   type SceneBackground,
   type SceneLayer,
-  type SpotlightSettings,
 } from './types';
 
 const PRESET_INDEX: Record<string, number> = {
@@ -215,11 +214,14 @@ export function framePadFor(frame: string | undefined, width: number, height: nu
   return Math.max(6, shortSide * factor);
 }
 
-/** Screen-space spotlight derived from the active zoom segment. */
+/**
+ * Screen-space spotlight derived from the active zoom segment. Canonical
+ * `ZoomSpotlight.radius` is a fraction of the visible viewport's short side and
+ * `feather` is a fraction of that radius; both map to canvas pixels here.
+ */
 export function writeSpotlight(
   scene: Scene,
-  settings: SpotlightSettings | undefined,
-  weight: number,
+  spotlight: CameraState['spotlight'] | null,
   camera: Camera,
   canvasWidth: number,
   canvasHeight: number,
@@ -230,28 +232,24 @@ export function writeSpotlight(
   target.enabled = false;
   target.centerX = canvasWidth / 2;
   target.centerY = canvasHeight / 2;
-  target.radiusX = 0;
-  target.radiusY = 0;
+  target.radius = 0;
   target.feather = 0;
   target.dim = 0;
-  target.shape = 1;
+  if (!spotlight) return;
 
-  const dim = clamp(settings?.dim ?? 0.55, 0, 1) * clamp(weight, 0, 1);
-  if (!settings || settings.enabled === false || dim <= 0.001) return;
+  const dim = clamp(spotlight.intensity, 0, 1);
+  if (dim <= 0.001) return;
 
   const shortSide = Math.min(canvasWidth, canvasHeight);
-  const radiusFraction = clamp(settings.radius ?? 0.42, 0.02, 2);
-  const radius = radiusFraction * shortSide;
-  const shape = settings.shape === 'rect' ? 0 : 1;
+  const radius = clamp(spotlight.radius, 0, 1) * shortSide;
+  if (radius <= 0.5) return;
+
   target.enabled = true;
   target.centerX = canvasWidth / 2 + (focusX - camera.centerX) * camera.scale;
   target.centerY = canvasHeight / 2 + (focusY - camera.centerY) * camera.scale;
-  target.radiusX = shape === 0 ? radius * 1.35 : radius;
-  target.radiusY = radius;
-  // Canonical ZoomSpotlight feather is a fraction of the radius.
-  target.feather = clamp(settings.feather ?? 0.3, 0.001, 1) * radiusFraction * shortSide;
+  target.radius = radius;
+  target.feather = Math.max(0.5, clamp(spotlight.feather, 0, 1) * radius);
   target.dim = dim;
-  target.shape = shape;
 }
 
 export interface CrossfadeWindow {
@@ -401,8 +399,13 @@ function writeBackground(scene: Scene, project: Project, time: number): void {
   target.blur = clamp(background.blur ?? 0, 0, 100);
 }
 
-function writeLayer(
-  layer: SceneLayer,
+/**
+ * Project-space placement for one clip: transform (with keyframes), composition
+ * padding, then the camera. Shared by the renderer and the selection model so
+ * handles always sit exactly on the rendered pixels.
+ */
+function writePlacement(
+  out: ClipPlacement,
   clip: Clip,
   time: number,
   useKeyframes: boolean,
@@ -410,8 +413,7 @@ function writeLayer(
   camera: Camera,
   canvasWidth: number,
   canvasHeight: number,
-  maskScratch: MaskResolution,
-): void {
+): number {
   const transform = clip.transform;
   const baseScale =
     useKeyframes && clip.keyframes.scale
@@ -432,44 +434,70 @@ function writeLayer(
   const centerX = topLeftX + transform.width / 2;
   const centerY = topLeftY + transform.height / 2;
 
-  layer.id = clip.id;
-  layer.assetId = clip.mediaId ?? clip.id;
-  layer.sourceTime = clip.kind === 'image' ? 0 : Math.max(0, timelineToSource(clip, time));
-  layer.x = centerX - width / 2;
-  layer.y = centerY - height / 2;
-  layer.width = width;
-  layer.height = height;
-  layer.rotation = (transform.rotation * Math.PI) / 180;
-  layer.opacity = clamp(transform.opacity, 0, 1);
-  layer.radius = Math.max(0, transform.radius * baseScale);
-  layer.cropX = clip.crop ? clamp(clip.crop.x, 0, 1) : 0;
-  layer.cropY = clip.crop ? clamp(clip.crop.y, 0, 1) : 0;
-  layer.cropWidth = clip.crop ? clamp(clip.crop.width, 0, 1) : 1;
-  layer.cropHeight = clip.crop ? clamp(clip.crop.height, 0, 1) : 1;
+  out.x = centerX - width / 2;
+  out.y = centerY - height / 2;
+  out.width = width;
+  out.height = height;
+  out.rotation = (transform.rotation * Math.PI) / 180;
+  out.opacity = clamp(transform.opacity, 0, 1);
+  out.radius = Math.max(0, transform.radius * baseScale);
 
   // Padding scales the content around the canvas centre before the camera.
   const pad = paddingScale(padding);
   if (pad !== 1) {
     const pivotX = canvasWidth / 2;
     const pivotY = canvasHeight / 2;
-    layer.x = pivotX + (layer.x - pivotX) * pad;
-    layer.y = pivotY + (layer.y - pivotY) * pad;
-    layer.width *= pad;
-    layer.height *= pad;
-    layer.radius *= pad;
+    out.x = pivotX + (out.x - pivotX) * pad;
+    out.y = pivotY + (out.y - pivotY) * pad;
+    out.width *= pad;
+    out.height *= pad;
+    out.radius *= pad;
   }
 
   // Camera: zoom around the focus point, keeping the canvas centre fixed.
   const cameraScale = camera.scale;
-  const layerCenterX = layer.x + layer.width / 2;
-  const layerCenterY = layer.y + layer.height / 2;
+  const layerCenterX = out.x + out.width / 2;
+  const layerCenterY = out.y + out.height / 2;
   const mappedX = canvasWidth / 2 + (layerCenterX - camera.centerX) * cameraScale;
   const mappedY = canvasHeight / 2 + (layerCenterY - camera.centerY) * cameraScale;
-  layer.width *= cameraScale;
-  layer.height *= cameraScale;
-  layer.x = mappedX - layer.width / 2;
-  layer.y = mappedY - layer.height / 2;
-  layer.radius *= cameraScale;
+  out.width *= cameraScale;
+  out.height *= cameraScale;
+  out.x = mappedX - out.width / 2;
+  out.y = mappedY - out.height / 2;
+  out.radius *= cameraScale;
+
+  return baseScale * pad * cameraScale;
+}
+
+function writeLayer(
+  layer: SceneLayer,
+  clip: Clip,
+  time: number,
+  useKeyframes: boolean,
+  padding: number | undefined,
+  camera: Camera,
+  canvasWidth: number,
+  canvasHeight: number,
+  maskScratch: MaskResolution,
+): void {
+  const transformScale = writePlacement(
+    layer,
+    clip,
+    time,
+    useKeyframes,
+    padding,
+    camera,
+    canvasWidth,
+    canvasHeight,
+  );
+
+  layer.id = clip.id;
+  layer.assetId = clip.mediaId ?? clip.id;
+  layer.sourceTime = clip.kind === 'image' ? 0 : Math.max(0, timelineToSource(clip, time));
+  layer.cropX = clip.crop ? clamp(clip.crop.x, 0, 1) : 0;
+  layer.cropY = clip.crop ? clamp(clip.crop.y, 0, 1) : 0;
+  layer.cropWidth = clip.crop ? clamp(clip.crop.width, 0, 1) : 1;
+  layer.cropHeight = clip.crop ? clamp(clip.crop.height, 0, 1) : 1;
 
   const shortSide = Math.min(layer.width, layer.height);
   layer.shadowOpacity = clamp(clip.shadow?.opacity ?? 0.35, 0, 1);
@@ -478,7 +506,6 @@ function writeLayer(
 
   const mask = clip.mask;
   const resolution = writeMaskResolution(maskScratch, mask, time);
-  const transformScale = baseScale * pad * cameraScale;
   layer.maskKind = maskKindIndex(resolution.shape);
   layer.maskNextKind = maskKindIndex(resolution.previous);
   layer.maskMorph = resolution.morph;
@@ -494,6 +521,44 @@ function writeLayer(
   layer.frame = deviceFrameIndex(clip.frame?.type);
   layer.framePad = framePadFor(clip.frame?.type, layer.width, layer.height);
   layer.frameColor = clip.frame?.color ?? '#0b0f14';
+}
+
+/** Find a visible layer by clip id. Returns null while the clip is hidden. */
+export function findSceneLayer(scene: Scene, clipId: string): SceneLayer | null {
+  for (let index = 0; index < scene.layerCount; index += 1) {
+    const layer = scene.layers[index];
+    if (layer?.id === clipId) return layer;
+  }
+  return null;
+}
+
+/** Copy the transform model WS-6 needs out of a rendered layer. */
+export function writeSceneLayerPlacement(out: ClipPlacement, layer: SceneLayer): ClipPlacement {
+  out.x = layer.x;
+  out.y = layer.y;
+  out.width = layer.width;
+  out.height = layer.height;
+  out.rotation = layer.rotation;
+  out.radius = layer.radius;
+  out.opacity = layer.opacity;
+  return out;
+}
+
+interface CameraResolution {
+  source: Clip | null;
+  spotlight: CameraState['spotlight'] | null;
+  focusX: number;
+  focusY: number;
+}
+
+function createCameraState(): CameraState {
+  return {
+    scale: 1,
+    cx: 0.5,
+    cy: 0.5,
+    velocity: 0,
+    spotlight: { intensity: 0, radius: 0, feather: 0 },
+  };
 }
 
 /**
@@ -526,11 +591,9 @@ export class SceneBuilder {
       enabled: false,
       centerX: 0,
       centerY: 0,
-      radiusX: 0,
-      radiusY: 0,
+      radius: 0,
       feather: 0,
       dim: 0,
-      shape: 1,
     },
   };
 
@@ -539,19 +602,13 @@ export class SceneBuilder {
     previous: 'rounded',
     morph: 0,
   };
-  private readonly zoomScratch: ZoomState = {
-    scale: 1,
+  private readonly zoomState: CameraState = createCameraState();
+  private readonly previousZoomState: CameraState = createCameraState();
+  private readonly cameraResolution: CameraResolution = {
+    source: null,
+    spotlight: null,
     focusX: 0,
     focusY: 0,
-    weight: 0,
-    spotlight: null,
-  };
-  private readonly previousZoomScratch: ZoomState = {
-    scale: 1,
-    focusX: 0,
-    focusY: 0,
-    weight: 0,
-    spotlight: null,
   };
 
   private layerSlot(index: number): SceneLayer {
@@ -591,6 +648,69 @@ export class SceneBuilder {
     return layer;
   }
 
+  /**
+   * Resolve the camera once per frame. Priority: explicit camera, canonical
+   * `project.zooms` (via `cameraAt`), keyframed clip, identity.
+   */
+  private resolveCamera(project: Project, time: number, options?: BuildSceneOptions): void {
+    const scene = this.scene;
+    const canvasWidth = scene.width;
+    const canvasHeight = scene.height;
+    const resolution = this.cameraResolution;
+    resolution.source = null;
+    resolution.spotlight = null;
+    resolution.focusX = canvasWidth / 2;
+    resolution.focusY = canvasHeight / 2;
+
+    if (options?.camera) {
+      const source = options.camera;
+      scene.camera.scale = Math.max(EPSILON, source.scale);
+      scene.camera.centerX = source.centerX;
+      scene.camera.centerY = source.centerY;
+      scene.camera.velocityX = source.velocityX;
+      scene.camera.velocityY = source.velocityY;
+      scene.camera.velocityScale = source.velocityScale;
+      resolution.focusX = source.centerX;
+      resolution.focusY = source.centerY;
+      return;
+    }
+
+    const zooms = project.zooms;
+    if (zooms && zooms.length > 0) {
+      const frameSeconds = 1 / Math.max(1, project.canvas.fps);
+      const previousTime = time > 0 ? Math.max(0, time - frameSeconds) : undefined;
+      writeZoomCamera(
+        scene.camera,
+        this.zoomState,
+        this.previousZoomState,
+        zooms,
+        time,
+        canvasWidth,
+        canvasHeight,
+        previousTime,
+      );
+      resolution.spotlight = this.zoomState.spotlight;
+      resolution.focusX = this.zoomState.cx * canvasWidth;
+      resolution.focusY = this.zoomState.cy * canvasHeight;
+      return;
+    }
+
+    if (options?.useKeyframeCamera === false) {
+      writeCamera(scene.camera, undefined, time, canvasWidth, canvasHeight);
+      resolution.focusX = scene.camera.centerX;
+      resolution.focusY = scene.camera.centerY;
+      return;
+    }
+
+    const source = selectCameraClip(project, time);
+    const frameSeconds = 1 / Math.max(1, project.canvas.fps);
+    const previousTime = time > 0 ? Math.max(0, time - frameSeconds) : undefined;
+    writeCamera(scene.camera, source?.keyframes, time, canvasWidth, canvasHeight, previousTime);
+    resolution.source = source;
+    resolution.focusX = scene.camera.centerX;
+    resolution.focusY = scene.camera.centerY;
+  }
+
   build(project: Project, time: number, options?: BuildSceneOptions): Scene {
     const scene = this.scene;
     const canvasWidth = Math.max(1, project.canvas.width);
@@ -603,72 +723,17 @@ export class SceneBuilder {
     scene.motionBlur = 0;
 
     writeBackground(scene, project, time);
+    this.resolveCamera(project, time, options);
 
-    const renderProject = project as RenderProject;
-    const zooms = renderProject.zooms;
-    const hasZooms = Boolean(zooms && zooms.length > 0);
-    const frameSeconds = 1 / Math.max(1, project.canvas.fps);
-    const previousTime = time > 0 ? Math.max(0, time - frameSeconds) : undefined;
-
-    let cameraSource: Clip | null = null;
-    let spotlightSettings: SpotlightSettings | undefined = renderProject.spotlight;
-    let spotlightWeight = 1;
-    let spotlightFocusX = canvasWidth / 2;
-    let spotlightFocusY = canvasHeight / 2;
-
-    if (options?.camera) {
-      const source = options.camera;
-      scene.camera.scale = Math.max(EPSILON, source.scale);
-      scene.camera.centerX = source.centerX;
-      scene.camera.centerY = source.centerY;
-      scene.camera.velocityX = source.velocityX;
-      scene.camera.velocityY = source.velocityY;
-      scene.camera.velocityScale = source.velocityScale;
-      spotlightFocusX = source.centerX;
-      spotlightFocusY = source.centerY;
-    } else if (hasZooms) {
-      // WS-7 zoom segments drive both the camera and the spotlight envelope.
-      writeZoomCamera(
-        scene.camera,
-        this.zoomScratch,
-        this.previousZoomScratch,
-        zooms,
-        time,
-        canvasWidth,
-        canvasHeight,
-        previousTime,
-      );
-      spotlightSettings = this.zoomScratch.spotlight ?? renderProject.spotlight;
-      spotlightWeight = this.zoomScratch.weight;
-      spotlightFocusX = this.zoomScratch.focusX;
-      spotlightFocusY = this.zoomScratch.focusY;
-    } else if (options?.useKeyframeCamera === false) {
-      writeCamera(scene.camera, undefined, time, canvasWidth, canvasHeight);
-      spotlightFocusX = scene.camera.centerX;
-      spotlightFocusY = scene.camera.centerY;
-    } else {
-      cameraSource = selectCameraClip(project, time);
-      writeCamera(
-        scene.camera,
-        cameraSource?.keyframes,
-        time,
-        canvasWidth,
-        canvasHeight,
-        previousTime,
-      );
-      spotlightFocusX = scene.camera.centerX;
-      spotlightFocusY = scene.camera.centerY;
-    }
-
+    const resolution = this.cameraResolution;
     writeSpotlight(
       scene,
-      spotlightSettings,
-      hasZooms ? spotlightWeight : 1,
+      resolution.spotlight,
       scene.camera,
       canvasWidth,
       canvasHeight,
-      spotlightFocusX,
-      spotlightFocusY,
+      resolution.focusX,
+      resolution.focusY,
     );
 
     const padding = project.background.padding;
@@ -686,7 +751,7 @@ export class SceneBuilder {
           layer,
           clip,
           time,
-          clip !== cameraSource,
+          clip !== resolution.source,
           padding,
           scene.camera,
           canvasWidth,
@@ -709,4 +774,24 @@ export class SceneBuilder {
 /** Convenience wrapper; the preview and exporter reuse a `SceneBuilder`. */
 export function buildScene(project: Project, time: number, options?: BuildSceneOptions): Scene {
   return new SceneBuilder().build(project, time, options);
+}
+
+/**
+ * Transform model for WS-6 selection/gestures. Pass a reusable `SceneBuilder`
+ * to keep this allocation-free per frame; the returned rect is in project
+ * pixels (map it through `Viewport` for CSS coordinates).
+ */
+export function writeClipPlacement(
+  out: ClipPlacement,
+  project: Project,
+  clipId: string,
+  time: number,
+  options?: BuildSceneOptions,
+  builder?: SceneBuilder,
+): boolean {
+  const scene = (builder ?? new SceneBuilder()).build(project, time, options);
+  const layer = findSceneLayer(scene, clipId);
+  if (!layer) return false;
+  writeSceneLayerPlacement(out, layer);
+  return true;
 }
