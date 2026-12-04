@@ -4,6 +4,8 @@ import {
   activeZoom,
   boundsOf,
   bubblePreset,
+  cameraPointToProject,
+  cameraRect,
   clampBoundsToCanvas,
   clampTransformToCanvas,
   clampZoomFocus,
@@ -15,8 +17,11 @@ import {
   placeBubble,
   pointInClip,
   polygonsIntersect,
+  previewCamera,
+  projectPointToCamera,
   readZooms,
   rectFromPoints,
+  replaceZoom,
   resizeBubble,
   resizeTransform,
   resizeTransformSnapped,
@@ -287,6 +292,85 @@ describe('nudge helpers', () => {
   });
 });
 
+describe('preview camera', () => {
+  const camera = {
+    scale: 2,
+    centerX: 960,
+    centerY: 540,
+    velocityX: 0,
+    velocityY: 0,
+    velocityScale: 0,
+  };
+
+  it('maps project points into camera space and back', () => {
+    expect(projectPointToCamera({ x: 960, y: 540 }, camera, CANVAS)).toEqual({
+      x: 960,
+      y: 540,
+    });
+    expect(projectPointToCamera({ x: 480, y: 270 }, camera, CANVAS)).toEqual({ x: 0, y: 0 });
+    const roundTrip = cameraPointToProject(
+      projectPointToCamera({ x: 123, y: 456 }, camera, CANVAS),
+      camera,
+      CANVAS,
+    );
+    expect(roundTrip.x).toBeCloseTo(123);
+    expect(roundTrip.y).toBeCloseTo(456);
+  });
+
+  it('scales rectangles around the focus point', () => {
+    expect(cameraRect({ x: 860, y: 440, width: 200, height: 200 }, camera, CANVAS)).toEqual({
+      x: 760,
+      y: 340,
+      width: 400,
+      height: 400,
+    });
+  });
+
+  it('derives the camera from the strongest zoom segment and its ramps', () => {
+    const project = createDemoProject();
+    project.zooms = [
+      {
+        id: 'zoom-1',
+        start: 2,
+        end: 6,
+        scale: 2,
+        focus: { mode: 'fixed', x: 0.25, y: 0.75 },
+      },
+    ];
+    const inside = previewCamera(project, 4);
+    expect(inside.scale).toBeCloseTo(2);
+    expect(inside.centerX).toBeCloseTo(480);
+    expect(inside.centerY).toBeCloseTo(810);
+    const atEdge = previewCamera(project, 2);
+    expect(atEdge.scale).toBeCloseTo(1);
+    expect(atEdge.centerX).toBeCloseTo(960);
+    expect(atEdge.centerY).toBeCloseTo(540);
+  });
+
+  it('falls back to the top clip transform keyframes when there are no zooms', () => {
+    const project = createDemoProject();
+    const clip = project.tracks[0]?.clips[0];
+    expect(clip).toBeDefined();
+    if (!clip) return;
+    clip.keyframes = {
+      scale: [{ time: 0, value: 2 }],
+      x: [{ time: 0, value: 960 }],
+      y: [{ time: 0, value: 540 }],
+    };
+    const sampled = previewCamera(project, 1);
+    expect(sampled.scale).toBeCloseTo(2);
+    expect(sampled.centerX).toBeCloseTo(960);
+    expect(sampled.centerY).toBeCloseTo(540);
+  });
+
+  it('is identity on an unzoomed project', () => {
+    const sampled = previewCamera(createDemoProject(), 1);
+    expect(sampled.scale).toBeCloseTo(1);
+    expect(sampled.centerX).toBeCloseTo(960);
+    expect(sampled.centerY).toBeCloseTo(540);
+  });
+});
+
 describe('zoom focus', () => {
   const zoom: ZoomSegment = {
     id: 'zoom-1',
@@ -355,6 +439,35 @@ describe('zoom focus', () => {
     expect(zoomScaleFromWheel(1, 1000)).toBe(1);
     expect(zoomScaleFromWheel(4, -1000)).toBe(4);
     expect(zoomScaleFromWheel(NaN, NaN)).toBe(1);
+  });
+
+  it('replaces one block as a pure document op and preserves optional fields', () => {
+    const project = createDemoProject();
+    const withExtras: ZoomSegment = {
+      ...zoom,
+      ease: 'spring',
+      spotlight: { enabled: true, dim: 0.4, radius: 0.3, feather: 0.2 },
+    };
+    project.zooms = [withExtras, { ...zoom, id: 'zoom-2' }];
+
+    const next = replaceZoom(project, {
+      ...withExtras,
+      scale: 8,
+      focus: { mode: 'auto', x: 1.4, y: -1 },
+    });
+    expect(next).not.toBe(project);
+    expect(next.zooms?.[0]).toMatchObject({
+      id: 'zoom-1',
+      scale: 4,
+      ease: 'spring',
+      spotlight: withExtras.spotlight,
+      focus: { mode: 'auto', x: 1, y: 0 },
+    });
+    expect(next.zooms?.[1]).toEqual(project.zooms[1]);
+    expect(next.zooms?.length).toBe(2);
+
+    expect(replaceZoom(project, withExtras)).toBe(project);
+    expect(replaceZoom(project, { ...withExtras, id: 'missing' })).toBe(project);
   });
 });
 

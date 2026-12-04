@@ -5,6 +5,14 @@
  * (1920x1080 by default) unless a `Viewport` conversion is done by the caller.
  */
 import type { ZoomFocus, ZoomSegment } from '@/engine/autoedit/types';
+import { selectCameraClip } from '@/engine/render/layout';
+import {
+  type CameraKeyframes,
+  cameraAt,
+  writeZoomState,
+  type ZoomState,
+} from '@/engine/render/math';
+import { type Camera, identityCamera } from '@/engine/render/types';
 import type { Clip, Project, Transform } from '@/state/schema';
 
 export type { ZoomSegment } from '@/engine/autoedit/types';
@@ -536,6 +544,75 @@ export function visibleClips(project: Project, time: number): Clip[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Preview camera
+
+/**
+ * The camera the WS-3 compositor renders with at `time`: zoom segments win, otherwise the
+ * top-most active clip with transform keyframes. Sharing this mapping keeps selection geometry
+ * aligned with the rendered frame at any zoom level.
+ */
+export function previewCamera(project: Project, time: number): Camera {
+  const width = Math.max(1, project.canvas.width);
+  const height = Math.max(1, project.canvas.height);
+  const zooms = readZooms(project);
+  if (zooms.length > 0) {
+    const state: ZoomState = {
+      scale: 1,
+      focusX: width / 2,
+      focusY: height / 2,
+      weight: 0,
+      spotlight: null,
+    };
+    writeZoomState(state, zooms, time, width, height);
+    return {
+      ...identityCamera(width / 2, height / 2),
+      scale: Math.max(state.scale, 1e-4),
+      centerX: state.focusX,
+      centerY: state.focusY,
+    };
+  }
+  const keyframes: CameraKeyframes | undefined = selectCameraClip(project, time)?.keyframes;
+  return cameraAt(keyframes, time, width, height);
+}
+
+function cameraScale(camera: Camera): number {
+  return Math.max(finite(camera.scale, 1), 1e-4);
+}
+
+/** Project pixels → camera-space pixels (what the compositor draws). */
+export function projectPointToCamera(point: Point, camera: Camera, canvas: Size): Point {
+  const scale = cameraScale(camera);
+  return {
+    x: Math.max(1, canvas.width) / 2 + (point.x - camera.centerX) * scale,
+    y: Math.max(1, canvas.height) / 2 + (point.y - camera.centerY) * scale,
+  };
+}
+
+/** Camera-space pixels → project pixels (inverse of `projectPointToCamera`). */
+export function cameraPointToProject(point: Point, camera: Camera, canvas: Size): Point {
+  const scale = cameraScale(camera);
+  return {
+    x: finite(camera.centerX, 0) + (point.x - Math.max(1, canvas.width) / 2) / scale,
+    y: finite(camera.centerY, 0) + (point.y - Math.max(1, canvas.height) / 2) / scale,
+  };
+}
+
+export function cameraRect(rect: Rect, camera: Camera, canvas: Size): Rect {
+  const scale = cameraScale(camera);
+  const center = projectPointToCamera(
+    { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 },
+    camera,
+    canvas,
+  );
+  return {
+    x: center.x - (rect.width * scale) / 2,
+    y: center.y - (rect.height * scale) / 2,
+    width: rect.width * scale,
+    height: rect.height * scale,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Zoom focus
 
 export const MIN_ZOOM = 1;
@@ -648,6 +725,46 @@ export function setZoomScale(zoom: ZoomSegment, scale: number, canvas: Size): Zo
 export function zoomScaleFromWheel(scale: number, deltaY: number): number {
   const next = finite(scale, 1) * Math.exp(-finite(deltaY, 0) * 0.0015);
   return clamp(Number(next.toFixed(2)), MIN_ZOOM, MAX_ZOOM);
+}
+
+function sameZoomSegment(a: ZoomSegment, b: ZoomSegment): boolean {
+  return (
+    Math.abs(a.start - b.start) < EPSILON &&
+    Math.abs(a.end - b.end) < EPSILON &&
+    Math.abs(a.scale - b.scale) < EPSILON &&
+    a.focus.mode === b.focus.mode &&
+    Math.abs(a.focus.x - b.focus.x) < EPSILON &&
+    Math.abs(a.focus.y - b.focus.y) < EPSILON
+  );
+}
+
+/**
+ * Pure document op for one zoom block: replace its editable fields, keep every optional
+ * auto-edit field, and return the original project when nothing changed. The store wraps this
+ * in a transaction so one reticle gesture is one undo entry.
+ */
+export function replaceZoom(project: Project, next: ZoomSegment): Project {
+  if (!next || typeof next.id !== 'string') return project;
+  const zooms = readZooms(project);
+  const index = zooms.findIndex((zoom) => zoom.id === next.id);
+  const current = zooms[index];
+  if (!current) return project;
+
+  const normalized: ZoomSegment = {
+    ...next,
+    scale: clamp(finite(next.scale, current.scale), MIN_ZOOM, MAX_ZOOM),
+    focus: {
+      mode: next.focus?.mode === 'auto' ? 'auto' : 'fixed',
+      x: clamp(finite(next.focus?.x, current.focus.x), 0, 1),
+      y: clamp(finite(next.focus?.y, current.focus.y), 0, 1),
+    },
+  };
+  if (sameZoomSegment(current, normalized)) return project;
+  return {
+    ...project,
+    zooms: zooms.map((zoom, position) => (position === index ? normalized : zoom)),
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
