@@ -1031,6 +1031,8 @@ name = "ezdit-telemetry"
 version = "0.1.0"
 dependencies = [
  "ezdit-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
