@@ -1,3 +1,4 @@
+export * from './apply';
 export * from './autoZoom';
 export * from './cursor';
 export * from './idleSpeedup';
