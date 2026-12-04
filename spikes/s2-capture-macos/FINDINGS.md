@@ -1,4 +1,5 @@
 S2-M findings (ScreenCaptureKit, macOS)
+
 - SCK is the right core: one stream carries Screen + Audio (+ Microphone), all time-stamped on the host clock, so drift is measured, not guessed.
 - Own-window exclusion is `SCContentFilter.initWithDisplay:excludingWindows:` filtered by owning-application pid; no entitlement/com.apple.security.screen-capture exists, TCC + NSScreenCaptureUsageDescription is the only path.
 - Fragmented MP4 is `AVAssetWriter.movieFragmentInterval` (1 s) + AVFileTypeMPEG4; SIGKILL leaves the complete moof/mdat prefix playable, verified by our box scanner.

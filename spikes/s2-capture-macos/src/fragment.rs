@@ -91,12 +91,16 @@ pub fn scan(bytes: &[u8]) -> FragmentReport {
             report.truncated_at = Some(offset);
             break;
         };
-        if header.offset + header.size > bytes.len() {
+        let Some(end) = header.offset.checked_add(header.size) else {
+            report.truncated_at = Some(offset);
+            break;
+        };
+        if end > bytes.len() {
             report.truncated_at = Some(offset);
             break;
         }
         report.boxes.push(header);
-        offset = header.offset + header.size;
+        offset = end;
     }
 
     report.complete_bytes = offset;
@@ -147,6 +151,8 @@ fn header_at(bytes: &[u8], offset: usize) -> Option<(BoxHeader, std::ops::Range<
     if size < header_len {
         return None;
     }
+    let body_start = offset.checked_add(header_len)?;
+    let end = offset.checked_add(size)?;
     Some((
         BoxHeader {
             kind,
@@ -154,7 +160,7 @@ fn header_at(bytes: &[u8], offset: usize) -> Option<(BoxHeader, std::ops::Range<
             size,
             header_len,
         },
-        (offset + header_len)..(offset + size),
+        body_start..end,
     ))
 }
 
@@ -290,6 +296,20 @@ mod tests {
         assert_eq!(report.boxes.len(), 1);
         assert_eq!(report.boxes[0].header_len, 16);
         assert_eq!(report.boxes[0].size, 24);
+    }
+
+    #[test]
+    fn oversized_64_bit_length_is_truncation_not_overflow() {
+        let mut file = Vec::new();
+        file.extend_from_slice(&1u32.to_be_bytes());
+        file.extend_from_slice(b"mdat");
+        file.extend_from_slice(&u64::MAX.to_be_bytes());
+        file.extend_from_slice(&[0; 8]);
+
+        let report = scan(&file);
+        assert!(report.boxes.is_empty());
+        assert_eq!(report.truncated_at, Some(0));
+        assert_eq!(report.complete_bytes, 0);
     }
 
     #[test]

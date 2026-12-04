@@ -10,11 +10,11 @@ the process is killed.
 
 ## Status: which part ran where
 
-| Part | Where it is verified |
-| --- | --- |
-| CLI, capture plan, A/V drift maths, MP4 box scanner | `cargo test` on Linux and macOS |
-| macOS capture + encoder code | type-checked on Linux with `cargo check --target aarch64-apple-darwin`, **runtime validation needs a Mac** |
-| 30 s capture, permissions, drift, kill survival | needs a Mac with a display (see recipe below) |
+| Part                                                | Where it is verified                                                                                       |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| CLI, capture plan, A/V drift maths, MP4 box scanner | `cargo test` on Linux and macOS                                                                            |
+| macOS capture + encoder code                        | type-checked on Linux with `cargo check --target aarch64-apple-darwin`, **runtime validation needs a Mac** |
+| 30 s capture, permissions, drift, kill survival     | needs a Mac with a display (see recipe below)                                                              |
 
 Everything in `src/macos/` is behind `target_os = "macos"`; nothing macOS-only
 leaks into the Linux build.
