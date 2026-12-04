@@ -1,0 +1,23 @@
+[package]
+name = "ezdit-app"
+description = "The `ezdit` desktop application: Rune shell, timeline, preview, inspector."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "ezdit"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+rune.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

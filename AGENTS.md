@@ -12,6 +12,9 @@ Vite 8 · React 19 · TypeScript 7 · custom WebGL2 compositor · WebCodecs + me
 Web Audio API · MediaPipe · transformers.js · Zustand + Immer · Tailwind 4 · OPFS/IndexedDB ·
 vite-plugin-pwa · Vitest + Playwright · Biome · pnpm 11.
 
+Native desktop port (Rust + Rune workspace under `crates/`): see [Rust.md](Rust.md) for the plan,
+crate map and conventions; do not edit the TS app for Rust work.
+
 ## Commands
 
 ```bash
