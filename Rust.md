@@ -1,9 +1,10 @@
 # Rust.md — ezdit desktop migration plan
 
 > Migrate ezdit from a browser PWA (React + WebGL2 + WebCodecs) to **one native desktop app for
-> Windows, macOS and Linux**, written in Rust. This file is the single source of truth for the
-> orchestrator and every sub-agent. Sections 0–9 are **frozen** during execution; only §10 (status)
-> at the end changes. Keeping the start of the file unchanged lets prompt caching reuse it.
+> Windows, macOS and Linux**, written in Rust with **Rune (`anomalyco/rune`)** for the UI. This
+> file is the single source of truth for the orchestrator and every sub-agent. Sections 0–9 are
+> **frozen** during execution; only §10 (status) at the end changes. Keeping the start of the file
+> unchanged lets prompt caching reuse it.
 
 ---
 
@@ -25,53 +26,51 @@
 
 ### 1.1 Verdict
 
-**Rust everywhere + `wgpu` compositor + FFmpeg (hardware decode/encode) + `egui`/`eframe` UI
-on the same `wgpu` device.** Platform capture uses native APIs: ScreenCaptureKit, Windows Graphics
-Capture and the xdg-desktop-portal with PipeWire.
+**Rust everywhere + `wgpu` compositor + FFmpeg (LGPL, hardware decode/encode) + `Rune`
+(`anomalyco/rune`) UI.** Platform capture uses native APIs: ScreenCaptureKit, Windows Graphics
+Capture and the xdg-desktop-portal with PipeWire. Distribution is **$0 open-source** via unsigned
+GitHub Releases (code signing is optional).
 
-The speed comes from the **engine**, not from the UI toolkit. What matters most for a video editor
-is that decoded frames go **decoder → GPU texture → compositor → screen with no process or IPC
-boundary and no copies through a webview**. A UI that renders on the same GPU device as the
-compositor gives you that for free.
+The speed comes from the **engine**: decoded frames go **decoder → GPU texture → compositor →
+screen with no process or IPC boundary and no copies through a webview**. Rune renders natively on
+the GPU (`wgpu` on Linux/Windows, Metal on macOS), supports zero-copy video surfaces
+(`NativeSurface`), gives us Screen-Studio-grade polish (Flexbox/Grid via `Taffy`, `Parley`
+typography, 120 Hz analytic spring animations), and includes a **native headless mode** built so
+AI agents can test and verify the UI autonomously.
 
 ### 1.2 Options compared
 
-| Option                       | Preview frame path                                                                                                                                                                   | Linux / Wayland                                                                    | Visual polish                                         | Agent-friendliness                      | Verdict                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------- | ----------------------------- |
-| **egui + eframe (wgpu)**     | Same `wgpu` device; register the compositor output as a native texture or draw in a paint callback. **Zero copy.**                                                                   | Good (winit; Wayland and X11)                                                      | Good with a custom theme (Rerun is the reference app) | Very high (huge corpus, stable, simple) | **Chosen**                    |
-| Iced                         | `shader` widget on the same wgpu device. Zero copy.                                                                                                                                  | Good (COSMIC desktop is built on it)                                               | Good                                                  | Medium (Elm boilerplate, API churn)     | Fallback if spike S1 fails    |
-| Tauri 2 + reuse the React UI | Rust renders, then frames must cross into the webview (IPC/WebSocket/shared memory, about 500 MB/s at 1080p60 RGBA), or a native surface sits under a transparent webview (fragile). | **Weakest**: WebKitGTK has no WebCodecs/getDisplayMedia and inconsistent GPU accel | Highest (it's web)                                    | High                                    | Rejected for the hot path     |
-| GPUI (Zed)                   | Its own renderer. No portable public API for custom wgpu surfaces or video textures.                                                                                                 | OK                                                                                 | Best                                                  | Low (sparse docs, API churn)            | Rejected for now              |
-| Slint                        | wgpu texture import behind an unstable feature                                                                                                                                       | Good                                                                               | Good                                                  | Low–medium (its own DSL)                | Rejected                      |
-| Qt (cxx-qt) / Electron       | —                                                                                                                                                                                    | —                                                                                  | —                                                     | —                                       | Not Rust-first / no real gain |
+| Option                      | Preview frame path                                                                                     | Linux / Wayland                                                        | Visual polish                                                           | Agent-friendliness                                                                                                    | Verdict                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| **Rune (`anomalyco/rune`)** | `wgpu` / raw Metal with `NativeSurface` (zero-copy video/compositor surface).                          | Good (`wgpu` + native windowing; validated in S1).                     | **Highest** (Taffy Flexbox/Grid, Parley text, 120 Hz analytic springs). | **Best** (headless PNG + element-tree dump + virtual clock). Pre-release API mitigated by pinned rev + `RUNE_API.md`. | **Chosen**                                   |
+| Iced                        | `shader` widget on the same `wgpu` device. Zero copy.                                                  | Strong (COSMIC desktop is built on it).                                | High                                                                    | Medium (Elm boilerplate).                                                                                             | Emergency fallback if S1 hits a hard blocker |
+| egui + eframe (`wgpu`)      | Same `wgpu` device. Zero copy.                                                                         | Good (`winit`).                                                        | Medium (takes heavy styling not to look like a dev tool).               | High (mature corpus).                                                                                                 | Rejected (lower visual ceiling)              |
+| Tauri 2 + React UI          | Frames must cross into webview (~500 MB/s at 1080p60 RGBA) or sit under a fragile transparent webview. | **Weakest**: WebKitGTK lacks WebCodecs and has inconsistent GPU accel. | High (web).                                                             | High                                                                                                                  | Rejected for the hot path                    |
+| GPUI (Zed)                  | Custom renderer; no portable public API for custom `wgpu` video surfaces.                              | OK                                                                     | Very high                                                               | Low (sparse docs, churn).                                                                                             | Rejected                                     |
+| Slint                       | `wgpu` texture import behind an unstable feature.                                                      | Good                                                                   | Good                                                                    | Low–medium (custom DSL).                                                                                              | Rejected                                     |
 
-**Is there a "best"?** No toolkit is best everywhere. For _this_ workload (60 fps GPU compositor,
-hardware video, timeline-heavy pro UI built by agents), native Rust with an immediate-mode GPU UI is
-the best balance. Tauri would let us reuse the React UI, but it moves the bottleneck into the
-webview, and on Linux, the platform the main developer uses, it is the weakest option.
+### 1.3 Full stack ($0 open-source, no paid licences)
 
-### 1.3 Full stack
-
-| Area            | Choice                                                                                                                                                       | Notes                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Language        | Rust stable, edition 2024, `rust-toolchain.toml` pinned                                                                                                      | Pin the latest stable at T0.1. Pin crate versions to what crates.io has at implementation time.                      |
-| UI              | `eframe` + `egui` (wgpu backend), `egui_extras`, `egui_kittest` (UI + snapshot tests)                                                                        | Multi-viewport for the recording HUD. AccessKit for a11y. Lucide icon font for icon parity.                          |
-| GPU             | `wgpu` (Vulkan / Metal / DX12), WGSL shaders                                                                                                                 | Port the GLSL ES in `shaders.ts` to WGSL; use `naga` GLSL→WGSL for a first pass, then clean up by hand.              |
-| Text in renders | `cosmic-text` (or `glyphon`)                                                                                                                                 | Captions and keystroke chips are rasterised only when they change, as today.                                         |
-| Decode / encode | FFmpeg via `ffmpeg-next` (`rsmpeg` acceptable), hwaccel: VAAPI/Vulkan/CUDA, VideoToolbox, D3D11VA; encoders NVENC/QSV/AMF/VAAPI/VideoToolbox/MediaFoundation | **LGPL build, dynamically linked.** No GPL x264/x265. Software fallback: OpenH264 (BSD), plus SVT-AV1/rav1e for AV1. |
-| Audio I/O       | `cpal` (output, mic, WASAPI loopback), `rubato` (resample), `rtrb` (lock-free ring)                                                                          | The audio clock is the master transport clock during playback.                                                       |
-| Screen capture  | Windows: Windows.Graphics.Capture (`windows` crate). macOS: ScreenCaptureKit. Linux: `ashpd` portal + `pipewire`                                             | Evaluate the `scap` crate in spike S2; keep our own trait either way.                                                |
-| System audio    | WASAPI loopback · ScreenCaptureKit audio (macOS 13+) · PipeWire monitor node                                                                                 | Replaces the browser capability matrix in `docs/RECORDER.md`.                                                        |
-| Webcam          | `nokhwa` or native (MediaFoundation / AVFoundation / PipeWire-V4L2)                                                                                          | Decided by spike S2.                                                                                                 |
-| Global input    | Companion backends move into the app: `rdev` (Win/mac/X11) and `evdev` (Wayland); Wayland cursor position comes from PipeWire cursor metadata                | No more loopback server, pairing token or Origin checks.                                                             |
-| Global hotkeys  | `global-hotkey` (Win/mac/X11), GlobalShortcuts portal (Wayland)                                                                                              | Start/stop recording without the HUD.                                                                                |
-| ML              | `whisper-rs` (whisper.cpp; Vulkan/Metal/CUDA features) for captions; `ort` (ONNX Runtime; DirectML/CoreML/CUDA EPs) for the webcam matte                     | MediaPipe selfie segmenter converted to ONNX (Apache-2.0). Avoid GPL models (e.g. RVM).                              |
-| Persistence     | Project bundle folders on disk + `serde_json`; `directories` for app paths; atomic writes (temp + rename)                                                    | Replaces OPFS and IndexedDB.                                                                                         |
-| Errors / logs   | `thiserror` (libs), `anyhow` (bins/xtask only), `tracing` + rolling log file                                                                                 | Every error has a user-readable `Display`.                                                                           |
-| Profiling       | `profiling` crate → `puffin` (in-app) / Tracy                                                                                                                | The frame budget is visible in the dev overlay.                                                                      |
-| File dialogs    | `rfd`                                                                                                                                                        | Native open/save dialogs.                                                                                            |
-| Packaging       | `cargo-packager` (NSIS/MSI, .app/.dmg, AppImage/.deb/.rpm) + Flatpak manifest; updater plugin                                                                | macOS notarisation and Windows signing run in CI.                                                                    |
-| Quality         | `rustfmt`, `clippy -D warnings`, `cargo-nextest`, `cargo-deny` (licences + advisories), `insta`                                                              | Replaces Biome, Vitest and Playwright.                                                                               |
+| Area            | Choice                                                                                                                                                                      | Notes                                                                                                                                    |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Language        | Rust stable, edition 2024, `rust-toolchain.toml` pinned                                                                                                                     | Pin the latest stable at T0.1.                                                                                                           |
+| UI              | **`rune`** (`anomalyco/rune`, MIT), pinned to a specific git `rev` in `[workspace.dependencies]`                                                                            | Taffy layout, Parley text, AccessKit a11y, 120 Hz springs, native headless testing (tree dumps + scripted inputs + virtual clock + PNG). |
+| GPU             | `wgpu` (Vulkan / Metal / DX12), WGSL shaders                                                                                                                                | Port the GLSL ES in `shaders.ts` to WGSL; use `naga` GLSL→WGSL for a first pass, then clean up by hand.                                  |
+| Text in renders | `cosmic-text` (or `parley` shared with Rune)                                                                                                                                | Captions and keystroke chips are rasterised only when they change, as today.                                                             |
+| Decode / encode | FFmpeg via `ffmpeg-next` (`rsmpeg` acceptable); OS hwaccel (VAAPI/Vulkan/CUDA, VideoToolbox, D3D11VA) and OS hw encoders (NVENC/QSV/AMF/VAAPI/VideoToolbox/MediaFoundation) | **$0, LGPL build dynamically linked.** No GPL x264/x265. Software fallback: OpenH264 (BSD) + SVT-AV1/rav1e.                              |
+| Audio I/O       | `cpal` (output, mic, WASAPI loopback), `rubato` (resample), `rtrb` (lock-free ring)                                                                                         | The audio clock is the master transport clock during playback.                                                                           |
+| Screen capture  | Windows: Windows.Graphics.Capture (`windows` crate). macOS: ScreenCaptureKit. Linux: `ashpd` portal + `pipewire`                                                            | Evaluate the `scap` crate in spike S2; keep our own trait either way.                                                                    |
+| System audio    | WASAPI loopback · ScreenCaptureKit audio (macOS 13+) · PipeWire monitor node                                                                                                | Replaces the browser capability matrix in `docs/RECORDER.md`.                                                                            |
+| Webcam          | `nokhwa` or native (MediaFoundation / AVFoundation / PipeWire-V4L2)                                                                                                         | Decided by spike S2.                                                                                                                     |
+| Global input    | Companion backends move into the app: `rdev` (Win/mac/X11) and `evdev` (Wayland); Wayland cursor position comes from PipeWire cursor metadata                               | No more loopback server, pairing token or Origin checks.                                                                                 |
+| Global hotkeys  | `global-hotkey` (Win/mac/X11), GlobalShortcuts portal (Wayland)                                                                                                             | Start/stop recording without the HUD.                                                                                                    |
+| ML              | `whisper-rs` (whisper.cpp; Vulkan/Metal/CUDA features) for captions; `ort` (ONNX Runtime; DirectML/CoreML/CUDA EPs) for the webcam matte                                    | MediaPipe selfie segmenter converted to ONNX (Apache-2.0). Avoid GPL models (e.g. RVM).                                                  |
+| Persistence     | Project bundle folders on disk + `serde_json`; `directories` for app paths; atomic writes (temp + rename)                                                                   | Replaces OPFS and IndexedDB.                                                                                                             |
+| Errors / logs   | `thiserror` (libs), `anyhow` (bins/xtask only), `tracing` + rolling log file                                                                                                | Every error has a user-readable `Display`.                                                                                               |
+| Profiling       | `profiling` crate → `puffin` / Tracy                                                                                                                                        | Frame budget visible in dev builds.                                                                                                      |
+| File dialogs    | `rfd`                                                                                                                                                                       | Native open/save dialogs.                                                                                                                |
+| Packaging       | `cargo-packager` (NSIS/MSI, `.app`/`.dmg`, AppImage/`.deb`/`.rpm`) + Flatpak manifest                                                                                       | Published unsigned on GitHub Releases ($0). Code signing is optional and never blocks releases.                                          |
+| Quality         | `rustfmt`, `clippy -D warnings`, `cargo-nextest`, `cargo-deny` (licences + advisories), `insta`                                                                             | Replaces Biome, Vitest and Playwright.                                                                                                   |
 
 ---
 
@@ -80,7 +79,7 @@ webview, and on Linux, the platform the main developer uses, it is the weakest o
 ### 2.1 Workspace layout
 
 ```
-Cargo.toml                 # workspace; [workspace.dependencies] pre-declared by T0.1
+Cargo.toml                 # workspace; [workspace.dependencies] pre-declared by T0.1 (incl. pinned rune rev)
 rust-toolchain.toml  rustfmt.toml  clippy.toml  deny.toml  .cargo/config.toml
 crates/
   ezdit-core/        # ids, time (f64 s), geometry, Transport, UserError, TelemetryTrack contract
@@ -97,24 +96,25 @@ crates/
   ezdit-capture/     # screen/webcam/mic/system audio per OS + recording session
   ezdit-input/       # global mouse/keys (ex-companion backends), permissions probes
   ezdit-ml/          # whisper, matte, VAD, model manager
-  ezdit-app/         # binary `ezdit`: egui shell, timeline, preview, inspector, dialogs, HUD
+  ezdit-app/         # binary `ezdit`: Rune shell, timeline, preview, inspector, dialogs, HUD
+    RUNE_API.md      # ≤150-line frozen Rune cheatsheet for the pinned rev (written in S1; saves tokens for all UI agents)
 assets/              # fonts (Geist, Geist Mono), sounds (click/typing WAV), icons, cursors
 fixtures/golden/     # JSON fixtures exported from the TS implementation (T0.3)
-packaging/           # cargo-packager config, Flatpak manifest, entitlements, Info.plist
+packaging/           # cargo-packager config, Flatpak manifest, Info.plist
 xtask/               # cargo xtask: golden, package, bundle-ffmpeg
 spikes/              # throwaway spike code (deleted at T5.2)
 ```
 
 Dependency direction (enforced in review): `ezdit-app → ezdit-editor → {model, scene, autoedit,
 telemetry} ← engines {media, render, audio, export, capture, input, ml} → {storage, core}`.
-Engines never depend on egui. Pure crates (`core, model, scene, autoedit, telemetry, editor`, plus
+Engines never depend on Rune. Pure crates (`core, model, scene, autoedit, telemetry, editor`, plus
 `audio::plan`) do no I/O, spawn no threads and use `#![forbid(unsafe_code)]`.
 
 ### 2.2 Runtime model
 
 ```
-UI thread (egui, reactive)  ──reads──► Transport (atomics: time f64 bits, playing, rate)
-   │ paint callback: compositor.render(scene, t) on shared wgpu Device/Queue → preview texture
+UI thread (Rune, reactive + 120 Hz springs) ──reads──► Transport (atomics: time f64 bits, playing, rate)
+   │ NativeSurface / shared wgpu texture: compositor.render(scene, t) → zero-copy preview
    │ sends commands ─► Store (Project + history; Arc + make_mut structural sharing)
 Decode pool (1 worker per active asset) ──NV12/YUV frames──► FrameCache ──upload on change──► textures
 Audio thread (cpal callback, realtime: no alloc/locks) ◄── rtrb commands; drives Transport clock
@@ -124,9 +124,9 @@ ML threads: whisper / matte (lazy-initialised; never on the preview path)
 ```
 
 - The preview still renders the **same scene description** as export (WYSIWYG invariant).
-- Idle means 0% CPU: egui repaints only while playing, animating or handling input.
-- Frames: the first version uploads Y and UV planes (R8 + RG8) and converts in the shader. Platform
-  zero-copy interop (DMA-BUF / IOSurface / D3D11 shared handles) is an optional optimisation (T4.4).
+- Idle means ~0% CPU: Rune redraws only while playing, animating springs, or handling input.
+- Frames: v1 uploads Y and UV planes (R8 + RG8) and converts in WGSL. Platform zero-copy interop
+  (DMA-BUF / IOSurface / D3D11 shared handles) is an optional optimisation (T4.4).
 
 ### 2.3 Project format (replaces OPFS + IndexedDB)
 
@@ -148,21 +148,21 @@ ML threads: whisper / matte (lazy-initialised; never on the preview path)
 
 ### 2.4 TS → Rust mapping (read list for porting agents)
 
-| TS today                                                                                      | Rust target                                                 | Notes                                                                                    |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `src/state/{schema,migrations,factory,ops,projectStore,autosave,library,transport}.ts`        | `ezdit-model`, `ezdit-storage`, `ezdit-core`                | Zustand → `Store` struct; Immer → `Arc::make_mut`.                                       |
-| `src/engine/media/*Math.ts`, `time.ts`, `frameCache.ts`, `residentCache.ts`, `serialQueue.ts` | `ezdit-media` (logic), `ezdit-model` (`timeline_to_source`) | mediabunny/WebCodecs → FFmpeg.                                                           |
-| `src/engine/render/{math,layout}.ts`, `src/engine/{captions,keystrokes,effects}`              | `ezdit-scene`                                               | Pure; golden tests.                                                                      |
-| `src/engine/render/{compositor,shaders,*Pass,texture,gl,color}.ts`                            | `ezdit-render`                                              | WebGL2 → wgpu, GLSL → WGSL.                                                              |
-| `src/engine/autoedit/**`                                                                      | `ezdit-autoedit`                                            | Pure; golden tests.                                                                      |
-| `src/engine/telemetry/{fuse,screenMap,cursorVision}.ts`                                       | `ezdit-telemetry`                                           | `companionClient`, `protocol`, `clockSync` are **dropped**.                              |
-| `src/engine/audio/**`                                                                         | `ezdit-audio`                                               | Web Audio → cpal + own mixer.                                                            |
-| `src/engine/export/**`                                                                        | `ezdit-export`                                              | CanvasSource → wgpu readback + FFmpeg.                                                   |
-| `src/recorder/**`                                                                             | `ezdit-capture` (+ HUD in `ezdit-app`)                      | `pipPanel`, `controlPanel`, `systemAudio` matrix, `mime` are **dropped**.                |
-| `companion/src/{backend/*,keys,platform}.rs`                                                  | `ezdit-input`                                               | `server, hub, token, origin, protocol, tray, install, single_instance, gui` **dropped**. |
-| `src/ml/**`                                                                                   | `ezdit-ml`                                                  | transformers.js → whisper.cpp; MediaPipe → ONNX.                                         |
-| `src/editor/{timeline,preview,keys}/*.ts` (non-TSX)                                           | `ezdit-editor`                                              | Pure logic.                                                                              |
-| `src/app/**`, `src/editor/**/*.tsx`, `src/ui/**`                                              | `ezdit-app`                                                 | React → egui. Tokens from `src/app/styles.css` `@theme`.                                 |
+| TS today                                                                                      | Rust target                                                 | Notes                                                                                                  |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `src/state/{schema,migrations,factory,ops,projectStore,autosave,library,transport}.ts`        | `ezdit-model`, `ezdit-storage`, `ezdit-core`                | Zustand → `Store` struct; Immer → `Arc::make_mut`.                                                     |
+| `src/engine/media/*Math.ts`, `time.ts`, `frameCache.ts`, `residentCache.ts`, `serialQueue.ts` | `ezdit-media` (logic), `ezdit-model` (`timeline_to_source`) | mediabunny/WebCodecs → FFmpeg.                                                                         |
+| `src/engine/render/{math,layout}.ts`, `src/engine/{captions,keystrokes,effects}`              | `ezdit-scene`                                               | Pure; golden tests.                                                                                    |
+| `src/engine/render/{compositor,shaders,*Pass,texture,gl,color}.ts`                            | `ezdit-render`                                              | WebGL2 → wgpu, GLSL → WGSL.                                                                            |
+| `src/engine/autoedit/**`                                                                      | `ezdit-autoedit`                                            | Pure; golden tests.                                                                                    |
+| `src/engine/telemetry/{fuse,screenMap,cursorVision}.ts`                                       | `ezdit-telemetry`                                           | `companionClient`, `protocol`, `clockSync` are **dropped**.                                            |
+| `src/engine/audio/**`                                                                         | `ezdit-audio`                                               | Web Audio → cpal + own mixer.                                                                          |
+| `src/engine/export/**`                                                                        | `ezdit-export`                                              | CanvasSource → wgpu readback + FFmpeg.                                                                 |
+| `src/recorder/**`                                                                             | `ezdit-capture` (+ HUD in `ezdit-app`)                      | `pipPanel`, `controlPanel`, `systemAudio` matrix, `mime` are **dropped**.                              |
+| `companion/src/{backend/*,keys,platform}.rs`                                                  | `ezdit-input`                                               | `server, hub, token, origin, protocol, tray, install, single_instance, gui` **dropped**.               |
+| `src/ml/**`                                                                                   | `ezdit-ml`                                                  | transformers.js → whisper.cpp; MediaPipe → ONNX.                                                       |
+| `src/editor/{timeline,preview,keys}/*.ts` (non-TSX)                                           | `ezdit-editor`                                              | Pure logic.                                                                                            |
+| `src/app/**`, `src/editor/**/*.tsx`, `src/ui/**`                                              | `ezdit-app`                                                 | React → **Rune** (upgraded native UX, not a 1:1 web clone). Tokens from `src/app/styles.css` `@theme`. |
 
 ---
 
@@ -172,20 +172,28 @@ ML threads: whisper / matte (lazy-initialised; never on the preview path)
 
 **Project.** ezdit is a fast, local-first desktop video editor for software demos. It records the
 screen, webcam, mic and system audio, then edits with auto-zoom, styled cursors, backgrounds,
-captions and webcam mattes, and exports MP4. We are migrating it from a TypeScript PWA to Rust. The
-TS code under `src/` is the **behavioural reference** until T5.2 deletes it. Port behaviour; do not
-port browser workarounds.
+captions and webcam mattes, and exports MP4. We are migrating it from a TypeScript PWA to Rust +
+Rune (`anomalyco/rune`). The TS code under `src/` is the **behavioural reference** until T5.2
+deletes it. Port behaviour; do not port browser workarounds. In UI cards (Phase 3), you are
+encouraged to **improve UX** using Rune's native capabilities (springs, crisp layout, smooth
+interactions) rather than cloning web compromises.
 
-**Read discipline (token budget).**
+**Read discipline (token budget — strict).**
 
-- Read only: this preamble, your task card, the files in your card's _Read_ list (use line ranges)
+- Read only: this preamble, your task card, the files in your card's _Read_ list (use line ranges),
   and the public `lib.rs` of crates you depend on.
+- UI agents: read `crates/ezdit-app/RUNE_API.md` and `crates/ezdit-app/src/ui/mod.rs`. **Never
+  crawl or dump the `rune` dependency source tree** unless a compiler error points to one specific
+  file/line.
 - Never read `node_modules/`, `dist/`, `target/`, `*.lock`, `docs/ui/*.png` (unless your card
   names one screenshot), or `src/**` files outside your Read list.
 - Prefer `rg -n` with paths over listing directories. Use golden fixtures in `fixtures/golden/`
   instead of reading TS tests.
 - Run quiet commands: `cargo check -p <crate> -q --message-format=short 2>&1 | head -60`,
   `cargo nextest run -p <crate> --status-level fail`.
+- **Rune headless test discipline (saves vision tokens):** verify layout, focus, and state using
+  Rune's **text element-tree dump + scripted inputs + virtual clock** first. Render and inspect at
+  most **1–2 PNGs per UI card** as a final visual sanity check — never iterate in a screenshot loop.
 
 **Write discipline.**
 
@@ -249,19 +257,23 @@ how verified / new deps + licences). **Do not merge**; the reviewer agent merges
 
 ### 4.1 Removed (deleted in T5.2, after parity)
 
-| Item                                                                                                        | Why                                                                     |
-| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `companion/`, `.github/workflows/companion.yml`, `docs/COMPANION.md`                                        | The app reads global input itself; no loopback server, pairing or tray. |
-| `src/app/media/companion.ts`, `src/engine/telemetry/{companionClient,protocol,clockSync}.ts`                | Same process, same monotonic clock.                                     |
-| PWA: `vite-plugin-pwa`, service worker, `public/pwa-*`, manifest, `workbox-window`                          | Native install and updater instead.                                     |
-| Vercel: `vercel.json`, `.vercel/`, COOP/COEP, Permissions-Policy, `/editor/` base, `scripts/serve-dist.mjs` | No hosting of the editor.                                               |
-| OPFS / IndexedDB / `localStorage` / Cache Storage (`src/storage/**`)                                        | Bundles on disk + app data dir.                                         |
-| Document PiP HUD, in-page overlay fallback, `getDisplayMedia` capability matrix, MIME negotiation           | Native always-on-top HUD window; native capture APIs.                   |
-| ffmpeg.wasm fallback, model CORS/CORP rules, `public/models/README.md` hosting notes                        | Native FFmpeg; models downloaded by the app with sha256 checks.         |
-| Vite, TS, React, Tailwind, Zustand, Immer, Biome, Vitest, Playwright, pnpm, `node_modules`, `e2e/`          | Rust toolchain replaces them.                                           |
+| Item                                                                                                                         | Why                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `companion/`, `.github/workflows/companion.yml`, `docs/COMPANION.md`                                                         | The app reads global input itself; no loopback server, pairing or tray.       |
+| `src/app/media/companion.ts`, `src/engine/telemetry/{companionClient,protocol,clockSync}.ts`                                 | Same process, same monotonic clock.                                           |
+| PWA: `vite-plugin-pwa`, service worker, `public/pwa-*`, manifest, `workbox-window`                                           | Native install from GitHub Releases instead.                                  |
+| Vercel editor hosting: `vercel.json` editor routes, COOP/COEP, Permissions-Policy, `/editor/` base, `scripts/serve-dist.mjs` | Editor is no longer web-hosted; `landing/` stays as a static download page.   |
+| OPFS / IndexedDB / `localStorage` / Cache Storage (`src/storage/**`)                                                         | Bundles on disk + app data dir.                                               |
+| Document PiP HUD, in-page overlay fallback, `getDisplayMedia` capability matrix, MIME negotiation                            | Native always-on-top HUD window; native capture APIs.                         |
+| ffmpeg.wasm fallback, model CORS/CORP rules, `public/models/README.md` hosting notes                                         | Native FFmpeg; models downloaded by the app with sha256 checks.               |
+| Vite, TS, React, Tailwind, Zustand, Immer, Biome, Vitest, Playwright, pnpm, `node_modules`, `e2e/`                           | Rust toolchain replaces them (keep minimal static build for `landing/` only). |
 
-### 4.2 Changed
+### 4.2 Changed & upgraded with Rune
 
+- **UI/UX upgrade (not a 1:1 PWA clone):** Leverage Rune's 120 Hz spring animations (panel
+  collapse, timeline zoom, popover/inspector transitions, recording countdown), crisp `Parley`
+  typography, `Taffy` responsive layout, native OS drag-and-drop, native file dialogs, command
+  palette / quick actions, and smooth direct manipulation on the preview canvas and timeline.
 - **Recorder**: native capture with system audio on all 3 OS (Windows: WASAPI loopback; macOS:
   ScreenCaptureKit; Linux: PipeWire monitor). The HUD is excluded from capture on Windows
   (`WDA_EXCLUDEFROMCAPTURE`) and macOS (SCK excluded windows). On Linux it falls back to today's
@@ -270,24 +282,25 @@ how verified / new deps + licences). **Do not merge**; the reviewer agent merges
   `SPA_META_Cursor` (portal `cursor_mode = metadata`), with clicks/keys from evdev (`input` group).
   Cursor vision fusion becomes a fallback only (T1.3 decides from spike S2).
 - **Permissions onboarding**: macOS Screen Recording, Camera, Mic, Accessibility / Input
-  Monitoring (Info.plist strings, hardened runtime, entitlements); Linux `input` group check; each
-  with a one-sentence fix in the UI.
-- **Landing (`landing/`)** becomes a download page only, or is removed (open decision D1).
+  Monitoring (Info.plist strings); Linux `input` group check; each with a one-sentence fix in the
+  UI.
+- **Landing (`landing/`)**: kept as a static download page pointing to GitHub Releases (with
+  install instructions for unsigned macOS/Windows builds).
 - **Docs**: `AGENTS.md`, `README.md`, `docs/{ARCHITECTURE,STACK,ROADMAP,RECORDER,PRODUCT,UI_PLAN}.md`
-  are rewritten for Rust in T5.3. `docs/LANDING.md` and `CURSOR_INTEGRATION.md` are merged or dropped.
+  are rewritten for Rust + Rune in T5.3.
 
-### 4.3 Kept as-is (behaviour)
+### 4.3 Kept as-is (core behaviour)
 
 The project JSON schema (plus v2 `assets`), every editing feature in `docs/PRODUCT.md`, auto-edit
-algorithms and their defaults, compositor passes and their order, the design language (dark, bone +
-steel tokens, Geist fonts), the undo semantics and the keyboard map.
+algorithms and their defaults, compositor passes and their order, the dark bone + steel palette
+and Geist fonts, the undo semantics, and the keyboard map.
 
 ---
 
 ## 5. Task cards
 
-Card format: **Tier** (A = strongest model, architecture/FFI/GPU; B = fast or cheap model,
-mechanical ports/UI panels/docs) · **Deps** · **Write** · **Read** · **Deliver** · **Verify**.
+Card format: **Tier** (A = strongest model, architecture/FFI/GPU/Rune core; B = fast/cheap model,
+mechanical ports/panels/docs/QA) · **Deps** · **Write** · **Read** · **Deliver** · **Verify**.
 Size: S < 500, M 500–1500, L > 1500 changed lines (split L cards if a PR grows past ~2000 lines).
 
 ### Phase 0 — Foundation
@@ -300,11 +313,11 @@ Size: S < 500, M 500–1500, L > 1500 changed lines (split L cards if a PR grows
   `.gitignore` (add `target/`), one line in `AGENTS.md` pointing to `Rust.md`.
 - Read: §1.3, §2.1 of this file; `.github/workflows/ci.yml` (structure only).
 - Deliver: workspace with all 15 crates compiling as empty stubs. `[workspace.dependencies]`
-  pre-declares every dependency in §1.3 (versions current on crates.io), so later agents rarely touch
-  the root. Lints: `unwrap_used`/`expect_used` deny, `unsafe_code` forbid in pure crates. CI matrix:
-  ubuntu / macos / windows with `fmt`, `clippy`, `nextest`, `deny`, sccache, FFmpeg dev libs
-  installed per OS, and Mesa lavapipe on Linux for headless wgpu tests. The existing TS CI keeps
-  running untouched.
+  pre-declares every dependency in §1.3 — including `rune` pinned to a specific `anomalyco/rune`
+  git `rev` — so later agents rarely touch the root. Lints: `unwrap_used`/`expect_used` deny,
+  `unsafe_code` forbid in pure crates. CI matrix: ubuntu / macos / windows with `fmt`, `clippy`,
+  `nextest`, `deny`, sccache, FFmpeg dev libs installed per OS, and Mesa lavapipe on Linux for
+  headless wgpu + Rune tests. Existing TS CI keeps running untouched.
 - Verify: DoD commands green locally and in CI on 3 OS.
 
 ### T0.2 Core contracts & crate API skeletons
@@ -323,8 +336,7 @@ Size: S < 500, M 500–1500, L > 1500 changed lines (split L cards if a PR grows
   crate's `lib.rs` exposes its planned API so parallel agents code against signatures only. Also
   a `demo` feature in `ezdit-media` with a procedural `FrameSource` (port of `demoScene.ts`) so UI
   and render work without FFmpeg.
-- Verify: `cargo check --workspace`; serde round-trip test on a TS-produced project JSON
-  (`fixtures/golden/model/` once T0.3 lands, or an inline sample).
+- Verify: `cargo check --workspace`; serde round-trip test on a TS-produced project JSON.
 
 ### T0.3 Golden fixtures from TS
 
@@ -336,7 +348,7 @@ Size: S < 500, M 500–1500, L > 1500 changed lines (split L cards if a PR grows
   `engine/autoedit/*`, `engine/captions/layout`, `engine/keystrokes`, `engine/effects/blur`,
   `engine/render/{math,layout}` (scene snapshots), `engine/audio/{envelope,schedule,mix,chunks}`,
   `engine/media/*Math`, `engine/telemetry/{fuse,screenMap}`, `ml/{vad,captionLayout,captionEdit,transcript}`,
-  `app/media/placement`, `editor/keys/generate`. Add a `fixtures/golden/README.md` with one line per
+  `app/media/placement`, `editor/keys/generate`. Add `fixtures/golden/README.md` with one line per
   file and float tolerance rules (1e-6 abs unless noted).
 - Verify: `GOLDEN=1 pnpm vitest run scripts/golden` regenerates byte-identical files.
 
@@ -345,11 +357,16 @@ Size: S < 500, M 500–1500, L > 1500 changed lines (split L cards if a PR grows
 Code lives in `spikes/<name>/` (separate small binaries inside the workspace, excluded from release).
 Each spike writes a ≤ 15-line findings note into its PR body; the orchestrator copies the verdict to §10.
 
-- **S1 Preview** (Tier A): egui window plus wgpu paint callback playing a 1080p60 H.264 and a 4K30
-  HEVC file decoded by FFmpeg (hwaccel when available), NV12→RGB in WGSL, at a steady 60 fps.
-  Measure CPU %, frame time and scrub-to-keyframe latency. Run on Linux (Wayland + X11) and in CI on
-  mac and Windows. **Pass:** 60 fps, < 30% of one core, scrub < 50 ms. **Fail →** retry with the Iced
-  `shader` widget (S1b) before changing course.
+- **S1 Preview + Rune validation** (Tier A): Rune window embedding a `wgpu` compositor surface
+  (`NativeSurface` / shared texture) playing a 1080p60 H.264 and a 4K30 HEVC file decoded by FFmpeg
+  (hwaccel when available), NV12→RGB in WGSL, at a steady 60 fps. Also test: (a) secondary floating
+  HUD window (or borderless overlay) on Linux Wayland/X11, and (b) Rune headless mode (element-tree
+  dump + scripted input + PNG output) in CI. **Crucial deliverable:** write
+  `crates/ezdit-app/RUNE_API.md` (≤ 150 lines) documenting the exact Rune API idioms for the pinned
+  rev (views, state, Taffy layout, springs, custom canvas/surface, events, headless test harness)
+  so all Phase 3 agents never need to read Rune's source code. **Pass:** 60 fps, < 30% of one core,
+  scrub < 50 ms, headless mode green in CI, viable HUD path. **Fail →** fallback to Iced (`shader`
+  widget) in S1b before Phase 3 starts.
 - **S2-L / S2-M / S2-W Capture** (Tier A, one agent per OS): 30 s of full-screen 60 fps + system
   audio + mic → hardware-encoded fragmented MP4. Linux: portal + PipeWire with cursor metadata (log
   absolute cursor positions); evdev clicks. mac: SCK video + audio, own window excluded.
@@ -361,8 +378,8 @@ Each spike writes a ≤ 15-line findings note into its PR body; the orchestrator
 > mac/Windows hardware validation may need the user (or self-hosted runners). The orchestrator asks
 > the user to run `cargo run -p spike-<name> --release` and paste the printed metrics.
 
-**Gate G0:** S1 plus at least two of S2 pass, and S3 passes. Record the chosen webcam crate,
-whether `scap` is used, and whether cursor vision is still needed.
+**Gate G0:** S1 (including `RUNE_API.md`), at least two of S2, and S3 pass. Record the pinned Rune
+rev, chosen webcam crate, whether `scap` is used, and whether cursor vision is still needed.
 
 ### Phase 1 — Pure core ports (all parallel, Tier B, golden-tested)
 
@@ -470,8 +487,8 @@ whether `scap` is used, and whether cursor vision is still needed.
 - Write: `crates/ezdit-render/src/{post,cursor_pass,caption_pass,keystroke_pass,blur_pass,text}.rs` + WGSL.
 - Read: `src/engine/render/{blurPass,captionPass,cursorPass,keystrokePass}.ts`, the matching parts of `shaders.ts`.
 - Deliver: post pass (camera motion blur + spotlight), cursor SDF pass (3 styles, click ring, velocity
-  blur), captions and keystroke chips via cosmic-text rasterised only on change, redaction blocks
-  (≤ 8, two scratch targets). Pass order identical to today.
+  blur), captions and keystroke chips rasterised only on change, redaction blocks (≤ 8, two scratch
+  targets). Pass order identical to today.
 - Verify: reference PNG tests; zero-allocation test over 300 frames.
 
 ### T2.3 Audio engine
@@ -533,75 +550,99 @@ whether `scap` is used, and whether cursor vision is still needed.
   256 px R8 time-indexed cache under a 64 MiB budget, `MatteSource` for render, offline mode for export.
 - Verify: golden `ml/maskMath`; a cache budget test.
 
-### Phase 3 — Desktop UI (egui). T3.1 first; the rest in parallel against stubs/demo
+### Phase 3 — Desktop UI (Rune). T3.1 first; the rest in parallel against stubs/demo
 
-### T3.1 App shell & design system
+> **UX latitude:** Phase 3 is not a mechanical 1:1 clone of the PWA. Use Rune's 120 Hz springs,
+> Taffy layout, Parley typography and native OS features to make the editor feel calmer, faster and
+> more refined than the web version. Keep every feature and the bone + steel dark aesthetic.
 
-- Tier A · Deps: T0.2 · Size L
-- Write: `crates/ezdit-app/src/{main,app,theme,fonts,icons,shell,shortcuts,toasts}.rs`, `crates/ezdit-app/src/ui/**`, `assets/fonts`, `assets/icons`.
-- Read: `src/app/styles.css` (`@theme` block), `src/app/{EditorShell,Header,PanelRail,StatusBar,WelcomeState,BootSplash}.tsx`,
-  `src/ui/*.tsx` (props only), screenshot `docs/ui/declutter-1440x900-default.png`.
-- Deliver: eframe app on wgpu sharing the device with `ezdit-render`; tokens → `egui::Style`; Geist
-  fonts; Lucide icon font; primitives (Button, IconButton, Select, Slider, NumberField, Toggle,
-  Segmented, Dialog, Tooltip, Toast, Splitter, Panel); shell layout (header, rail, media bin, preview,
-  inspector, timeline, status bar) with collapsible panels; shortcut dispatcher; Store/Transport wiring;
-  puffin dev overlay (F12).
-- Verify: `egui_kittest` snapshot of the shell at 1440×900 and 1280×800; startup time log < 500 ms.
+### T3.1 App shell & design system (Rune)
+
+- Tier A · Deps: T0.2, G0 (`RUNE_API.md`) · Size L
+- Write: `crates/ezdit-app/src/{main,app,theme,fonts,icons,shell,shortcuts,toasts,command_palette}.rs`,
+  `crates/ezdit-app/src/ui/**`, `assets/fonts`, `assets/icons`.
+- Read: `crates/ezdit-app/RUNE_API.md`, `src/app/styles.css` (`@theme` block),
+  `src/app/{EditorShell,Header,PanelRail,StatusBar,WelcomeState}.tsx` (structure only),
+  screenshot `docs/ui/declutter-1440x900-default.png`.
+- Deliver: Rune app wired to `ezdit-render`'s `wgpu` surface; dark bone + steel theme tokens; Geist
+  & Geist Mono fonts; Lucide icon font; reusable primitives (`ui/mod.rs` with clean public API:
+  Button, IconButton, Select, Slider, ScrubNumber, Toggle, Segmented, Dialog, Popover, Tooltip,
+  Toast, Splitter, CollapsiblePanel) with spring micro-interactions; shell layout (header, rail,
+  media bin, preview, inspector, timeline, status bar) with animated panel collapse; command
+  palette (`Cmd/Ctrl+K`); shortcut dispatcher; Store/Transport wiring; dev perf overlay (F12).
+- Verify: Rune headless element-tree assertions at 1440×900 & 1280×800 + 1–2 PNG visual checks;
+  startup time < 500 ms.
 
 ### T3.2 Timeline
 
-- Tier B (A if the PR > 1500 lines) · Deps: T3.1, T1.6 · Size L
+- Tier A (or split into T3.2a core + T3.2b lanes if > 1500 lines) · Deps: T3.1, T1.6 · Size L
 - Write: `crates/ezdit-app/src/timeline/**`.
-- Read: `src/editor/timeline/{Timeline,TrackRow,ClipView,TimelineChrome,ZoomLane,CaptionLane,KeystrokeLane,SegmentBlock,ClipMedia}.tsx` (structure only), screenshot `docs/ui/phase-4a-lanes-1440x900.png`.
-- Deliver: ruler, playhead (painted from Transport, never via state), tracks (video up / audio down),
-  clips with filmstrips/waveforms, trim/split/move/snap/cross-track, lanes (zoom, captions, keys,
-  blur), virtualisation, zoom/scroll, one undo entry per gesture.
-- Verify: kittest interaction tests (drag, trim, split → undo).
+- Read: `crates/ezdit-app/RUNE_API.md`, `crates/ezdit-app/src/ui/mod.rs`,
+  `src/editor/timeline/{Timeline,TrackRow,ClipView,TimelineChrome,ZoomLane,CaptionLane,KeystrokeLane,SegmentBlock,ClipMedia}.tsx` (structure only),
+  screenshot `docs/ui/phase-4a-lanes-1440x900.png`.
+- Deliver: custom-painted ruler, playhead (driven by Transport atomics without rebuilding the tree),
+  tracks (video up / audio down), clips with filmstrips/waveforms, smooth spring zoom/scroll,
+  trim/split/move/snap/cross-track, lanes (zoom, captions, keys, blur), virtualisation, magnetic
+  snap feedback, one undo entry per gesture.
+- Verify: Rune headless scripted-input tests (drag, trim, split → undo) via element-tree + virtual
+  clock; 1 PNG check.
 
 ### T3.3 Preview & selection overlay
 
 - Tier A · Deps: T3.1, T1.4, T1.6, T2.2a (API) · Size L
 - Write: `crates/ezdit-app/src/preview/**`.
-- Read: `src/editor/preview/{PreviewCanvas,SelectionOverlay}.tsx`, `src/app/PreviewPane.tsx`.
-- Deliver: preview viewport via a wgpu paint callback (fit, DPR cap 2, adaptive scale),
-  drag/resize/rotate handles, snapping guides, aspect lock, blur block editing, crop.
-- Verify: kittest gesture tests; 60 fps with the demo source.
+- Read: `crates/ezdit-app/RUNE_API.md`, `crates/ezdit-app/src/ui/mod.rs`,
+  `src/editor/preview/{PreviewCanvas,SelectionOverlay}.tsx`, `src/app/PreviewPane.tsx`.
+- Deliver: preview viewport backed by `NativeSurface` / shared `wgpu` texture (fit, DPR cap 2,
+  adaptive scale), crisp vector drag/resize/rotate handles, snapping guides, aspect lock, blur
+  block editing, inline crop handles.
+- Verify: Rune headless gesture tests (scripted pointer drag/resize) + 1 PNG check; 60 fps with
+  demo source.
 
 ### T3.4 Inspector
 
 - Tier B · Deps: T3.1 · Size L
 - Write: `crates/ezdit-app/src/inspector/**`.
-- Read: `src/editor/inspector/**/*.tsx` (fields/ranges only), screenshot `docs/ui/phase-4b-inspector.png`.
+- Read: `crates/ezdit-app/RUNE_API.md`, `crates/ezdit-app/src/ui/mod.rs`,
+  `src/editor/inspector/**/*.tsx` (fields/ranges only), screenshot `docs/ui/phase-4b-inspector.png`.
 - Deliver: every section (transform, background, webcam/mask/matte, cursor, captions style, keys,
-  blur, audio, zoom/spotlight) bound to ops with transactions for sliders.
-- Verify: kittest per section (edit → one undo entry).
+  blur, audio, zoom/spotlight) using `ui/` primitives, scrubbable numeric inputs, spring-animated
+  collapsibles, bound to ops with transactions for continuous drags.
+- Verify: Rune headless element-tree tests per section (edit → one undo entry); 1 PNG check.
 
 ### T3.5 Media library, import & projects
 
 - Tier B · Deps: T3.1, T1.7 · Size M
 - Write: `crates/ezdit-app/src/{media,projects}/**`.
-- Read: `src/app/{MediaBin}.tsx`, `src/app/media/MediaLibrary.tsx`, `src/app/projects/**`.
-- Deliver: OS drag-and-drop and `rfd` import, hover previews (scrub + audio), project menu
-  (new/open/rename/duplicate/delete/recent, reveal in file manager), welcome state, relink-missing dialog.
-- Verify: kittest flows with the demo provider.
+- Read: `crates/ezdit-app/RUNE_API.md`, `crates/ezdit-app/src/ui/mod.rs`,
+  `src/app/MediaBin.tsx`, `src/app/media/MediaLibrary.tsx`, `src/app/projects/**`.
+- Deliver: OS drag-and-drop and `rfd` import, hover scrub previews (+ audio), project menu
+  (new/open/rename/duplicate/delete/recent, reveal in file manager), welcome state, relink-missing
+  dialog.
+- Verify: Rune headless tree tests with the demo provider.
 
 ### T3.6 Dialogs
 
 - Tier B · Deps: T3.1 · Size M
 - Write: `crates/ezdit-app/src/dialogs/**`.
-- Read: `src/app/export/ExportDialog.tsx`, `src/app/captions/GenerateCaptionsDialog.tsx`, `src/ml/ModelStatusCard.tsx`,
-  `src/app/media/VoiceoverDialog.tsx`, `src/app/CheatsheetDialog.tsx`.
-- Deliver: export (preset, codec from probed capabilities, output path, progress, cancel, reveal),
-  captions generation + model status card, voiceover, settings, cheatsheet.
+- Read: `crates/ezdit-app/RUNE_API.md`, `crates/ezdit-app/src/ui/mod.rs`,
+  `src/app/export/ExportDialog.tsx`, `src/app/captions/GenerateCaptionsDialog.tsx`,
+  `src/ml/ModelStatusCard.tsx`, `src/app/media/VoiceoverDialog.tsx`, `src/app/CheatsheetDialog.tsx`.
+- Deliver: export dialog (preset, codec from probed capabilities, output path, progress/ETA,
+  cancel, reveal), captions generation + model status card, voiceover, settings, cheatsheet.
+- Verify: Rune headless tree tests per dialog; 1 PNG check for export dialog.
 
 ### T3.7 Recorder UI & HUD
 
 - Tier A · Deps: T3.1, T2.5C (API) · Size M
 - Write: `crates/ezdit-app/src/recorder/**`.
-- Read: `src/recorder/RecordButton.tsx`, `src/app/media/keysPreferences.ts`, screenshot `docs/ui/phase-4b-recorder.png`.
-- Deliver: source pickers (display/window, webcam, mic, system audio), toggles (auto-zoom, keys, SFX),
-  countdown, a floating always-on-top HUD (separate egui viewport, no decorations, excluded from
-  capture where supported, collapses to a dot on Linux), global hotkeys, permission onboarding cards.
+- Read: `crates/ezdit-app/RUNE_API.md`, `crates/ezdit-app/src/ui/mod.rs`,
+  `src/recorder/RecordButton.tsx`, `src/app/media/keysPreferences.ts`,
+  screenshot `docs/ui/phase-4b-recorder.png`.
+- Deliver: source pickers (display/window with live thumbnails where supported, webcam, mic, system
+  audio), toggles (auto-zoom, keys, SFX), spring countdown, floating always-on-top HUD (excluded
+  from capture on Win/mac, collapses to a dot on Linux), global hotkeys, permission onboarding cards.
+- Verify: Rune headless tree tests for picker & onboarding; manual HUD check in PR.
 
 ### Phase 4 — Integration & parity → Gate G1
 
@@ -637,53 +678,50 @@ whether `scap` is used, and whether cursor vision is still needed.
 - Deliver: puffin/Tracy captures; budgets met (§3); allocation tests; optional zero-copy decode
   interop per OS behind a feature flag; idle CPU ≈ 0.
 
-### T4.5 Parity QA
+### T4.5 Parity & UX QA
 
 - Tier B (several agents, one per feature area) · Deps: T4.1–T4.3
-- Deliver: walk `docs/PRODUCT.md` feature by feature on Linux (and mac/Windows through the user or
-  runners), file issues, fix small gaps. Output: a parity checklist in §10.
+- Deliver: walk `docs/PRODUCT.md` feature by feature using Rune headless tests + manual checks on
+  Linux (and mac/Windows through the user or runners), file issues, fix small gaps. Output: a
+  parity checklist in §10.
 
 **Gate G1:** every PRODUCT.md feature works natively; export ≥ 3× realtime with a hardware encoder;
 preview 1080p60 stays within budget; projects open and save; recording works on 3 OS.
 
 ### Phase 5 — Ship & cleanup → Gate G2
 
-### T5.1 Packaging, signing, updates
+### T5.1 Packaging & GitHub Releases (unsigned by default, $0)
 
 - Tier A · Deps: G1 · Size M
-- Write: `packaging/**`, `xtask/src/package.rs`, `.github/workflows/release.yml`.
-- Deliver: `cargo-packager` bundles (Windows NSIS + MSI, macOS universal .app/.dmg with notarisation,
-  Linux AppImage/.deb/.rpm + Flatpak manifest with portal permissions); bundled LGPL FFmpeg shared
-  libs + `THIRD_PARTY_LICENSES`; updater feed from GitHub Releases on tag `v*`; macOS Info.plist usage
-  strings + entitlements; app id `dev.gotors.ezdit`.
+- Write: `packaging/**`, `xtask/src/package.rs`, `.github/workflows/release.yml`, `landing/` download links.
+- Deliver: `cargo-packager` bundles published to GitHub Releases on tag `v*` (Windows NSIS + MSI,
+  macOS universal `.app`/`.dmg`, Linux AppImage/`.deb`/`.rpm` + Flatpak manifest with portal
+  permissions); bundled LGPL FFmpeg shared libs + `THIRD_PARTY_LICENSES`; macOS `Info.plist` usage
+  strings; app id `dev.gotors.ezdit`. Unsigned by default ($0); release notes and `landing/` include
+  a short 2-line tip for macOS Gatekeeper (`xattr -cr` / right-click Open) and Windows SmartScreen.
+  Signing steps in CI are optional and skipped cleanly when secrets are not set.
 
 ### T5.2 Remove the web app
 
-- Tier B · Deps: G1 (and T5.4 if chosen) · Size L (deletions)
+- Tier B · Deps: G1 · Size L (deletions)
 - Delete: everything in §4.1, `src/`, `index.html`, `vite.config.ts`, `vitest.config.ts`,
   `playwright.config.ts`, `tsconfig.json`, `biome.json`, `package.json`, `pnpm-*`, `.nvmrc`, `public/`
   (after moving fonts/sounds/icons to `assets/`), `e2e/`, `scripts/` (move `generate-sfx` to xtask
-  if still needed), `spikes/`, TS CI jobs, `test-results/`, `dist/`. Keep `fixtures/golden/` frozen
-  (now owned by Rust tests).
+  if still needed), `spikes/`, TS CI jobs, `test-results/`, `dist/`. Keep `landing/` as a standalone
+  static download page and keep `fixtures/golden/` frozen (owned by Rust tests).
 
 ### T5.3 Docs rewrite
 
 - Tier B · Deps: T5.2 · Size M
 - Write: `AGENTS.md`, `README.md`, `docs/**`.
-- Deliver: AGENTS.md (Rust stack, commands, folder map, conventions, performance rules, DoD, all from
-  §3), ARCHITECTURE (Rust), STACK (§1), ROADMAP (post-migration), RECORDER (native capture +
-  permissions per OS), PRODUCT (desktop wording), UI_PLAN (egui). Delete COMPANION, LANDING,
-  CURSOR_INTEGRATION (merge the useful parts into ARCHITECTURE). `Rust.md` moves to
-  `docs/history/RUST_MIGRATION.md`.
+- Deliver: `AGENTS.md` (Rust + Rune stack, commands, folder map, conventions, performance rules,
+  DoD, all from §3), `ARCHITECTURE` (Rust), `STACK` (§1), `ROADMAP` (post-migration), `RECORDER`
+  (native capture + permissions per OS), `PRODUCT` (desktop wording), `UI_PLAN` (Rune). Delete
+  `COMPANION`, `LANDING`, `CURSOR_INTEGRATION` (merge useful parts into `ARCHITECTURE`). Move
+  `Rust.md` to `docs/history/RUST_MIGRATION.md`.
 
-### T5.4 (Optional, decision D2) PWA → desktop project bridge
-
-- Tier B · Deps: T1.7 · Must merge **before** T5.2
-- Deliver: a last PWA release with "Export project (.ezdit.zip)" (project.json + media + telemetry)
-  and a desktop importer that converts it into a bundle.
-
-**Gate G2:** signed installers for 3 OS install, launch, record, edit and export; no TS/web code
-remains; docs match the code.
+**Gate G2:** GitHub Releases installers for 3 OS install, launch, record, edit and export; no
+TS/web editor code remains; `landing/` serves downloads; docs match the code.
 
 ---
 
@@ -691,25 +729,25 @@ remains; docs match the code.
 
 ### 6.1 Waves
 
-| Wave | Cards (parallel inside a wave)                                          | Max concurrent agents | Exit                          |
-| ---- | ----------------------------------------------------------------------- | --------------------- | ----------------------------- |
-| W0   | T0.1                                                                    | 1                     | CI green on 3 OS              |
-| W1   | T0.2 · T0.3 · S1 · S2-L · S2-M · S2-W · S3                              | 7                     | **G0**                        |
-| W2   | T1.1 · T1.2a · T1.2b · T1.3 · T1.4 · T1.5 · T1.6 · T1.7 · T3.1          | 8–9                   | pure crates golden-green      |
-| W3   | T2.1 · T2.2a · T2.3 · T2.4 · T2.5C · T2.6a · T2.6b · T3.4 · T3.5 · T3.6 | 8–10                  | engines + panels merged       |
-| W4   | T2.2b · T2.5L/M/W · T3.2 · T3.3 · T3.7                                  | 7                     | full app runs with real media |
-| W5   | T4.1 · T4.2 · T4.3 → T4.4 · T4.5                                        | 3 → 4                 | **G1**                        |
-| W6   | T5.4 (opt) → T5.1 · T5.2 → T5.3                                         | 2                     | **G2**                        |
+| Wave | Cards (parallel inside a wave)                                          | Max concurrent agents | Exit                                  |
+| ---- | ----------------------------------------------------------------------- | --------------------- | ------------------------------------- |
+| W0   | T0.1                                                                    | 1                     | CI green on 3 OS                      |
+| W1   | T0.2 · T0.3 · S1 · S2-L · S2-M · S2-W · S3                              | 7                     | **G0** (`RUNE_API.md` ready)          |
+| W2   | T1.1 · T1.2a · T1.2b · T1.3 · T1.4 · T1.5 · T1.6 · T1.7 · T3.1          | 8–9                   | pure crates golden-green + Rune shell |
+| W3   | T2.1 · T2.2a · T2.3 · T2.4 · T2.5C · T2.6a · T2.6b · T3.4 · T3.5 · T3.6 | 8–10                  | engines + panels merged               |
+| W4   | T2.2b · T2.5L/M/W · T3.2 · T3.3 · T3.7                                  | 7                     | full app runs with real media         |
+| W5   | T4.1 · T4.2 · T4.3 → T4.4 · T4.5                                        | 3 → 4                 | **G1**                                |
+| W6   | T5.1 · T5.2 → T5.3                                                      | 2                     | **G2**                                |
 
 ```mermaid
 flowchart LR
   T01[T0.1] --> T02[T0.2] & T03[T0.3] & SP[Spikes S1 S2 S3]
   SP --> G0{G0}
   T02 & T03 --> P1[Phase 1 pure ports]
-  T02 --> T31[T3.1 shell]
+  G0 --> T31[T3.1 Rune shell]
   G0 --> P2[Phase 2 engines]
   P1 --> P2
-  T31 --> P3[Phase 3 UI panels]
+  T31 --> P3[Phase 3 Rune UI]
   P2 & P3 --> P4[Phase 4 integration]
   P4 --> G1{G1}
   G1 --> P5[Phase 5 ship and cleanup]
@@ -718,17 +756,17 @@ flowchart LR
 
 ### 6.2 Agent roster
 
-| Role                 | Count    | Model tier                                                   | Responsibility                                                                   |
-| -------------------- | -------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Orchestrator         | 1        | Strongest                                                    | Runs waves, writes briefs from §7.3, merges order, updates §10, resolves RFCs.   |
-| Architect            | 1        | A                                                            | T0.1, T0.2, then on call for RFCs to core/model.                                 |
-| Spike engineers      | 5        | A                                                            | S1, S2-L/M/W, S3.                                                                |
-| Porters (pure logic) | 8        | B (default delegate, e.g. `opencode-go/deepseek-v4.1-flash`) | Phase 1 cards. Mechanical, golden-tested.                                        |
-| Engine engineers     | 6–9      | A                                                            | Phase 2 cards and T4.1.                                                          |
-| UI engineers         | 6        | A for T3.1/T3.3/T3.7, B for the rest                         | Phase 3.                                                                         |
-| Reviewer             | 1 per PR | A (fresh agent per review)                                   | Reviews against the card + preamble, fixes small issues, rebases, squash-merges. |
-| QA / parity          | 3–4      | B                                                            | T4.5.                                                                            |
-| Release / docs       | 2        | A (T5.1), B (T5.2, T5.3)                                     | Phase 5.                                                                         |
+| Role                 | Count    | Model tier                                                   | Responsibility                                                                 |
+| -------------------- | -------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Orchestrator         | 1        | Strongest                                                    | Runs waves, writes briefs from §7.3, merges order, updates §10, resolves RFCs. |
+| Architect            | 1        | A                                                            | T0.1, T0.2, then on call for RFCs to core/model.                               |
+| Spike engineers      | 5        | A                                                            | S1 (incl. `RUNE_API.md`), S2-L/M/W, S3.                                        |
+| Porters (pure logic) | 8        | B (default delegate, e.g. `opencode-go/deepseek-v4.1-flash`) | Phase 1 cards. Mechanical, golden-tested.                                      |
+| Engine engineers     | 6–9      | A                                                            | Phase 2 cards and T4.1.                                                        |
+| UI engineers (Rune)  | 6        | A for T3.1/T3.2/T3.3/T3.7, B for T3.4/T3.5/T3.6              | Phase 3.                                                                       |
+| Reviewer             | 1 per PR | A (fresh agent per review)                                   | Reviews against card + preamble, fixes small issues, rebases, squash-merges.   |
+| QA / parity          | 3–4      | B                                                            | T4.5.                                                                          |
+| Release / docs       | 2        | A (T5.1), B (T5.2, T5.3)                                     | Phase 5.                                                                       |
 
 Rules: parallel agents run in **separate worktrees** (`isolation: worktree`). Follow-ups on the same
 card go to the **same agent session** (warm context). A review is always a **new** agent.
@@ -743,47 +781,56 @@ card go to the **same agent session** (warm context). A review is always a **new
 
 ---
 
-## 7. Token & context-cache strategy
+## 7. Token & context-cache strategy (Rust + Rune optimised)
 
 ### 7.1 Principles
 
-1. **Stable shared prefix.** Every brief starts with the same fixed text (§7.3) and references the
-   frozen preamble by markers. Providers cache identical leading tokens, so N agents pay for the
-   prefix about once. Put variable data last.
-2. **Frozen file head.** §0–§9 do not change during execution. Status only goes into §10 at the end
-   of the file, so reads of the head stay cache-friendly.
-3. **Interface-first.** T0.2 publishes signatures for every crate. Agents read `lib.rs` of their
-   dependencies (tens of lines), never their internals.
-4. **Golden fixtures instead of reading tests.** One TS export pass (T0.3) replaces thousands of
-   lines of TS test reading across eight porting agents.
-5. **Narrow read lists with line ranges.** Every card names exact files. Agents use
-   `rg -n <symbol> <path>` and `read_file` ranges, never whole-directory dumps.
-6. **Quiet tooling.** Short message formats, `head`/`tail` on build output, `--status-level fail`.
-   Never paste full compiler logs into replies.
-7. **Model tiering.** Tier B for mechanical ports, panels, docs and QA; Tier A only where judgement
-   or FFI/GPU expertise matters (§6.2).
-8. **Warm sessions.** Fix-ups go to the agent that wrote the code; new agents only for new cards or
+1. **Stable shared prefix.** Every brief starts with the exact fixed block (§7.3) and extracts the
+   frozen preamble (§3) by markers. Variable fields (`CARD`, `BRANCH`, `NOTES`) go **last**, so
+   prompt caching reuses the leading tokens across all parallel agents in a wave.
+2. **Frozen file head.** §0–§9 never change during execution. Status is appended only to §10 at the
+   bottom, keeping prefix reads cache-warm.
+3. **One-time `RUNE_API.md` cheatsheet (biggest Rune token saver).** Because Rune is pre-release
+   and not deeply memorised by models, letting 6 UI agents explore `anomalyco/rune` independently
+   would burn hundreds of thousands of tokens. Instead, S1 writes a single ≤ 150-line
+   `crates/ezdit-app/RUNE_API.md` for the pinned rev; every UI agent reads that + `ui/mod.rs` and
+   never crawls Rune's source.
+4. **Tree-first headless testing (vision token cap).** Rune's headless mode outputs both a cheap
+   text element tree and expensive PNGs. Agents assert layout, hit targets, state and spring
+   endpoints using **element-tree dumps + virtual clock** first, and inspect at most **1–2 PNGs**
+   per UI card as a final check. Never iterate in a screenshot loop.
+5. **Interface-first (`lib.rs` skeletons).** T0.2 publishes every crate's public traits/types.
+   Agents read dependency `lib.rs` files (tens of lines), never crate internals.
+6. **Golden fixtures instead of TS tests.** One TS export pass (T0.3) replaces reading thousands of
+   lines of TS unit tests across 8 porting agents.
+7. **Narrow read lists with line ranges.** Cards name exact files. Agents use `rg -n <sym> <path>`
+   and targeted line ranges, never whole-directory dumps.
+8. **Quiet tooling.** Always use `-q --message-format=short 2>&1 | head -60` and
+   `cargo nextest run -p <crate> --status-level fail`. Never paste full compiler/test logs.
+9. **Aggressive model tiering.** Tier B (`opencode-go/deepseek-v4.1-flash`) handles all 8 Phase 1
+   ports, T0.3, T3.4–T3.6 panels/dialogs, T4.2–T4.3 glue, T4.5 QA, and T5.2–T5.3 cleanup/docs.
+   Tier A is reserved for architecture, spikes, GPU/FFI engines, Rune shell/timeline/preview, and
    reviews.
-9. **Short handoffs.** Final replies are ≤ 10 bullets + the PR line. The orchestrator stores one line
-   per card in §10, not transcripts.
-10. **Small PRs.** About 2000 changed lines max. Reviews stay cheap and conflicts stay rare.
-11. **Screenshots sparingly.** At most one reference PNG per UI card (images are expensive).
-12. **Shared build cache.** `sccache` locally and in CI, plus a shared `CARGO_HOME`, so worktrees
-    don't rebuild FFmpeg bindings and wgpu from scratch (saves wall-clock time and retries).
+10. **Warm sessions & short handoffs.** Rework on a card goes to the same agent session (cache
+    warm); new sessions only for new cards or fresh reviews. Replies are ≤ 10 bullets + PR line;
+    the orchestrator keeps only one table row per card in §10.
+11. **Small PRs.** Cap PRs around ~2000 changed lines so reviewer diffs stay cheap.
+12. **Shared build cache.** `sccache` locally and in CI + shared `CARGO_HOME` so worktrees don't
+    recompile Rune, `wgpu` and FFmpeg bindings (saves wall-clock time and compile-fix turns).
 
 ### 7.2 What each agent loads (budget guide)
 
-| Agent type      | Loads                                                                  | Approx. input |
-| --------------- | ---------------------------------------------------------------------- | ------------- |
-| Porter (Tier B) | preamble + card + 1–4 TS files (ranges) + 1–2 `lib.rs` + golden README | 15–35k tokens |
-| Engine (Tier A) | preamble + card + TS refs + spike code + dependency `lib.rs`           | 30–60k tokens |
-| UI (Tier A/B)   | preamble + card + theme block + 1 screenshot + `ui/` primitives API    | 25–45k tokens |
-| Reviewer        | preamble + card + PR diff                                              | 15–40k tokens |
+| Agent type          | Loads                                                                         | Approx. input |
+| ------------------- | ----------------------------------------------------------------------------- | ------------- |
+| Porter (Tier B)     | preamble + card + 1–4 TS files (ranges) + 1–2 `lib.rs` + golden README        | 15–30k tokens |
+| Engine (Tier A)     | preamble + card + TS refs + spike code + dependency `lib.rs`                  | 30–55k tokens |
+| UI (Rune, Tier A/B) | preamble + card + `RUNE_API.md` + `ui/mod.rs` + 1 ref PNG + 1–2 headless PNGs | 25–45k tokens |
+| Reviewer (Tier A)   | preamble + card + PR diff (`gh pr diff`)                                      | 15–35k tokens |
 
 ### 7.3 Brief template (copy exactly; variable lines last)
 
 ```
-You are implementing one task card of the ezdit Rust migration (TS PWA → native Rust desktop app).
+You are implementing one task card of the ezdit Rust + Rune migration (TS PWA → native desktop app).
 1) Read the agent preamble: awk '/^<!-- AGENT-PREAMBLE:START/{f=1} f{print} /^<!-- AGENT-PREAMBLE:END/{exit}' Rust.md
 2) Read your card: awk '/^### <ID> /{f=1;print;next} /^### /{f=0} f' Rust.md
 3) Work only in the card's Write scope; read only its Read list and dependency lib.rs files.
@@ -791,17 +838,17 @@ You are implementing one task card of the ezdit Rust migration (TS PWA → nativ
 5) Ship per the preamble's Ship flow. Reply with ≤10 bullets and the PR line.
 CARD: <ID>   (spikes: T0.4 + spike name; per-OS capture: T2.5L)
 BRANCH: rs-<id>-<slug>
-NOTES: <optional: RFCs landed since wave start, user decisions, spike verdicts>
+NOTES: <optional: RFCs landed since wave start, spike verdicts>
 ```
 
 Review brief:
 
 ```
-You are reviewing one PR of the ezdit Rust migration.
+You are reviewing one PR of the ezdit Rust + Rune migration.
 1) Read the agent preamble (same command as implementers) and the card named below.
 2) Read only the PR diff (gh pr diff) and files it touches.
 3) Check: card deliverables, write-scope respected, DoD green, perf rules, no unwrap/panic,
-   user-readable errors, golden tests used. Fix small issues directly, rebase, squash-merge.
+   user-readable errors, golden/headless tests used. Fix small issues directly, rebase, squash-merge.
 4) Reply with ≤8 bullets: verdict, fixes made, follow-ups for the orchestrator.
 CARD: <ID>
 PR: <URL>
@@ -811,29 +858,29 @@ PR: <URL>
 
 ## 8. Risks & mitigations
 
-| Risk                                                     | Mitigation                                                                                                                |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| egui looks "dev-tool"                                    | T3.1 invests in theme, custom painters and animation; Rerun proves it can look good; kittest snapshots guard regressions. |
-| FFmpeg licensing / bundling                              | LGPL shared build only, `cargo-deny`, licence file, no x264/x265; hardware encoders + OpenH264.                           |
-| Wayland: no global cursor, input needs the `input` group | PipeWire cursor metadata for position; evdev for clicks with a clear onboarding card; vision fallback.                    |
-| macOS TCC permissions and notarisation                   | Hardened runtime, entitlements and usage strings in T5.1; signing secrets in CI; user-run spike validation.               |
-| GPU / driver variance (NVIDIA on Wayland, old Intel)     | wgpu backend fallbacks (Vulkan → GL), software decode fallback, adaptive render scale.                                    |
-| A/V sync in recording                                    | Single monotonic clock for capture + input; drift measured in S2 and in T2.5C tests.                                      |
-| Parallel agents colliding on shared files                | Disjoint write scopes, root files owned by the orchestrator, worktrees, small PRs.                                        |
-| Port drift from TS behaviour                             | Golden fixtures + reference render PNGs + parity QA (T4.5).                                                               |
-| Whisper/ONNX model size and GPU EP availability          | Lazy download with status, CPU fallback, smallest viable models by default.                                               |
+| Risk                                                                                           | Mitigation                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rune pre-release API churn or missing multi-window / Wayland features                          | Pin exact git `rev` in `[workspace.dependencies]`; validate `wgpu` surface, HUD window, and headless mode in S1 before Phase 3; `RUNE_API.md` isolates UI agents; Iced is the documented fallback if S1 fails. |
+| FFmpeg licensing / bundling                                                                    | LGPL shared build only, `cargo-deny`, `THIRD_PARTY_LICENSES`, no x264/x265; OS hardware encoders + OpenH264/SVT-AV1 ($0).                                                                                      |
+| Unsigned builds: macOS Gatekeeper / Windows SmartScreen warnings & macOS TCC permission resets | Accepted ($0 open-source). Document 2-line install tip on `landing/` and GitHub Releases; keep signing optional in CI for later.                                                                               |
+| Wayland: no global cursor, input needs the `input` group                                       | PipeWire cursor metadata for position; evdev for clicks with a clear onboarding card; vision fallback.                                                                                                         |
+| GPU / driver variance (NVIDIA on Wayland, old Intel)                                           | `wgpu` backend fallbacks (Vulkan → GL), software decode fallback, adaptive render scale.                                                                                                                       |
+| A/V sync in recording                                                                          | Single monotonic clock for capture + input; drift measured in S2 and in T2.5C tests.                                                                                                                           |
+| Parallel agents colliding on shared files                                                      | Disjoint write scopes, root files owned by the orchestrator, worktrees, small PRs.                                                                                                                             |
+| Port drift from TS behaviour                                                                   | Golden fixtures + reference render PNGs + parity QA (T4.5).                                                                                                                                                    |
+| Whisper/ONNX model size and GPU EP availability                                                | Lazy download with status, CPU fallback, smallest viable models by default.                                                                                                                                    |
 
 ---
 
-## 9. Open decisions (defaults apply if the user doesn't answer)
+## 9. Decisions (locked + defaults)
 
-| ID  | Decision                                                    | Default                                                                      |
-| --- | ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| D1  | Keep `landing/` as a download page?                         | Yes, as a static download page; editor hosting removed.                      |
-| D2  | Ship the PWA → desktop project bridge (T5.4)?               | No (current users are few); revisit before T5.2.                             |
-| D3  | Code-signing accounts (Apple Developer ID, Windows signing) | Required for G2; user provides them as CI secrets.                           |
-| D4  | Default projects location                                   | `~/Videos/ezdit/` (platform video dir via `directories`).                    |
-| D5  | Minimum OS versions                                         | Windows 10 2004+, macOS 13+, Linux with PipeWire ≥ 0.3 + xdg-desktop-portal. |
+| ID  | Decision                                            | Status / Choice                                                                                      |
+| --- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| D1  | Keep `landing/` as a download page?                 | **Decided: Yes** — static download page pointing to GitHub Releases; editor web hosting removed.     |
+| D2  | Ship a PWA → desktop project migration bridge?      | **Decided: No** — dropped.                                                                           |
+| D3  | Paid code signing (Apple Developer / Windows cert)? | **Decided: No ($0)** — unsigned GitHub Releases by default; signing is optional and never blocks G2. |
+| D4  | Default projects location                           | Default: `~/Videos/ezdit/` (platform video dir via `directories`).                                   |
+| D5  | Minimum OS versions                                 | Default: Windows 10 2004+, macOS 13+, Linux with PipeWire ≥ 0.3 + xdg-desktop-portal.                |
 
 ---
 
@@ -883,7 +930,6 @@ PR: <URL>
 | T5.1  | todo  |             |       |
 | T5.2  | todo  |             |       |
 | T5.3  | todo  |             |       |
-| T5.4  | opt   |             |       |
 
 Gates: G0 ☐ · G1 ☐ · G2 ☐
 
