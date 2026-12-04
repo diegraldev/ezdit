@@ -70,7 +70,7 @@ export function Header({
   return (
     <header className="relative z-50 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-panel px-2.5 sm:px-3">
       <div className="flex min-w-0 items-center gap-2">
-        <img src="/icon.svg" alt="" className="size-7 shrink-0 rounded-sm" draggable={false} />
+        <img src="/icon.svg" alt="" className="size-8 shrink-0 rounded-sm" draggable={false} />
         <span className="hidden text-[13px] font-[560] tracking-tight text-ink sm:inline">
           ezdit
         </span>
