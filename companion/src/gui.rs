@@ -408,7 +408,7 @@ impl CompanionApp {
                             .color(if copied { STEEL } else { BONE }),
                     )
                     .fill(PANEL_ALT)
-                    .stroke(egui::Stroke::new(1.0, BORDER))
+                    .stroke(egui::Stroke::new(1.0_f32, BORDER))
                     .corner_radius(egui::CornerRadius::same(6))
                     .min_size(egui::vec2(50.0, 22.0));
                     if ui.add(copy).clicked() {
@@ -571,14 +571,14 @@ fn configure_style(ctx: &egui::Context) {
     style.visuals.override_text_color = Some(BONE);
     style.visuals.hyperlink_color = STEEL;
     style.visuals.selection.bg_fill = egui::Color32::from_rgb(0x2b, 0x3a, 0x43);
-    style.visuals.selection.stroke = egui::Stroke::new(1.0, STEEL);
-    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER);
+    style.visuals.selection.stroke = egui::Stroke::new(1.0_f32, STEEL);
+    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER);
     style.visuals.widgets.inactive.weak_bg_fill = PANEL_ALT;
-    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, BORDER);
+    style.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER);
     style.visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(0x20, 0x1f, 0x1b);
-    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, BONE);
+    style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, BONE);
     style.visuals.widgets.active.weak_bg_fill = PANEL_ALT;
-    style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, STEEL);
+    style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, STEEL);
     style.spacing.item_spacing = egui::vec2(6.0, 4.0);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style
@@ -597,7 +597,7 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let width = ui.available_width();
     egui::Frame::new()
         .fill(PANEL)
-        .stroke(egui::Stroke::new(1.0, BORDER))
+        .stroke(egui::Stroke::new(1.0_f32, BORDER))
         .corner_radius(egui::CornerRadius::same(9))
         .inner_margin(egui::Margin::symmetric(10, 7))
         .show(ui, |ui| {
@@ -629,7 +629,7 @@ fn quiet_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
         egui::Button::new(egui::RichText::new(text).size(9.5).color(MUTED))
             .fill(PANEL)
-            .stroke(egui::Stroke::new(1.0, BORDER))
+            .stroke(egui::Stroke::new(1.0_f32, BORDER))
             .corner_radius(egui::CornerRadius::same(6))
             .min_size(egui::vec2(50.0, 22.0)),
     )
