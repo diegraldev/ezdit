@@ -1,4 +1,21 @@
-export const BACKGROUND_VERTEX = `#version 300 es
+/**
+ * GLSL ES 3.0 sources for the WebGL2 compositor. Backgrounds are procedural
+ * (or sampled), clips go through a rounded-rect SDF with an inline soft shadow,
+ * and a final tap pass adds directional motion blur gated by camera velocity.
+ */
+
+/** Fullscreen quad with top-left UV origin (matches TexImageSource rows). */
+export const FULLSCREEN_VERTEX = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main() {
+  v_uv = vec2(a_pos.x, 1.0 - a_pos.y);
+  gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+/** Fullscreen quad sampling a framebuffer texture without flipping. */
+export const FRAMEBUFFER_VERTEX = `#version 300 es
 in vec2 a_pos;
 out vec2 v_uv;
 void main() {
@@ -9,26 +26,152 @@ void main() {
 
 export const BACKGROUND_FRAGMENT = `#version 300 es
 precision highp float;
+
 in vec2 v_uv;
+uniform int u_kind;          // 0 solid, 1 gradient, 2 image/video
 uniform vec3 u_from;
 uniform vec3 u_to;
 uniform float u_angle;
 uniform float u_time;
+uniform int u_preset;        // -1 none, 0..5 animated preset
+uniform bool u_radial;
+uniform sampler2D u_texture;
+uniform vec4 u_uvRect;
 out vec4 out_color;
 
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float value = 0.0;
+  float amplitude = 0.5;
+  for (int i = 0; i < 4; i++) {
+    value += amplitude * noise(p);
+    p *= 2.03;
+    amplitude *= 0.5;
+  }
+  return value;
+}
+
+vec3 accentColor(vec3 from, vec3 to) {
+  return mix(from, to, 0.5) * 1.35 + vec3(0.02, 0.04, 0.05);
+}
+
+vec3 presetColor(int preset, vec2 uv, vec3 from, vec3 to, float time) {
+  vec3 accent = accentColor(from, to);
+  vec2 p = uv * vec2(1.7, 1.0);
+
+  if (preset == 0) {
+    // Aurora: slow vertical curtains with a soft horizon glow.
+    float n = fbm(p * 1.4 + vec2(time * 0.045, -time * 0.03));
+    float band = smoothstep(0.15, 0.85, uv.y + 0.55 * (n - 0.5) + 0.12 * sin(uv.x * 3.0 + time * 0.2));
+    vec3 color = mix(from * 0.62, to, band);
+    float ribbon = smoothstep(0.28, 0.0, abs(uv.y - (0.58 + 0.16 * sin(uv.x * 2.4 + time * 0.14))));
+    return color + accent * ribbon * 0.42;
+  }
+
+  if (preset == 1) {
+    // Mesh: four drifting radial blobs.
+    vec3 color = from * 0.68;
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      vec2 center = vec2(
+        0.5 + 0.34 * sin(time * 0.11 + fi * 1.7),
+        0.5 + 0.30 * cos(time * 0.09 + fi * 2.3)
+      );
+      float d = distance(p, center);
+      vec3 tint = mix(accent, to, fi / 3.0);
+      color += tint * smoothstep(0.62, 0.0, d) * 0.34;
+    }
+    return color;
+  }
+
+  if (preset == 2) {
+    // Waves: layered horizontal bands.
+    float wave = sin(uv.x * 5.0 + time * 0.35) * 0.05
+               + sin(uv.x * 2.2 - time * 0.22) * 0.07;
+    float bands = smoothstep(0.0, 1.0, uv.y + wave + 0.1 * sin(uv.x * 3.5 - time * 0.18));
+    vec3 color = mix(from * 0.7, to, bands);
+    float crest = smoothstep(0.06, 0.0, abs(uv.y + wave - 0.55));
+    return color + accent * crest * 0.22;
+  }
+
+  if (preset == 3) {
+    // Plasma: interference of three waves.
+    float v = sin(p.x * 4.0 + time * 0.3)
+            + sin(p.y * 5.0 - time * 0.22)
+            + sin((p.x + p.y) * 3.2 + time * 0.17);
+    float t = clamp(v / 6.0 + 0.5, 0.0, 1.0);
+    vec3 color = mix(from, to, smoothstep(0.1, 0.9, t));
+    return color + accent * smoothstep(0.75, 1.0, t) * 0.18;
+  }
+
+  if (preset == 4) {
+    // Sunset: deep vertical gradient with a slow sun.
+    float horizon = smoothstep(1.0, 0.15, uv.y);
+    vec3 color = mix(from * 0.35, to, horizon);
+    vec2 sun = vec2(0.62 + 0.06 * sin(time * 0.07), 0.28 + 0.02 * cos(time * 0.05));
+    float glow = smoothstep(0.55, 0.0, distance(uv, sun));
+    color += accent * glow * 0.55;
+    float haze = smoothstep(0.08, 0.0, abs(uv.y - 0.52));
+    return color + accent * haze * 0.16;
+  }
+
+  // Silk: domain-warped fbm.
+  vec2 warp = vec2(
+    fbm(p * 1.1 + time * 0.03),
+    fbm(p * 1.1 + vec2(5.2, 1.3) - time * 0.025)
+  );
+  float silk = fbm(p * 1.8 + warp * 2.4 + time * 0.04);
+  float folds = smoothstep(0.18, 0.82, silk);
+  vec3 color = mix(from * 0.6, to, folds);
+  return color + accent * pow(folds, 3.0) * 0.2;
+}
+
 void main() {
-  vec2 dir = vec2(cos(u_angle), sin(u_angle));
-  float t = clamp(dot(v_uv - 0.5, dir) + 0.5, 0.0, 1.0);
-  vec3 color = mix(u_from, u_to, smoothstep(0.0, 1.0, t));
+  if (u_kind == 2) {
+    vec2 uv = u_uvRect.xy + clamp(v_uv, 0.0, 1.0) * u_uvRect.zw;
+    vec4 texel = texture(u_texture, uv);
+    vec3 straight = texel.a > 0.0001 ? texel.rgb / texel.a : vec3(0.0);
+    out_color = vec4(straight, 1.0);
+    return;
+  }
 
-  // Soft moving light keeps the backdrop alive without a texture fetch.
-  vec2 glowPos = vec2(0.72 + 0.05 * sin(u_time * 0.21), 0.22 + 0.04 * cos(u_time * 0.17));
-  float glow = smoothstep(0.55, 0.0, distance(v_uv, glowPos));
-  color += vec3(0.05, 0.12, 0.10) * glow * 0.55;
+  vec3 color;
+  if (u_kind == 0) {
+    color = u_from;
+  } else if (u_preset >= 0) {
+    color = presetColor(u_preset, v_uv, u_from, u_to, u_time);
+  } else {
+    float t;
+    if (u_radial) {
+      float d = length((v_uv - 0.5) * vec2(1.35, 1.0));
+      t = clamp(d * 1.5, 0.0, 1.0);
+    } else {
+      // CSS angles: 0deg points up, 90deg right. v_uv has a top-left origin.
+      vec2 dir = vec2(sin(u_angle), -cos(u_angle));
+      t = clamp(dot(v_uv - 0.5, dir) + 0.5, 0.0, 1.0);
+    }
+    color = mix(u_from, u_to, smoothstep(0.0, 1.0, t));
+  }
 
-  float vignette = smoothstep(0.95, 0.35, distance(v_uv, vec2(0.5)));
-  color *= 0.78 + 0.22 * vignette;
-
+  // Subtle vignette keeps the frame grounded without a texture fetch.
+  float vignette = smoothstep(1.08, 0.22, length((v_uv - 0.5) * vec2(1.1, 1.0)));
+  color *= 0.84 + 0.16 * vignette;
   out_color = vec4(color, 1.0);
 }
 `;
@@ -37,29 +180,50 @@ export const LAYER_VERTEX = `#version 300 es
 in vec2 a_pos;
 uniform vec4 u_rect;        // x, y, width, height in device pixels
 uniform vec2 u_resolution;  // device pixels
-uniform float u_rotation;
-out vec2 v_uv;
+uniform float u_rotation;   // radians
+uniform float u_expand;     // shadow/frame expansion in device pixels
+out vec2 v_local;
 
 void main() {
-  vec2 local = a_pos * u_rect.zw;
-  vec2 centered = local - u_rect.zw * 0.5;
+  vec2 content = u_rect.zw;
+  vec2 size = content + vec2(u_expand * 2.0);
+  vec2 local = (a_pos - 0.5) * size;
   float c = cos(u_rotation);
   float s = sin(u_rotation);
-  vec2 rotated = vec2(centered.x * c - centered.y * s, centered.x * s + centered.y * c);
-  vec2 px = u_rect.xy + u_rect.zw * 0.5 + rotated;
+  vec2 rotated = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
+  vec2 center = u_rect.xy + content * 0.5;
+  vec2 px = center + rotated;
   vec2 clip = vec2(px.x / u_resolution.x * 2.0 - 1.0, 1.0 - px.y / u_resolution.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
-  v_uv = a_pos;
+  v_local = local;
 }
 `;
 
 export const LAYER_FRAGMENT = `#version 300 es
 precision highp float;
-in vec2 v_uv;
+
+in vec2 v_local;
 uniform sampler2D u_texture;
-uniform vec2 u_size;     // device pixels
-uniform float u_radius;  // device pixels
+uniform vec2 u_size;         // content size in device pixels
+uniform float u_radius;      // device pixels
 uniform float u_opacity;
+uniform float u_dim;         // fade toward black, 0..1
+uniform float u_expand;
+uniform float u_shadowAlpha;
+uniform float u_shadowBlur;
+uniform vec2 u_shadowOffset;
+uniform vec4 u_uvRect;
+
+uniform int u_frame;         // 0 none, 1 macOS, 2 browser, 3 laptop, 4 phone
+uniform float u_framePad;
+uniform vec3 u_frameColor;
+uniform int u_maskKind;
+uniform int u_maskNextKind;
+uniform float u_maskMorph;
+uniform float u_maskRadius;
+uniform float u_maskFeather;
+uniform float u_borderWidth;
+uniform vec3 u_borderColor;
 out vec4 out_color;
 
 float roundedBox(vec2 p, vec2 halfSize, float radius) {
@@ -67,16 +231,247 @@ float roundedBox(vec2 p, vec2 halfSize, float radius) {
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-void main() {
-  vec2 p = (v_uv - 0.5) * u_size;
-  float radius = min(u_radius, min(u_size.x, u_size.y) * 0.5);
-  float distanceToEdge = roundedBox(p, u_size * 0.5, radius);
-  float mask = 1.0 - smoothstep(-1.0, 0.5, distanceToEdge);
+// 0 rounded rect, 1 circle, 2 rounded square, 3 rectangle, 4 full.
+float shapeDistance(vec2 p, vec2 size, float radius, int kind) {
+  float shortSide = min(size.x, size.y);
+  if (kind == 1) return length(p) - shortSide * 0.5;
+  if (kind == 2) {
+    float r = radius > 0.0 ? min(radius, shortSide * 0.5) : shortSide * 0.18;
+    return roundedBox(p, size * 0.5, r);
+  }
+  if (kind == 3) return roundedBox(p, size * 0.5, 0.0);
+  if (kind == 4) return -1.0;
+  return roundedBox(p, size * 0.5, min(radius, shortSide * 0.5));
+}
 
-  // Canvas and VideoFrame rows upload top-left first, so v=0 is the top row.
-  vec4 texel = texture(u_texture, v_uv);
-  float alpha = texel.a * mask * u_opacity;
-  if (alpha <= 0.001) discard;
-  out_color = vec4(texel.rgb * mask * u_opacity, alpha);
+void main() {
+  vec2 p = v_local;
+  float radius = min(u_radius, min(u_size.x, u_size.y) * 0.5);
+  float distanceToEdge = shapeDistance(p, u_size, u_maskRadius, u_maskKind);
+  if (u_maskNextKind != u_maskKind && u_maskMorph > 0.0) {
+    float nextDistance = shapeDistance(p, u_size, u_maskRadius, u_maskNextKind);
+    distanceToEdge = mix(distanceToEdge, nextDistance, u_maskMorph);
+  }
+  float feather = max(u_maskFeather, 0.75);
+  float mask = 1.0 - smoothstep(-feather, 0.75, distanceToEdge);
+
+  vec2 contentUv = clamp(p / max(u_size, vec2(1.0)) + 0.5, 0.0, 1.0);
+  vec2 uv = u_uvRect.xy + contentUv * u_uvRect.zw;
+  vec4 texel = texture(u_texture, uv);
+  vec3 straight = texel.a > 0.0001 ? texel.rgb / texel.a : vec3(0.0);
+  straight *= u_dim;
+  float contentAlpha = texel.a * mask * u_opacity;
+  vec3 contentRgb = straight * contentAlpha;
+
+  float frameMask = 0.0;
+  vec3 frameRgb = u_frameColor;
+  float frameForeground = 0.0;
+  vec3 foregroundRgb = vec3(0.0);
+  vec2 outerHalf = u_size * 0.5 + vec2(u_framePad);
+  float outerRadius = min(radius + u_framePad, min(outerHalf.x, outerHalf.y));
+
+  if (u_frame > 0) {
+    float frameDistance = roundedBox(p, outerHalf, outerRadius);
+    frameMask = 1.0 - smoothstep(-0.75, 0.75, frameDistance);
+    float bar = max(u_framePad, 1.0);
+
+    if (u_frame == 1 || u_frame == 2) {
+      float lightRadius = max(1.5, bar * 0.11);
+      vec2 base = vec2(-outerHalf.x + bar * 0.6, -outerHalf.y + bar * 0.5);
+      for (int i = 0; i < 3; i++) {
+        float lightDistance = length(p - (base + vec2(float(i) * lightRadius * 2.8, 0.0))) - lightRadius;
+        float lightMask = 1.0 - smoothstep(-0.5, 0.5, lightDistance);
+        vec3 lightColor = i == 0
+          ? vec3(1.0, 0.37, 0.34)
+          : (i == 1 ? vec3(1.0, 0.75, 0.18) : vec3(0.23, 0.90, 0.36));
+        frameRgb = mix(frameRgb, lightColor, lightMask);
+      }
+      if (u_frame == 2) {
+        vec2 pillCenter = vec2(0.0, -outerHalf.y + bar * 0.5);
+        float pillDistance = roundedBox(
+          p - pillCenter,
+          vec2(outerHalf.x * 0.55, max(2.0, bar * 0.2)),
+          bar * 0.2
+        );
+        float pillMask = 1.0 - smoothstep(-0.5, 0.5, pillDistance);
+        frameRgb = mix(frameRgb, vec3(0.15, 0.18, 0.22), pillMask * 0.9);
+      }
+    } else if (u_frame == 3) {
+      vec2 baseCenter = vec2(0.0, u_size.y * 0.5 + u_framePad * 0.5);
+      float baseDistance = roundedBox(
+        p - baseCenter,
+        vec2(u_size.x * 0.5 + u_framePad * 1.1, max(2.0, u_framePad * 0.28)),
+        u_framePad * 0.22
+      );
+      float baseMask = 1.0 - smoothstep(-0.5, 0.5, baseDistance);
+      frameRgb = mix(frameRgb, vec3(0.18, 0.21, 0.26), baseMask);
+    } else if (u_frame == 4) {
+      vec2 notchCenter = vec2(0.0, -u_size.y * 0.5 + u_framePad * 0.12);
+      float notchDistance = roundedBox(
+        p - notchCenter,
+        vec2(u_size.x * 0.16, max(2.0, u_framePad * 0.22)),
+        u_framePad * 0.18
+      );
+      frameForeground = 1.0 - smoothstep(-0.75, 0.75, notchDistance);
+      foregroundRgb = vec3(0.015, 0.02, 0.03);
+
+      vec2 homeCenter = vec2(0.0, u_size.y * 0.5 - u_framePad * 0.16);
+      float homeDistance = roundedBox(
+        p - homeCenter,
+        vec2(u_size.x * 0.18, max(1.0, u_framePad * 0.05)),
+        u_framePad * 0.03
+      );
+      float homeMask = 1.0 - smoothstep(-0.75, 0.75, homeDistance);
+      if (homeMask > frameForeground) {
+        frameForeground = homeMask;
+        foregroundRgb = vec3(0.70, 0.75, 0.80);
+      }
+    }
+  }
+
+  float shadowDistance = roundedBox(p - u_shadowOffset, u_size * 0.5, radius);
+  if (u_frame > 0) {
+    shadowDistance = roundedBox(p - u_shadowOffset, outerHalf, outerRadius);
+  }
+  float shadow = 0.0;
+  if (u_shadowAlpha > 0.0) {
+    shadow = (1.0 - smoothstep(-u_shadowBlur * 0.5, u_shadowBlur, shadowDistance))
+           * u_shadowAlpha * (1.0 - max(mask, frameMask));
+  }
+
+  float frameAlpha = frameMask * u_opacity;
+  vec3 rgb = frameRgb * frameAlpha;
+  float alpha = frameAlpha;
+  rgb = contentRgb + rgb * (1.0 - contentAlpha);
+  alpha = contentAlpha + alpha * (1.0 - contentAlpha);
+
+  if (u_borderWidth > 0.0) {
+    float border = 1.0 - smoothstep(u_borderWidth * 0.5, u_borderWidth * 0.5 + 1.0, abs(distanceToEdge));
+    float borderAlpha = border * u_opacity;
+    rgb = rgb * (1.0 - borderAlpha) + u_borderColor * borderAlpha;
+    alpha = alpha + borderAlpha * (1.0 - alpha);
+  }
+
+  if (frameForeground > 0.0) {
+    float foreground = frameForeground * u_opacity;
+    rgb = rgb * (1.0 - foreground) + foregroundRgb * foreground;
+  }
+
+  alpha = alpha + shadow * (1.0 - alpha);
+  out_color = vec4(rgb, alpha);
+}
+`;
+
+export const FILL_FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec4 u_color;
+out vec4 out_color;
+void main() {
+  out_color = u_color;
+}
+`;
+
+export const POST_FRAGMENT = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+uniform sampler2D u_texture;
+uniform vec2 u_velocity;      // normalized UV offset at half a frame
+uniform vec2 u_resolution;    // device pixels
+uniform vec4 u_spotlight;     // centre px (x, y), radiusX px, radiusY px
+uniform vec4 u_spotlight2;    // feather px, dim 0..1, shape (0 rect, 1 circle), enabled
+out vec4 out_color;
+
+float roundedBox(vec2 p, vec2 halfSize, float radius) {
+  vec2 q = abs(p) - halfSize + radius;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+vec4 motionBlurred(vec2 uv) {
+  if (dot(u_velocity, u_velocity) < 1e-12) return texture(u_texture, uv);
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float u = (float(i) + 0.5) / 8.0 * 2.0 - 1.0;
+    float weight = exp(-2.0 * u * u);
+    sum += texture(u_texture, uv + u_velocity * u) * weight;
+    total += weight;
+  }
+  return sum / total;
+}
+
+void main() {
+  vec4 base = motionBlurred(v_uv);
+  if (u_spotlight2.w < 0.5) {
+    out_color = base;
+    return;
+  }
+
+  vec2 p = v_uv * u_resolution - u_spotlight.xy;
+  float distanceToFocus;
+  if (u_spotlight2.z > 0.5) {
+    distanceToFocus = length(p) - u_spotlight.z;
+  } else {
+    vec2 halfSize = u_spotlight.zw;
+    distanceToFocus = roundedBox(p, halfSize, min(halfSize.x, halfSize.y) * 0.18);
+  }
+
+  float feather = max(u_spotlight2.x, 0.5);
+  float mask = 1.0 - smoothstep(-feather, 0.0, distanceToFocus);
+  if (mask > 0.999) {
+    out_color = base;
+    return;
+  }
+
+  float blurRadius = max(4.0, feather * 0.5);
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < 8; i++) {
+    float angle = (float(i) + 0.5) / 8.0 * 6.2831853;
+    vec2 offset = vec2(cos(angle), sin(angle)) * blurRadius / u_resolution;
+    sum += texture(u_texture, v_uv + offset);
+  }
+  vec4 blurred = sum / 8.0;
+  vec3 dimmed = blurred.rgb * (1.0 - clamp(u_spotlight2.y, 0.0, 1.0));
+  out_color = vec4(mix(dimmed, base.rgb, mask), 1.0);
+}
+`;
+
+export const DOWNSAMPLE_FRAGMENT = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+uniform sampler2D u_texture;
+uniform vec2 u_texel;  // 1 / source size
+out vec4 out_color;
+
+void main() {
+  vec4 sum = texture(u_texture, v_uv) * 4.0;
+  sum += texture(u_texture, v_uv + vec2(-u_texel.x, -u_texel.y));
+  sum += texture(u_texture, v_uv + vec2( u_texel.x, -u_texel.y));
+  sum += texture(u_texture, v_uv + vec2(-u_texel.x,  u_texel.y));
+  sum += texture(u_texture, v_uv + vec2( u_texel.x,  u_texel.y));
+  out_color = sum / 8.0;
+}
+`;
+
+export const UPSAMPLE_FRAGMENT = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+uniform sampler2D u_texture;
+uniform vec2 u_texel;  // 1 / source size
+out vec4 out_color;
+
+void main() {
+  vec4 sum = texture(u_texture, v_uv) * 4.0;
+  sum += texture(u_texture, v_uv + vec2(-u_texel.x, 0.0)) * 2.0;
+  sum += texture(u_texture, v_uv + vec2( u_texel.x, 0.0)) * 2.0;
+  sum += texture(u_texture, v_uv + vec2(0.0, -u_texel.y)) * 2.0;
+  sum += texture(u_texture, v_uv + vec2(0.0,  u_texel.y)) * 2.0;
+  sum += texture(u_texture, v_uv + vec2(-u_texel.x, -u_texel.y));
+  sum += texture(u_texture, v_uv + vec2( u_texel.x, -u_texel.y));
+  sum += texture(u_texture, v_uv + vec2(-u_texel.x,  u_texel.y));
+  sum += texture(u_texture, v_uv + vec2( u_texel.x,  u_texel.y));
+  out_color = sum / 16.0;
 }
 `;

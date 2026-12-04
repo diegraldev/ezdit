@@ -1,8 +1,9 @@
 import { Quality } from 'mediabunny';
-import { buildDemoLayers, createDemoTextures } from '@/editor/preview/demoScene';
+import { createDemoTextures } from '@/editor/preview/demoScene';
 import { fitProject } from '@/editor/preview/viewport';
 import { downloadBlob, exportToMp4 } from '@/engine/export/exportMp4';
 import { Compositor } from '@/engine/render/compositor';
+import { createFrameSource } from '@/engine/render/frameSource';
 import type { Project } from '@/state/schema';
 import {
   type ExportSettings,
@@ -46,7 +47,12 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
   const compositor = new Compositor(canvas);
   compositor.resize(width, height, 1);
   const textures = createDemoTextures();
-  for (const [id, source] of Object.entries(textures)) compositor.upload(id, source);
+  const frameSource = createFrameSource({
+    'clip-screen': textures.screen,
+    'clip-webcam': textures.webcam,
+    screen: textures.screen,
+    webcam: textures.webcam,
+  });
 
   const viewport = fitProject(project.canvas.width, project.canvas.height, width, height, 0);
   const quality = new Quality(qualityLevelFor(settings.quality));
@@ -65,14 +71,7 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
       quality,
       signal,
       drawFrame: (time) => {
-        compositor.render(
-          {
-            background: project.background,
-            viewport,
-            layers: buildDemoLayers(time),
-          },
-          time,
-        );
+        compositor.render(project, time, frameSource, { viewport });
       },
       onProgress: (ratio) => {
         const now = performance.now();

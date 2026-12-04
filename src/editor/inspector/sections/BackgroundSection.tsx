@@ -1,8 +1,8 @@
 import { ImagePlus, Palette, Sparkles, Trash2, Video } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useProjectStore } from '@/state/projectStore';
-import type { Background, Project } from '@/state/schema';
-import { Button, ColorPicker, Slider, Tabs, Toggle } from '@/ui';
+import type { Background, GradientPreset, Project } from '@/state/schema';
+import { Button, ColorPicker, Select, Slider, Tabs, Toggle } from '@/ui';
 import { InspectorSection, SectionNote } from '../InspectorSection';
 
 interface Preset {
@@ -10,18 +10,28 @@ interface Preset {
   from: string;
   to: string;
   angle: number;
-  animated?: boolean;
+  motion?: GradientPreset;
 }
 
 const PRESETS: Preset[] = [
   { name: 'Mint', from: '#0e2a24', to: '#070b12', angle: 135 },
-  { name: 'Aurora', from: '#0f766e', to: '#312e81', angle: 120, animated: true },
+  { name: 'Aurora', from: '#0f766e', to: '#312e81', angle: 120, motion: 'aurora' },
   { name: 'Midnight', from: '#0b1e3a', to: '#05070a', angle: 160 },
   { name: 'Peach', from: '#7c2d12', to: '#1c1917', angle: 135 },
-  { name: 'Ocean', from: '#0c4a6e', to: '#042f2e', angle: 145, animated: true },
-  { name: 'Orchid', from: '#4c1d95', to: '#0b1020', angle: 120 },
-  { name: 'Ember', from: '#7f1d1d', to: '#0c0a09', angle: 150 },
+  { name: 'Ocean', from: '#0c4a6e', to: '#042f2e', angle: 145, motion: 'waves' },
+  { name: 'Orchid', from: '#4c1d95', to: '#0b1020', angle: 120, motion: 'mesh' },
+  { name: 'Ember', from: '#7f1d1d', to: '#0c0a09', angle: 150, motion: 'plasma' },
   { name: 'Graphite', from: '#1f2937', to: '#05070a', angle: 135 },
+];
+
+const MOTION_OPTIONS: Array<{ value: GradientPreset | 'none'; label: string }> = [
+  { value: 'none', label: 'None (static)' },
+  { value: 'aurora', label: 'Aurora' },
+  { value: 'mesh', label: 'Mesh' },
+  { value: 'waves', label: 'Waves' },
+  { value: 'plasma', label: 'Plasma' },
+  { value: 'sunset', label: 'Sunset' },
+  { value: 'silk', label: 'Silk' },
 ];
 
 const TYPE_TABS = [
@@ -73,9 +83,7 @@ export function BackgroundSection({ project }: { project: Project }) {
   return (
     <InspectorSection title="Background" icon={Palette} defaultOpen>
       <div
-        className={`h-14 w-full overflow-hidden rounded-lg border border-line ${
-          background.animated ? 'animate-pulse-soft' : ''
-        }`}
+        className="h-14 w-full overflow-hidden rounded-lg border border-line"
         style={
           background.type === 'image' || background.type === 'video'
             ? undefined
@@ -127,7 +135,7 @@ export function BackgroundSection({ project }: { project: Project }) {
                 <button
                   key={preset.name}
                   type="button"
-                  aria-label={`${preset.name} background${preset.animated ? ' (animated)' : ''}`}
+                  aria-label={`${preset.name} background`}
                   aria-pressed={active}
                   title={preset.name}
                   onClick={() =>
@@ -136,7 +144,7 @@ export function BackgroundSection({ project }: { project: Project }) {
                       from: preset.from,
                       to: preset.to,
                       angle: preset.angle,
-                      animated: Boolean(preset.animated),
+                      preset: preset.motion,
                     })
                   }
                   className={`group relative aspect-[4/3] overflow-hidden rounded-md border transition-transform duration-150 hover:scale-[1.04] ${
@@ -146,7 +154,7 @@ export function BackgroundSection({ project }: { project: Project }) {
                     background: `linear-gradient(${preset.angle}deg, ${preset.from}, ${preset.to})`,
                   }}
                 >
-                  {preset.animated ? (
+                  {preset.motion ? (
                     <Sparkles className="absolute right-1 top-1 size-2.5 text-white/70" />
                   ) : null}
                 </button>
@@ -177,11 +185,28 @@ export function BackgroundSection({ project }: { project: Project }) {
             onValueChange={(angle) => updateBackground({ angle })}
           />
 
+          <div>
+            <span className="mb-1 block text-[11px] text-muted">Motion preset</span>
+            <Select
+              aria-label="Animated background preset"
+              value={background.preset ?? 'none'}
+              options={MOTION_OPTIONS}
+              onValueChange={(value) =>
+                updateBackground({
+                  type: 'gradient',
+                  preset: value === 'none' ? undefined : (value as GradientPreset),
+                })
+              }
+            />
+          </div>
+
           <Toggle
-            label="Animated gradient"
-            description="Slow drift while previewing and exporting."
-            checked={Boolean(background.animated)}
-            onCheckedChange={(animated) => updateBackground({ animated })}
+            label="Radial gradient"
+            description="Blend outward from the centre instead of across the canvas."
+            checked={background.gradient === 'radial'}
+            onCheckedChange={(radial) =>
+              updateBackground({ gradient: radial ? 'radial' : 'linear' })
+            }
           />
         </>
       ) : null}
@@ -240,28 +265,19 @@ export function BackgroundSection({ project }: { project: Project }) {
 
       <div className="border-t border-line/70 pt-3">
         <Slider
-          label="Frame padding"
+          label="Scene padding"
           value={background.padding ?? 0}
-          min={0}
-          max={240}
-          step={2}
-          suffix="px"
-          onValueChange={(padding) => updateBackground({ padding })}
-        />
-        <Slider
-          label="Frame shadow"
-          value={Math.round((background.shadow ?? 0) * 100)}
           min={0}
           max={100}
           step={1}
           suffix="%"
-          onValueChange={(value) => updateBackground({ shadow: value / 100 })}
+          onValueChange={(padding) => updateBackground({ padding })}
         />
         <Slider
           label="Background blur"
           value={background.blur}
           min={0}
-          max={40}
+          max={100}
           step={1}
           suffix="px"
           onValueChange={(blur) => updateBackground({ blur })}
@@ -269,8 +285,7 @@ export function BackgroundSection({ project }: { project: Project }) {
       </div>
 
       <SectionNote badge="WS-3">
-        The compositor reads these values; animated and video backgrounds render once that pass
-        lands.
+        Animated presets, radial gradients and media backgrounds are rendered by the compositor.
       </SectionNote>
     </InspectorSection>
   );
