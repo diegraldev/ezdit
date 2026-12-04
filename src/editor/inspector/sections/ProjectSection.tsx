@@ -25,7 +25,10 @@ export function ProjectSection({ project }: { project: Project }) {
       <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Resolution" value={`${project.canvas.width}×${project.canvas.height}`} />
         <Stat label="Frame rate" value={`${project.canvas.fps} fps`} />
-        <Stat label="Duration" value={formatTimecode(projectDuration(project))} />
+        <Stat
+          label="Duration"
+          value={formatTimecode(projectDuration(project), project.canvas.fps)}
+        />
         <Stat
           label="Tracks"
           value={`${videoTracks} video · ${project.tracks.length - videoTracks} audio`}

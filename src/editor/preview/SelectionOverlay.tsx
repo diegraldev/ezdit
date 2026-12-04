@@ -898,7 +898,7 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
   return (
     <div
       ref={rootRef}
-      className="group absolute inset-0 select-none outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+      className="group absolute inset-0 z-20 select-none outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
       style={{ touchAction: 'none' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

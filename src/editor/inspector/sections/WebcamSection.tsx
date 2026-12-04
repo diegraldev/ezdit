@@ -32,7 +32,7 @@ function shapeLabel(shape: MaskShape): string {
   return SHAPES.find((option) => option.id === shape)?.label ?? shape;
 }
 
-export function WebcamSection({ clip }: { clip: Clip }) {
+export function WebcamSection({ clip, fps = 60 }: { clip: Clip; fps?: number }) {
   const updateClip = useProjectStore((state) => state.updateClip);
   const effects = clip.effects;
   const mask = clip.mask;
@@ -152,7 +152,7 @@ export function WebcamSection({ clip }: { clip: Clip }) {
                   title="Seek to transition"
                   className="shrink-0 rounded-xs font-mono text-[10px] tabular-nums text-muted outline-none transition-colors hover:text-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-sunken"
                 >
-                  {formatTimecode(transition.time, true)}
+                  {formatTimecode(transition.time, fps)}
                 </button>
                 <span className="ml-auto truncate text-[10px] text-faint">
                   {shapeLabel(transition.shape)}
