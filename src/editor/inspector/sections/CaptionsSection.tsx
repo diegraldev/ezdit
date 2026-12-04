@@ -5,9 +5,10 @@ import { editCaptionText } from '@/ml/captionEdit';
 import { useProjectStore } from '@/state/projectStore';
 import type { Caption, CaptionStyle, Project } from '@/state/schema';
 import { transport } from '@/state/transport';
-import { Button, Select, Slider, Tabs, Toggle } from '@/ui';
+import { Button, NumberScrub, Select, Slider, Tabs, Toggle } from '@/ui';
 import { cn } from '@/ui/cn';
 import { resolveCaptionStyle } from '../captionStyle';
+import { MIN_CAPTION_DURATION, retimeCaption } from '../captionTiming';
 import { EmptyHint, InspectorSection, SectionNote } from '../InspectorSection';
 
 interface CaptionsSectionProps {
@@ -140,6 +141,35 @@ export function CaptionsSection({
                 <span className="font-mono tabular-nums">
                   {formatTimecode(active.start, true)} → {formatTimecode(active.end, true)}
                 </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <NumberScrub
+                  label="Start"
+                  value={active.start}
+                  min={0}
+                  max={3600}
+                  step={0.01}
+                  precision={2}
+                  suffix="s"
+                  onValueChange={(start) => {
+                    const next = retimeCaption(active, start, active.end);
+                    updateCaption(active.id, next);
+                  }}
+                />
+                <NumberScrub
+                  label="End"
+                  value={active.end}
+                  min={active.start + MIN_CAPTION_DURATION}
+                  max={3600}
+                  step={0.01}
+                  precision={2}
+                  suffix="s"
+                  onValueChange={(end) => {
+                    const next = retimeCaption(active, active.start, end);
+                    updateCaption(active.id, next);
+                  }}
+                />
               </div>
 
               <textarea

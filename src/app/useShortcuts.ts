@@ -91,7 +91,7 @@ export function useShortcuts(handlers: ShortcutHandlers = {}): void {
         return;
       }
 
-      if (lower === 's' || lower === 'b') {
+      if (lower === 's') {
         if (store.selectedClipId) {
           event.preventDefault();
           store.splitClip(store.selectedClipId, transport.time);

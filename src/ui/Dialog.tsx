@@ -55,12 +55,6 @@ export function Dialog({
     }
   }, [open]);
 
-  useEffect(() => {
-    if (open) return;
-    const dialog = ref.current;
-    if (dialog?.open) dialog.close();
-  }, [open]);
-
   return (
     <dialog
       ref={ref}

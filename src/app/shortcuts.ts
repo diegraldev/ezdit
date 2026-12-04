@@ -41,6 +41,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'Project',
     items: [
+      { keys: ['I'], label: 'Import media' },
       { keys: ['Mod', 'E'], label: 'Export MP4' },
       { keys: ['?'], label: 'Show this cheatsheet' },
       { keys: ['Enter'], label: 'Commit a numeric field' },

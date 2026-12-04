@@ -252,6 +252,7 @@ function baseClip(
   start: number,
   duration: number,
   transform: Transform,
+  extras: Partial<Clip> = {},
 ): Clip {
   return {
     id,
@@ -269,6 +270,7 @@ function baseClip(
     videoFadeOut: 0,
     muted: false,
     effects: { cursor: kind === 'screen', motionBlur: 0 },
+    ...extras,
   };
 }
 
@@ -287,6 +289,7 @@ export function createDemoProject(): Project {
       to: '#070b12',
       angle: 135,
       blur: 0,
+      padding: 38,
     },
     tracks: [
       {
@@ -296,7 +299,10 @@ export function createDemoProject(): Project {
         muted: false,
         locked: false,
         clips: [
-          baseClip('clip-webcam', 'Webcam', 'webcam', 0, 27, baseTransform(1296, 648, 480, 360)),
+          baseClip('clip-webcam', 'Webcam', 'webcam', 0, 27, baseTransform(1296, 648, 480, 360), {
+            mask: { shape: 'circle', borderWidth: 4, borderColor: '#ffffff', feather: 2 },
+            shadow: { opacity: 0.45 },
+          }),
         ],
       },
       {
@@ -313,6 +319,7 @@ export function createDemoProject(): Project {
             0,
             27,
             baseTransform(160, 90, 1600, 900),
+            { frame: { type: 'browser' } },
           ),
         ],
       },

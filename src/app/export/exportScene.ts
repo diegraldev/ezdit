@@ -6,10 +6,10 @@ import { Compositor } from '@/engine/render/compositor';
 import { createFrameSource } from '@/engine/render/frameSource';
 import type { Project } from '@/state/schema';
 import {
+  canvasFor,
   type ExportSettings,
   estimateFrameCount,
   qualityLevelFor,
-  resolutionFor,
 } from './exportSettings';
 
 export interface ExportProgress {
@@ -42,7 +42,7 @@ export interface SceneExportResult {
  */
 export async function exportScene(options: SceneExportOptions): Promise<SceneExportResult> {
   const { project, settings, duration, signal, onProgress } = options;
-  const { width, height } = resolutionFor(settings.resolution);
+  const { width, height } = canvasFor(settings.resolution, settings.aspect);
   const canvas = document.createElement('canvas');
   const compositor = new Compositor(canvas);
   compositor.resize(width, height, 1);
