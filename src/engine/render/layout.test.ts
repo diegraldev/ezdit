@@ -1,19 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import type { Background, Clip, MaskStyle, Project, Track } from '@/state/schema';
+import type { ZoomSegment } from '@/engine/autoedit/types';
+import {
+  type Background,
+  type Clip,
+  createDemoProject,
+  type MaskStyle,
+  type Project,
+  type Track,
+} from '@/state/schema';
 import {
   buildScene,
   clipAlphaAt,
   clipBlackoutAt,
   crossfadeDuration,
   deviceFrameIndex,
+  findSceneLayer,
   fitCoverUV,
   framePadFor,
   maskKindIndex,
   paddingScale,
+  SceneBuilder,
   selectCameraClip,
+  writeClipPlacement,
   writeMaskResolution,
+  writeSceneLayerPlacement,
 } from './layout';
-import type { ZoomSegmentLike } from './types';
+import type { ClipPlacement } from './types';
 
 function makeClip(overrides: Partial<Clip> = {}): Clip {
   return {
@@ -83,6 +95,17 @@ function makeProject(
   };
 }
 
+function zoom(overrides: Partial<ZoomSegment> = {}): ZoomSegment {
+  return {
+    id: 'zoom',
+    start: 2,
+    end: 4,
+    scale: 2,
+    focus: { mode: 'fixed', x: 0.5, y: 0.5 },
+    ...overrides,
+  };
+}
+
 describe('fitCoverUV', () => {
   it('crops the long axis of a 16:9 texture in a square box', () => {
     const uv = fitCoverUV(1600, 900, 900, 900);
@@ -134,25 +157,21 @@ describe('crossfades', () => {
     expect(clipAlphaAt(track, previous, 2.25)).toBeGreaterThan(0);
   });
 
-  it('honours the explicit clip.crossfade overlap', () => {
-    const left = makeClip({ id: 'left', duration: 4, videoFadeOut: 1 });
-    const right = makeClip({ id: 'right', start: 3, duration: 4, crossfade: 1 });
-    const explicit = videoTrack([left, right]);
-    expect(crossfadeDuration(left, right)).toBe(1);
-    expect(clipAlphaAt(explicit, left, 3)).toBeCloseTo(1, 5);
-    expect(clipAlphaAt(explicit, right, 3)).toBeCloseTo(0, 5);
-    expect(clipAlphaAt(explicit, left, 3.5)).toBeCloseTo(0.5, 5);
-    expect(clipAlphaAt(explicit, right, 3.5)).toBeCloseTo(0.5, 5);
-    expect(clipAlphaAt(explicit, left, 4)).toBe(0);
-    expect(clipAlphaAt(explicit, right, 4)).toBeCloseTo(1, 5);
-  });
-
   it('uses black fades only when no crossfade is present', () => {
     const fader = makeClip({ videoFadeIn: 1, videoFadeOut: 1, duration: 4 });
     const single = videoTrack([fader]);
     expect(clipBlackoutAt(single, fader, 0.5)).toBeCloseTo(0.5, 5);
     expect(clipBlackoutAt(single, fader, 3.5)).toBeCloseTo(0.5, 5);
     expect(clipBlackoutAt(track, previous, 1.9)).toBe(0);
+  });
+
+  it('uses the declared overlap for explicit crossfades', () => {
+    const left = makeClip({ id: 'left', duration: 4 });
+    const right = makeClip({ id: 'right', start: 3, duration: 4, crossfade: 1 });
+    const explicit = videoTrack([left, right]);
+    expect(crossfadeDuration(left, right)).toBe(1);
+    expect(clipAlphaAt(explicit, left, 3.5)).toBeCloseTo(0.5, 5);
+    expect(clipAlphaAt(explicit, right, 3.5)).toBeCloseTo(0.5, 5);
   });
 });
 
@@ -210,6 +229,13 @@ describe('camera selection', () => {
 });
 
 describe('buildScene', () => {
+  it('keeps the demo project visible', () => {
+    const scene = buildScene(createDemoProject(), 1);
+    expect(scene.layerCount).toBe(2);
+    expect(scene.layers[0]?.id).toBe('clip-screen');
+    expect(scene.layers[1]?.id).toBe('clip-webcam');
+  });
+
   it('maps timeline time into source time and keeps draw order bottom-up', () => {
     const screen = makeClip({ id: 'screen', start: 0 });
     const webcam = makeClip({ id: 'webcam', kind: 'webcam', start: 0 });
@@ -317,61 +343,48 @@ describe('buildScene', () => {
     expect(context.background.blur).toBe(40);
   });
 
-  it('drives the camera and spotlight from project zoom segments', () => {
+  it('drives the camera and spotlight from canonical zoom segments', () => {
     const base = makeProject([videoTrack([makeClip()])]);
-    const zooms: ZoomSegmentLike[] = [
-      {
-        start: 2,
-        end: 4,
-        scale: 2,
-        focusX: 960,
-        focusY: 540,
-        rampIn: 0.5,
-        rampOut: 0.5,
-        spotlight: { enabled: true, dim: 0.6, radius: 0.5, feather: 0.1, shape: 'rect' },
-      },
-    ];
-    const project = { ...base, zooms } as Project & { zooms: ZoomSegmentLike[] };
+    const project: Project = {
+      ...base,
+      zooms: [
+        zoom({
+          spotlight: { enabled: true, dim: 0.6, radius: 0.5, feather: 0.1 },
+        }),
+      ],
+    };
     const scene = buildScene(project, 3);
     expect(scene.camera.scale).toBeCloseTo(2, 5);
     expect(scene.layers[0]?.width).toBeCloseTo(3840, 4);
     expect(scene.spotlight.enabled).toBe(true);
     expect(scene.spotlight.dim).toBeCloseTo(0.6, 5);
     expect(scene.spotlight.centerX).toBeCloseTo(960, 5);
-    expect(scene.spotlight.radiusX).toBeCloseTo(0.5 * 1080 * 1.35, 4);
-    expect(scene.spotlight.radiusY).toBeCloseTo(540, 4);
+    expect(scene.spotlight.radius).toBeCloseTo(0.5 * 1080, 4);
+    expect(scene.spotlight.feather).toBeCloseTo(0.1 * 0.5 * 1080, 4);
   });
 
-  it('fades the spotlight with the zoom envelope', () => {
+  it('ramps the spotlight with the zoom envelope', () => {
     const base = makeProject([videoTrack([makeClip()])]);
-    const zooms: ZoomSegmentLike[] = [
-      {
-        start: 2,
-        end: 4,
-        scale: 2,
-        focusX: 960,
-        focusY: 540,
-        rampIn: 1,
-        spotlight: { enabled: true, dim: 0.8 },
-      },
-    ];
-    const project = { ...base, zooms } as Project & { zooms: ZoomSegmentLike[] };
-    const scene = buildScene(project, 2.5);
-    expect(scene.spotlight.dim).toBeCloseTo(0.4, 4);
-  });
-
-  it('uses a project spotlight even without zoom segments', () => {
-    const base = makeProject([videoTrack([makeClip()])]);
-    const project = {
+    const project: Project = {
       ...base,
-      spotlight: { enabled: true, dim: 0.3, radius: 0.4, shape: 'circle' as const },
-    } as Project & {
-      spotlight: { enabled: boolean; dim: number; radius: number; shape: 'circle' };
+      zooms: [
+        zoom({
+          end: 6,
+          spotlight: { enabled: true, dim: 0.8, radius: 0.4, feather: 0.2 },
+        }),
+      ],
     };
+    expect(buildScene(project, 2).camera.scale).toBeCloseTo(1, 5);
+    expect(buildScene(project, 2).spotlight.dim).toBeCloseTo(0, 5);
+    expect(buildScene(project, 3).spotlight.dim).toBeGreaterThan(0.4);
+  });
+
+  it('ignores zoom segments while inactive', () => {
+    const base = makeProject([videoTrack([makeClip()])]);
+    const project: Project = { ...base, zooms: [zoom()] };
     const scene = buildScene(project, 1);
-    expect(scene.spotlight.enabled).toBe(true);
-    expect(scene.spotlight.dim).toBeCloseTo(0.3, 5);
-    expect(scene.spotlight.shape).toBe(1);
+    expect(scene.camera.scale).toBe(1);
+    expect(scene.spotlight.enabled).toBe(false);
   });
 
   it('carries webcam mask and device frame settings into the layer', () => {
@@ -394,5 +407,78 @@ describe('buildScene', () => {
     expect(layer?.borderColor).toBe('#ff0000');
     expect(layer?.frame).toBe(1);
     expect(layer?.framePad).toBeGreaterThan(0);
+  });
+});
+
+describe('selection transform model', () => {
+  it('exposes the rendered rect for a selected clip', () => {
+    const clip = makeClip({ id: 'selected' });
+    const project = makeProject([videoTrack([clip])]);
+    const builder = new SceneBuilder();
+    const out: ClipPlacement = {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      rotation: 0,
+      radius: 0,
+      opacity: 1,
+    };
+    expect(writeClipPlacement(out, project, 'selected', 1, undefined, builder)).toBe(true);
+    expect(out.width).toBeCloseTo(1920, 5);
+    expect(out.x).toBeCloseTo(0, 5);
+    expect(out.opacity).toBeCloseTo(1, 5);
+  });
+
+  it('matches the rendered layer under camera zoom', () => {
+    const clip = makeClip({
+      id: 'selected',
+      transform: {
+        x: 160,
+        y: 90,
+        width: 1600,
+        height: 900,
+        scale: 1,
+        rotation: 0,
+        opacity: 1,
+        radius: 18,
+      },
+    });
+    const project: Project = {
+      ...makeProject([videoTrack([clip])]),
+      zooms: [zoom()],
+    };
+    const scene = buildScene(project, 3);
+    const layer = findSceneLayer(scene, 'selected');
+    expect(layer).not.toBeNull();
+    if (!layer) return;
+    const out: ClipPlacement = {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      rotation: 0,
+      radius: 0,
+      opacity: 1,
+    };
+    writeSceneLayerPlacement(out, layer);
+    expect(out.x).toBeCloseTo(layer.x, 5);
+    expect(out.width).toBeCloseTo(layer.width, 5);
+    expect(out.radius).toBeCloseTo(layer.radius, 5);
+  });
+
+  it('reports hidden clips as not placeable', () => {
+    const clip = makeClip({ id: 'hidden' });
+    const project = makeProject([videoTrack([clip])]);
+    const out: ClipPlacement = {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      rotation: 0,
+      radius: 0,
+      opacity: 1,
+    };
+    expect(writeClipPlacement(out, project, 'hidden', 10)).toBe(false);
   });
 });

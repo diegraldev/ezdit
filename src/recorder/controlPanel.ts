@@ -26,6 +26,8 @@ export interface ControlPanelView {
   setLevel(level: number): void;
   setWebcam(stream: MediaStream | null): void;
   setCollapsed(collapsed: boolean): void;
+  /** Dot-sized mode used while capturing a full monitor. */
+  setCompact(compact: boolean): void;
   destroy(): void;
 }
 
@@ -140,6 +142,16 @@ const STYLE = `
   width: 238px;
   height: 52px;
 }
+.ezrec[data-mode="overlay"][data-compact="true"][data-collapsed="true"] {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: 999px;
+}
+.ezrec[data-compact="true"][data-collapsed="true"] {
+  padding: 0;
+  border-radius: 999px;
+}
 .ezrec * { box-sizing: border-box; }
 .ezrec__expanded {
   display: flex;
@@ -156,6 +168,16 @@ const STYLE = `
   width: 100%;
 }
 .ezrec[data-collapsed="true"] .ezrec__pill { display: flex; }
+.ezrec[data-compact="true"] .ezrec__pill { justify-content: center; gap: 2px; }
+.ezrec[data-compact="true"] .ezrec__pillTimer,
+.ezrec[data-compact="true"] .ezrec__pillSpacer,
+.ezrec[data-compact="true"] .ezrec__pillBtn:not(.ezrec__pillStop):not(.ezrec__pillDot) {
+  display: none;
+}
+.ezrec[data-compact="true"] .ezrec__pillDot,
+.ezrec[data-compact="true"] .ezrec__pillStop { width: 24px; height: 24px; }
+.ezrec__pillDot { flex: none; }
+.ezrec__pillDot .ezrec__dot { width: 9px; height: 9px; }
 
 .ezrec__cam {
   position: relative;
@@ -335,6 +357,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
   element.dataset.ezditHud = 'true';
   element.dataset.phase = 'idle';
   element.dataset.collapsed = 'false';
+  element.dataset.compact = 'false';
   element.dataset.countdown = 'false';
   element.dataset.paused = 'false';
   element.dataset.mic = 'true';
@@ -432,6 +455,9 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
 
   const pillDot = document.createElement('span');
   pillDot.className = 'ezrec__dot';
+  const pillDotButton = button('Expand controls', 'ezrec__pillBtn ezrec__pillDot');
+  pillDotButton.append(pillDot);
+  pillDotButton.addEventListener('click', () => onAction('expand'));
   const pillTimer = document.createElement('span');
   pillTimer.className = 'ezrec__pillTimer';
   pillTimer.textContent = '00:00';
@@ -458,7 +484,7 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
 
   const pill = document.createElement('div');
   pill.className = 'ezrec__pill';
-  pill.append(pillDot, pillTimer, spacer, pillPause, pillStop, pillExpand);
+  pill.append(pillDotButton, pillTimer, spacer, pillPause, pillStop, pillExpand);
 
   element.append(style, expanded, pill);
 
@@ -573,6 +599,9 @@ export function createControlPanel(onAction: (action: PanelAction) => void): Con
     },
     setCollapsed: (collapsed) => {
       element.dataset.collapsed = String(collapsed);
+    },
+    setCompact: (compact) => {
+      element.dataset.compact = String(compact);
     },
     destroy: () => {
       video.srcObject = null;

@@ -1,5 +1,6 @@
 import { createMediaWriter, type MediaWriter, putMediaAsset } from '@/storage/media';
 import { createOpfsWriter } from '@/storage/opfs';
+import { ChunkBacklog } from './chunkQueue';
 import { RecorderError, storageErrorMessage } from './errors';
 
 export interface SinkCloseResult {
@@ -34,6 +35,7 @@ class StorageSink implements MediaSink {
   readonly id: string;
   private readonly writer: MediaWriter;
   private readonly onWarning: (message: string) => void;
+  private readonly backlog = new ChunkBacklog();
   private queue: Promise<void> = Promise.resolve();
   private bytes = 0;
   private failed: unknown = null;
@@ -47,10 +49,22 @@ class StorageSink implements MediaSink {
 
   write(chunk: Blob): void {
     if (this.closed) return;
-    this.bytes += chunk.size;
+    const size = chunk.size;
+    this.bytes += size;
+    if (this.backlog.enqueue(size)) {
+      this.onWarning(
+        'Local storage is falling behind the recording. The take is still being captured; stop soon if this persists.',
+      );
+    }
     const writer = this.writer;
     this.queue = this.queue
-      .then(() => writer.write(chunk))
+      .then(async () => {
+        try {
+          await writer.write(chunk);
+        } finally {
+          this.backlog.settle(size);
+        }
+      })
       .catch((cause: unknown) => {
         if (this.failed === null) {
           this.failed = cause;
@@ -62,6 +76,7 @@ class StorageSink implements MediaSink {
   async close(): Promise<SinkCloseResult> {
     this.closed = true;
     await this.queue.catch(() => undefined);
+    this.backlog.reset();
     if (this.failed !== null) {
       await this.writer.abort().catch(() => undefined);
       throw new RecorderError('storage-failed', storageErrorMessage(this.failed), {
@@ -75,6 +90,7 @@ class StorageSink implements MediaSink {
   async abort(): Promise<void> {
     this.closed = true;
     await this.queue.catch(() => undefined);
+    this.backlog.reset();
     await this.writer.abort();
   }
 }

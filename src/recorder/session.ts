@@ -334,6 +334,8 @@ class RecordingSession implements RecordingController {
         height: 124,
         collapsedWidth: 238,
         collapsedHeight: 52,
+        dotWidth: 64,
+        dotHeight: 64,
         onClose: () => this.onPanelClosed(),
       });
       this.panel = panel;
@@ -341,8 +343,12 @@ class RecordingSession implements RecordingController {
       if (panel.mode === 'overlay' && this.capabilities.documentPip) {
         this.warn('The floating panel could not open; controls stay in this tab.');
       }
-      if (panel.mode === 'pip' && this.surface === 'monitor') {
+      if (this.surface === 'monitor') {
+        // A full-monitor take would otherwise include the panel wherever it sits. Collapse to a
+        // dot; when the platform clamps the PiP window to its minimum size, the HUD rect still
+        // records the real bounds so the editor can mask it.
         this.setCollapsed(true);
+        this.setCompact(true);
       }
       view.setWebcam(this.camStream);
       this.attachShortcuts();
@@ -544,7 +550,7 @@ class RecordingSession implements RecordingController {
 
   private async closeSources(): Promise<ClosedSource[]> {
     const duration = elapsedSeconds(this.clock, performance.now());
-    const closed = await Promise.all(
+    const results = await Promise.allSettled(
       this.sources.map(async (source): Promise<ClosedSource> => {
         if (source.recorder.state !== 'inactive') {
           try {
@@ -572,6 +578,25 @@ class RecordingSession implements RecordingController {
         };
       }),
     );
+
+    // One failed source must not throw away a usable take: keep the assets that saved and report
+    // the rest. A missing screen recording still fails in `finalize` because it is the main output.
+    const closed: ClosedSource[] = [];
+    for (let index = 0; index < results.length; index += 1) {
+      const outcome = results[index];
+      const source = this.sources[index];
+      if (!outcome || !source) continue;
+      if (outcome.status === 'fulfilled') {
+        closed.push(outcome.value);
+        continue;
+      }
+      const detail = outcome.reason instanceof Error ? outcome.reason.message.trim() : '';
+      this.warn(
+        detail
+          ? `${labelFor(source.kind)} could not be saved. ${detail}`
+          : `${labelFor(source.kind)} could not be saved.`,
+      );
+    }
     return closed;
   }
 
@@ -654,7 +679,13 @@ class RecordingSession implements RecordingController {
       this.setCamEnabled(!this.camEnabled);
       return;
     }
-    this.setCollapsed(action === 'collapse');
+    const collapsed = action === 'collapse';
+    this.setCollapsed(collapsed);
+    if (!collapsed) {
+      this.setCompact(false);
+    } else if (this.surface === 'monitor' && this.panelMode !== 'none') {
+      this.setCompact(true);
+    }
   }
 
   private onPanelClosed(): void {
@@ -672,6 +703,11 @@ class RecordingSession implements RecordingController {
     this.collapsed = collapsed;
     this.panel?.setCollapsed(collapsed);
     this.panelView?.setCollapsed(collapsed);
+  }
+
+  private setCompact(compact: boolean): void {
+    this.panel?.setCompact(compact);
+    this.panelView?.setCompact(compact);
   }
 
   // --------------------------------------------------------------- telemetry

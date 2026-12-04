@@ -1,5 +1,7 @@
+import { cameraAt as sampleZoomCamera } from '@/engine/autoedit/autoZoom';
+import type { CameraState, ZoomSegment } from '@/engine/autoedit/types';
 import type { Easing, Keyframe } from '@/state/schema';
-import type { Camera, SpotlightSettings, ZoomSegmentLike } from './types';
+import type { Camera } from './types';
 import { identityCamera } from './types';
 
 export const EPSILON = 1e-6;
@@ -121,8 +123,8 @@ export function writeCamera(
   return target;
 }
 
-/** Convenience allocation-free alternative for tests and one-off sampling. */
-export function cameraAt(
+/** One-off allocation convenience; the loop uses `writeCamera` with a reused target. */
+export function cameraFromKeyframes(
   keyframes: CameraKeyframes | undefined,
   time: number,
   width: number,
@@ -139,97 +141,40 @@ export function cameraAt(
   );
 }
 
-export interface ZoomState {
-  scale: number;
-  focusX: number;
-  focusY: number;
-  /** 0..1 zoom envelope; drives the spotlight intensity. */
-  weight: number;
-  spotlight: SpotlightSettings | null;
-}
-
 /**
- * Sample the strongest zoom segment at `time`. A segment ramps in before its
- * start and out after its end, so zoom and spotlight breathe instead of
- * popping. Scale interpolates in log space, focus linearly.
+ * Camera from the canonical auto-edit `ZoomSegment` blocks. `cameraAt` owns the
+ * spring ramp, normalized focus clamping and spotlight envelope, so preview,
+ * export and the Effects lane agree exactly. `current`/`previous` are reused
+ * outputs; pass them back on every frame for zero allocations.
  */
-export function writeZoomState(
-  out: ZoomState,
-  zooms: readonly ZoomSegmentLike[] | undefined,
-  time: number,
-  width: number,
-  height: number,
-): ZoomState {
-  out.scale = 1;
-  out.focusX = width / 2;
-  out.focusY = height / 2;
-  out.weight = 0;
-  out.spotlight = null;
-  if (!zooms || zooms.length === 0) return out;
+const zoomSampleOptions: { out?: CameraState } = {};
 
-  let best = 0;
-  for (const segment of zooms) {
-    if (!Number.isFinite(segment.start) || !Number.isFinite(segment.end)) continue;
-    const rampIn = Math.max(0, segment.rampIn ?? 0.35);
-    const rampOut = Math.max(0, segment.rampOut ?? 0.45);
-    const easing: Easing | undefined = segment.easing
-      ? segment.easing
-      : segment.ease === 'linear'
-        ? 'linear'
-        : 'easeInOut';
-    let weight = 0;
-    if (time >= segment.start && time <= segment.end) {
-      // `start`/`end` are ramp boundaries: the camera is at 1× on both edges.
-      const holdStart = segment.start + rampIn;
-      const holdEnd = Math.max(holdStart, segment.end - rampOut);
-      if (time < holdStart && rampIn > EPSILON) {
-        weight = applyEasing(easing, (time - segment.start) / rampIn);
-      } else if (time > holdEnd && rampOut > EPSILON) {
-        weight = 1 - applyEasing(easing, (time - holdEnd) / rampOut);
-      } else {
-        weight = 1;
-      }
-    }
-    weight = clamp(weight, 0, 1);
-    if (weight <= best) continue;
-    best = weight;
-    const focusX = segment.focusX ?? (segment.focus ? segment.focus.x * width : width / 2);
-    const focusY = segment.focusY ?? (segment.focus ? segment.focus.y * height : height / 2);
-    out.weight = weight;
-    out.scale = logLerp(1, Math.max(EPSILON, segment.scale), weight);
-    out.focusX = lerp(width / 2, focusX, weight);
-    out.focusY = lerp(height / 2, focusY, weight);
-    out.spotlight = segment.spotlight ?? null;
-  }
-  return out;
-}
-
-/** Camera from zoom segments, with deterministic velocity for motion blur. */
 export function writeZoomCamera(
   target: Camera,
-  current: ZoomState,
-  previous: ZoomState,
-  zooms: readonly ZoomSegmentLike[] | undefined,
+  current: CameraState,
+  previous: CameraState,
+  zooms: readonly ZoomSegment[] | undefined,
   time: number,
   width: number,
   height: number,
   previousTime?: number,
-): ZoomState {
-  writeZoomState(current, zooms, time, width, height);
+): CameraState {
+  zoomSampleOptions.out = current;
+  sampleZoomCamera(zooms, undefined, time, zoomSampleOptions);
   target.scale = Math.max(EPSILON, current.scale);
-  target.centerX = current.focusX;
-  target.centerY = current.focusY;
+  target.centerX = current.cx * width;
+  target.centerY = current.cy * height;
   target.velocityX = 0;
   target.velocityY = 0;
   target.velocityScale = 0;
   if (previousTime !== undefined && previousTime < time) {
     const dt = time - previousTime;
-    writeZoomState(previous, zooms, previousTime, width, height);
-    target.velocityX = (current.focusX - previous.focusX) / dt;
-    target.velocityY = (current.focusY - previous.focusY) / dt;
+    zoomSampleOptions.out = previous;
+    sampleZoomCamera(zooms, undefined, previousTime, zoomSampleOptions);
+    target.velocityX = (target.centerX - previous.cx * width) / dt;
+    target.velocityY = (target.centerY - previous.cy * height) / dt;
     target.velocityScale =
-      (Math.log(Math.max(EPSILON, current.scale)) - Math.log(Math.max(EPSILON, previous.scale))) /
-      dt;
+      (Math.log(target.scale) - Math.log(Math.max(EPSILON, previous.scale))) / dt;
   }
   return current;
 }
