@@ -14,13 +14,29 @@
 
 #![forbid(unsafe_code)]
 
+mod atomic;
+mod autosave;
+mod bundle;
+mod library;
+mod registry;
+mod telemetry;
+
+pub use atomic::recover_stale_temps;
+pub use autosave::{AUTOSAVE_DELAY, Autosave};
+pub use bundle::{Bundle, delete_bundle};
+pub use library::{LibraryStore, now_iso8601};
+pub use registry::{FileRegistry, delete_managed_file, fingerprint_file};
+pub use telemetry::{
+    has_telemetry, load_telemetry, parse_telemetry, save_telemetry, telemetry_for_clip,
+};
+
 use ezdit_core::{AssetId, ProjectId, UserError};
 use ezdit_model::Project;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-/// Errors storage can return.
+/// Errors storage can return. Every `Display` is one actionable sentence.
 #[derive(Debug, Error)]
 pub enum StorageError {
     /// A disk read or write failed.
@@ -37,6 +53,34 @@ pub enum StorageError {
     InvalidProject {
         /// What is wrong, in one sentence.
         message: String,
+    },
+
+    /// The library index is not valid.
+    #[error("The project list is damaged: {message}")]
+    InvalidLibrary {
+        /// What is wrong, in one sentence.
+        message: String,
+    },
+
+    /// A telemetry file is not a compatible track.
+    #[error("This recording's input data is damaged: {message}")]
+    InvalidTelemetry {
+        /// What is wrong, in one sentence.
+        message: String,
+    },
+
+    /// A referenced file does not exist.
+    #[error("{path} is missing; it may have been moved or deleted.")]
+    NotFound {
+        /// Path that is gone.
+        path: String,
+    },
+
+    /// A bundle already exists at the requested path.
+    #[error("{path} already contains a project; open it instead of creating a new one.")]
+    AlreadyExists {
+        /// Bundle folder that is already in use.
+        path: String,
     },
 
     /// A referenced media file is missing.
@@ -59,12 +103,18 @@ pub enum StorageError {
 }
 
 impl StorageError {
-    /// Wraps an I/O error with its path.
+    /// Wraps an I/O error with its path, translating the common OS error kinds.
     #[must_use]
     pub fn io(path: impl AsRef<Path>, error: &std::io::Error) -> Self {
-        Self::Io {
-            path: path.as_ref().display().to_string(),
-            message: error.to_string(),
+        let path = path.as_ref().display().to_string();
+        match error.kind() {
+            std::io::ErrorKind::PermissionDenied => Self::Permission { path },
+            std::io::ErrorKind::NotFound => Self::NotFound { path },
+            std::io::ErrorKind::StorageFull => Self::Quota,
+            _ => Self::Io {
+                path,
+                message: error.to_string(),
+            },
         }
     }
 }
@@ -75,7 +125,10 @@ impl From<StorageError> for UserError {
             StorageError::MissingMedia { asset } => {
                 Self::media(format!("the media file for {asset} is missing"))
             }
-            StorageError::InvalidProject { message } => Self::project(message),
+            StorageError::InvalidProject { message }
+            | StorageError::InvalidLibrary { message }
+            | StorageError::InvalidTelemetry { message } => Self::project(message),
+            StorageError::NotFound { path } => Self::io(path, "the file is missing"),
             other => Self::project(other.to_string()),
         }
     }
@@ -104,7 +157,9 @@ pub struct LibraryEntry {
     pub id: ProjectId,
     pub name: String,
     pub path: PathBuf,
+    /// ISO-8601 timestamp of the last save.
     pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<PathBuf>,
 }
 
@@ -113,8 +168,20 @@ pub struct LibraryEntry {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryIndex {
+    #[serde(default)]
     pub entries: Vec<LibraryEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<ProjectId>,
+}
+
+impl LibraryIndex {
+    /// Returns entries newest first by their ISO timestamp.
+    #[must_use]
+    pub fn newest_first(&self) -> Vec<&LibraryEntry> {
+        let mut entries: Vec<&LibraryEntry> = self.entries.iter().collect();
+        entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        entries
+    }
 }
 
 /// Paths inside one project bundle.
@@ -163,8 +230,55 @@ impl BundlePaths {
     /// Returns the media path for an asset id with an extension.
     #[must_use]
     pub fn media_path(&self, asset: &AssetId, extension: &str) -> PathBuf {
+        let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+        let extension = if extension.is_empty() {
+            "bin".to_owned()
+        } else {
+            extension
+        };
         self.media_dir().join(format!("{asset}.{extension}"))
     }
+
+    /// Returns the telemetry path for an asset id.
+    #[must_use]
+    pub fn telemetry_path(&self, asset: &AssetId) -> PathBuf {
+        self.telemetry_dir().join(format!("{asset}.json"))
+    }
+
+    /// Creates `media/`, `telemetry/` and `cache/` when missing.
+    pub(crate) fn ensure_layout(&self) -> Result<(), StorageError> {
+        for directory in [
+            self.root.clone(),
+            self.media_dir(),
+            self.telemetry_dir(),
+            self.cache_dir(),
+        ] {
+            atomic::ensure_dir(&directory)?;
+        }
+        Ok(())
+    }
+
+    /// Resolves a project-relative media path against the bundle root.
+    #[must_use]
+    pub fn resolve_relative(&self, relative: &Path) -> PathBuf {
+        if relative.is_absolute() {
+            relative.to_path_buf()
+        } else {
+            self.root.join(relative)
+        }
+    }
+}
+
+/// Returns `true` when a stored relative path stays inside the bundle root.
+///
+/// `project.json` can be edited by hand, so a `relPath` such as `../../notes.txt` must never be
+/// resolved or deleted outside the bundle.
+#[must_use]
+pub(crate) fn is_safe_relative(relative: &Path) -> bool {
+    !relative.as_os_str().is_empty()
+        && relative
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
 }
 
 /// The on-disk operations the UI needs from a project bundle.
@@ -210,47 +324,6 @@ pub trait MediaRegistry {
     fn unregister(&mut self, asset: &AssetId) -> bool;
 }
 
-/// Debounced autosave with serialised, newest-only writes.
-///
-/// The implementation lands in T1.7; the constructor shape is frozen here so the shell can wire
-/// the status bar before storage exists.
-pub struct Autosave {
-    status: SaveStatus,
-}
-
-impl Autosave {
-    /// Creates an autosave bound to a save callback.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            status: SaveStatus::Idle,
-        }
-    }
-
-    /// Queues a snapshot, replacing any older pending one.
-    pub fn schedule(&mut self, project: &Project) {
-        let _ = project;
-        unimplemented!("T1.7 implements autosave")
-    }
-
-    /// Writes the newest snapshot immediately.
-    pub fn flush(&mut self) -> Result<(), StorageError> {
-        unimplemented!("T1.7 implements autosave")
-    }
-
-    /// Returns the current save status.
-    #[must_use]
-    pub fn status(&self) -> &SaveStatus {
-        &self.status
-    }
-}
-
-impl Default for Autosave {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Returns `<app data>/library.json` for a platform app-data directory.
 #[must_use]
 pub fn library_path(app_data: &Path) -> PathBuf {
@@ -273,6 +346,10 @@ mod tests {
             paths.media_path(&AssetId::from("a1"), "mp4"),
             Path::new("/tmp/My Project.ezdit/media/a1.mp4")
         );
+        assert_eq!(
+            paths.telemetry_path(&AssetId::from("a1")),
+            Path::new("/tmp/My Project.ezdit/telemetry/a1.json")
+        );
     }
 
     #[test]
@@ -282,5 +359,12 @@ mod tests {
         };
         let user = UserError::from(error);
         assert!(user.message().contains("Relink") || user.message().contains("missing"));
+    }
+
+    #[test]
+    fn unknown_io_kinds_keep_the_path() {
+        let error = std::io::Error::other("boom");
+        let mapped = StorageError::io("/tmp/x", &error);
+        assert_eq!(mapped.to_string(), "Could not access /tmp/x: boom");
     }
 }
