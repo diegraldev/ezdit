@@ -19,12 +19,14 @@ interface SourceSize {
   height?: number;
 }
 
-function sourceSize(source: TexImageSource): { width: number; height: number } {
+function readSourceSize(
+  source: TexImageSource,
+  width: { value: number },
+  height: { value: number },
+): void {
   const candidate = source as unknown as SourceSize;
-  return {
-    width: candidate.displayWidth ?? candidate.videoWidth ?? candidate.width ?? 1,
-    height: candidate.displayHeight ?? candidate.videoHeight ?? candidate.height ?? 1,
-  };
+  width.value = candidate.displayWidth ?? candidate.videoWidth ?? candidate.width ?? 1;
+  height.value = candidate.displayHeight ?? candidate.videoHeight ?? candidate.height ?? 1;
 }
 
 /**
@@ -34,6 +36,8 @@ function sourceSize(source: TexImageSource): { width: number; height: number } {
  */
 export class TextureCache {
   private readonly entries = new Map<string, TextureEntry>();
+  private readonly sizeWidth = { value: 1 };
+  private readonly sizeHeight = { value: 1 };
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
@@ -74,9 +78,9 @@ export class TextureCache {
       const gl = this.gl;
       gl.bindTexture(gl.TEXTURE_2D, entry.texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      const size = sourceSize(source);
-      entry.width = Math.max(1, size.width);
-      entry.height = Math.max(1, size.height);
+      readSourceSize(source, this.sizeWidth, this.sizeHeight);
+      entry.width = Math.max(1, this.sizeWidth.value);
+      entry.height = Math.max(1, this.sizeHeight.value);
       entry.source = source;
       entry.time = time;
       entry.key = key;
