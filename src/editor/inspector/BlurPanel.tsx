@@ -96,7 +96,7 @@ export function BlurPanel({
       width: 0.28,
       height: 0.22,
     });
-    onChange([...blocks, block]);
+    commit([...blocks, block]);
     select(block.id);
   };
 
