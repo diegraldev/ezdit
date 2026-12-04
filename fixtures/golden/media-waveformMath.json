@@ -1,0 +1,101 @@
+[
+  {
+    "name": "ranges",
+    "input": [
+      [
+        10,
+        -2,
+        20
+      ],
+      [
+        10,
+        4,
+        2
+      ],
+      [
+        0
+      ]
+    ],
+    "output": [
+      {
+        "start": 0,
+        "end": 10,
+        "duration": 10
+      },
+      {
+        "start": 4,
+        "end": 4,
+        "duration": 0
+      },
+      {
+        "start": 0,
+        "end": 0,
+        "duration": 0
+      }
+    ]
+  },
+  {
+    "name": "buckets",
+    "input": [
+      0,
+      1,
+      10,
+      10000
+    ],
+    "output": {
+      "counts": [
+        64,
+        64,
+        320,
+        2000
+      ],
+      "min": 64,
+      "max": 2000
+    }
+  },
+  {
+    "name": "accumulate",
+    "input": {
+      "cases": [
+        "single",
+        "chunks",
+        "mono",
+        "windowed"
+      ]
+    },
+    "output": {
+      "single": [
+        1,
+        1,
+        -1,
+        -1,
+        0.5,
+        0.5,
+        -0.5,
+        -0.5
+      ],
+      "chunks": [
+        0.5,
+        0.5,
+        0,
+        0,
+        -0.25,
+        -0.25,
+        0.75,
+        0.75
+      ],
+      "mono": [
+        0.5,
+        0.5,
+        0,
+        0
+      ],
+      "windowed": [
+        -1,
+        -1,
+        0.5,
+        0.5
+      ]
+    }
+  }
+]

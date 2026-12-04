@@ -1,0 +1,108 @@
+[
+  {
+    "name": "windows",
+    "input": {
+      "totalFrames": 10,
+      "sampleRate": 8,
+      "chunkFrames": 4
+    },
+    "output": {
+      "windows": [
+        {
+          "index": 0,
+          "startFrame": 0,
+          "endFrame": 4,
+          "frames": 4,
+          "timestamp": 0,
+          "duration": 0.5
+        },
+        {
+          "index": 1,
+          "startFrame": 4,
+          "endFrame": 8,
+          "frames": 4,
+          "timestamp": 0.5,
+          "duration": 0.5
+        },
+        {
+          "index": 2,
+          "startFrame": 8,
+          "endFrame": 10,
+          "frames": 2,
+          "timestamp": 1,
+          "duration": 0.25
+        }
+      ],
+      "empty": []
+    }
+  },
+  {
+    "name": "mixAudioWindow",
+    "input": {
+      "cases": [
+        "mono",
+        "resample",
+        "offset",
+        "master"
+      ]
+    },
+    "output": {
+      "mono": [
+        [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ]
+      ],
+      "resampled": [
+        [
+          0,
+          0.5,
+          1,
+          1
+        ]
+      ],
+      "later": [
+        [
+          0,
+          1
+        ]
+      ],
+      "master": [
+        [
+          0.25,
+          0.25
+        ]
+      ]
+    }
+  },
+  {
+    "name": "frames",
+    "input": {
+      "durations": [
+        1,
+        0.73,
+        0
+      ]
+    },
+    "output": {
+      "audioFrameCount": [
+        48000,
+        35040,
+        0
+      ],
+      "sourceWindowFrames": 48000,
+      "normalizeChunkFrames": [
+        24000,
+        128
+      ]
+    }
+  }
+]

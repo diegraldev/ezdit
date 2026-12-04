@@ -1,0 +1,84 @@
+[
+  {
+    "name": "detectSpeechRanges",
+    "input": {
+      "bursts": [
+        [
+          1,
+          1.5
+        ]
+      ],
+      "duration": 3
+    },
+    "output": {
+      "burst": [
+        {
+          "start": 0.9299999999999999,
+          "end": 1.55
+        }
+      ],
+      "silence": [],
+      "merged": [
+        {
+          "start": 0.9299999999999999,
+          "end": 1.85
+        }
+      ]
+    }
+  },
+  {
+    "name": "segments",
+    "input": {
+      "track": "sweep",
+      "endTime": 10
+    },
+    "output": {
+      "segments": [
+        {
+          "id": "speed-0",
+          "start": 3.25,
+          "end": 9.35,
+          "speed": 6,
+          "rampIn": 0.35,
+          "rampOut": 0.35
+        }
+      ],
+      "map": {
+        "segments": [
+          {
+            "id": "speed-0",
+            "start": 3.25,
+            "end": 9.35,
+            "speed": 6,
+            "rampIn": 0.35,
+            "rampOut": 0.35
+          }
+        ],
+        "totalDuration": 10,
+        "outputDuration": 5.0730027441682655
+      },
+      "idle": {
+        "segments": [
+          {
+            "id": "speed-0",
+            "start": 1.25,
+            "end": 5.75,
+            "speed": 6,
+            "rampIn": 0.35,
+            "rampOut": 0.35
+          },
+          {
+            "id": "speed-1",
+            "start": 7.25,
+            "end": 9.35,
+            "speed": 4,
+            "rampIn": 0.35,
+            "rampOut": 0.35
+          }
+        ],
+        "totalDuration": 10,
+        "outputDuration": 5.027253399247163
+      }
+    }
+  }
+]

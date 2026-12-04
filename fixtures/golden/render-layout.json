@@ -1,0 +1,554 @@
+[
+  {
+    "name": "cover",
+    "input": {
+      "texture": [
+        1600,
+        900
+      ],
+      "box": [
+        900,
+        900
+      ]
+    },
+    "output": {
+      "cover": {
+        "x": 0.21875,
+        "y": 0,
+        "width": 0.5625,
+        "height": 1
+      },
+      "crop": {
+        "x": 0.109375,
+        "y": 0,
+        "width": 0.28125,
+        "height": 1
+      },
+      "invalid": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      }
+    }
+  },
+  {
+    "name": "paddingAndIds",
+    "input": {
+      "paddings": [
+        null,
+        50,
+        100
+      ]
+    },
+    "output": {
+      "padding": [
+        1,
+        0.8,
+        0.6
+      ],
+      "masks": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "framePad": [
+        0,
+        48.6
+      ]
+    }
+  },
+  {
+    "name": "crossfades",
+    "input": {
+      "previous": {
+        "id": "previous",
+        "name": "previous",
+        "kind": "screen",
+        "start": 0,
+        "duration": 2,
+        "sourceIn": 0,
+        "mediaId": "asset-previous",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 0
+        },
+        "keyframes": {},
+        "volume": 1,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "videoFadeIn": 0,
+        "videoFadeOut": 1,
+        "muted": false,
+        "effects": {
+          "cursor": false,
+          "motionBlur": 0
+        }
+      },
+      "next": {
+        "id": "next",
+        "name": "next",
+        "kind": "screen",
+        "start": 2,
+        "duration": 2,
+        "sourceIn": 0,
+        "mediaId": "asset-next",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 0
+        },
+        "keyframes": {},
+        "volume": 1,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "videoFadeIn": 1,
+        "videoFadeOut": 0,
+        "muted": false,
+        "effects": {
+          "cursor": false,
+          "motionBlur": 0
+        }
+      }
+    },
+    "output": {
+      "duration": 1,
+      "window": {
+        "start": 1.5,
+        "end": 2.5,
+        "duration": 1
+      },
+      "alphas": [
+        1,
+        0,
+        0.5,
+        0.5,
+        0,
+        1,
+        0.84375,
+        0.84375
+      ],
+      "blackout": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "explicit": {
+        "duration": 1,
+        "alphaLeft": 0.5,
+        "alphaRight": 0.5
+      }
+    }
+  },
+  {
+    "name": "scene",
+    "input": {
+      "project": "demo",
+      "times": [
+        0,
+        3,
+        14,
+        27
+      ]
+    },
+    "output": {
+      "scenes": [
+        {
+          "width": 1920,
+          "height": 1080,
+          "time": 0,
+          "background": {
+            "type": "gradient",
+            "from": "#151513",
+            "to": "#10100f",
+            "angle": 2.356194490192345,
+            "preset": -1,
+            "radial": false,
+            "assetId": null,
+            "sourceTime": 0,
+            "blur": 0
+          },
+          "layers": [
+            {
+              "id": "clip-screen",
+              "assetId": "clip-screen",
+              "sourceTime": 0,
+              "x": 0,
+              "y": 0,
+              "width": 1920,
+              "height": 1080,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 0,
+              "cropX": 0,
+              "cropY": 0,
+              "cropWidth": 1,
+              "cropHeight": 1,
+              "shadowOpacity": 0.35,
+              "shadowBlur": 64.8,
+              "shadowOffsetY": 21.6,
+              "maskKind": 0,
+              "maskNextKind": 0,
+              "maskMorph": 0,
+              "maskRadius": 0,
+              "maskFeather": 1.5,
+              "borderWidth": 0,
+              "borderColor": "#ffffff",
+              "frame": 0,
+              "framePad": 0,
+              "frameColor": "#0b0f14",
+              "matte": false,
+              "matteSoftness": 0.35,
+              "cursorStyle": "precise",
+              "cursorSize": 1
+            },
+            {
+              "id": "clip-webcam",
+              "assetId": "clip-webcam",
+              "sourceTime": 0,
+              "x": 1512,
+              "y": 672,
+              "width": 360,
+              "height": 360,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 18,
+              "cropX": 0,
+              "cropY": 0,
+              "cropWidth": 1,
+              "cropHeight": 1,
+              "shadowOpacity": 0.45,
+              "shadowBlur": 21.599999999999998,
+              "shadowOffsetY": 7.2,
+              "maskKind": 1,
+              "maskNextKind": 1,
+              "maskMorph": 0,
+              "maskRadius": 18,
+              "maskFeather": 2,
+              "borderWidth": 3,
+              "borderColor": "#ffffff",
+              "frame": 0,
+              "framePad": 0,
+              "frameColor": "#0b0f14",
+              "matte": false,
+              "matteSoftness": 0.35,
+              "cursorStyle": "precise",
+              "cursorSize": 1
+            }
+          ],
+          "layerCount": 2,
+          "blackout": 0,
+          "motionBlur": 0,
+          "cursorEnabled": true,
+          "camera": {
+            "scale": 1,
+            "centerX": 960,
+            "centerY": 540,
+            "velocityX": 0,
+            "velocityY": 0,
+            "velocityScale": 0
+          },
+          "spotlight": {
+            "enabled": false,
+            "centerX": 960,
+            "centerY": 540,
+            "radius": 0,
+            "feather": 0,
+            "dim": 0
+          }
+        },
+        {
+          "width": 1920,
+          "height": 1080,
+          "time": 3,
+          "background": {
+            "type": "gradient",
+            "from": "#151513",
+            "to": "#10100f",
+            "angle": 2.356194490192345,
+            "preset": -1,
+            "radial": false,
+            "assetId": null,
+            "sourceTime": 0,
+            "blur": 0
+          },
+          "layers": [
+            {
+              "id": "clip-screen",
+              "assetId": "clip-screen",
+              "sourceTime": 3,
+              "x": 0,
+              "y": 0,
+              "width": 1920,
+              "height": 1080,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 0,
+              "cropX": 0,
+              "cropY": 0,
+              "cropWidth": 1,
+              "cropHeight": 1,
+              "shadowOpacity": 0.35,
+              "shadowBlur": 64.8,
+              "shadowOffsetY": 21.6,
+              "maskKind": 0,
+              "maskNextKind": 0,
+              "maskMorph": 0,
+              "maskRadius": 0,
+              "maskFeather": 1.5,
+              "borderWidth": 0,
+              "borderColor": "#ffffff",
+              "frame": 0,
+              "framePad": 0,
+              "frameColor": "#0b0f14",
+              "matte": false,
+              "matteSoftness": 0.35,
+              "cursorStyle": "precise",
+              "cursorSize": 1
+            },
+            {
+              "id": "clip-webcam",
+              "assetId": "clip-webcam",
+              "sourceTime": 3,
+              "x": 1512,
+              "y": 672,
+              "width": 360,
+              "height": 360,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 18,
+              "cropX": 0,
+              "cropY": 0,
+              "cropWidth": 1,
+              "cropHeight": 1,
+              "shadowOpacity": 0.45,
+              "shadowBlur": 21.599999999999998,
+              "shadowOffsetY": 7.2,
+              "maskKind": 1,
+              "maskNextKind": 1,
+              "maskMorph": 0,
+              "maskRadius": 18,
+              "maskFeather": 2,
+              "borderWidth": 3,
+              "borderColor": "#ffffff",
+              "frame": 0,
+              "framePad": 0,
+              "frameColor": "#0b0f14",
+              "matte": false,
+              "matteSoftness": 0.35,
+              "cursorStyle": "precise",
+              "cursorSize": 1
+            }
+          ],
+          "layerCount": 2,
+          "blackout": 0,
+          "motionBlur": 0,
+          "cursorEnabled": true,
+          "camera": {
+            "scale": 1,
+            "centerX": 960,
+            "centerY": 540,
+            "velocityX": 0,
+            "velocityY": 0,
+            "velocityScale": 0
+          },
+          "spotlight": {
+            "enabled": false,
+            "centerX": 960,
+            "centerY": 540,
+            "radius": 0,
+            "feather": 0,
+            "dim": 0
+          }
+        },
+        {
+          "width": 1920,
+          "height": 1080,
+          "time": 14,
+          "background": {
+            "type": "gradient",
+            "from": "#151513",
+            "to": "#10100f",
+            "angle": 2.356194490192345,
+            "preset": -1,
+            "radial": false,
+            "assetId": null,
+            "sourceTime": 0,
+            "blur": 0
+          },
+          "layers": [
+            {
+              "id": "clip-screen",
+              "assetId": "clip-screen",
+              "sourceTime": 14,
+              "x": 0,
+              "y": 0,
+              "width": 1920,
+              "height": 1080,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 0,
+              "cropX": 0,
+              "cropY": 0,
+              "cropWidth": 1,
+              "cropHeight": 1,
+              "shadowOpacity": 0.35,
+              "shadowBlur": 64.8,
+              "shadowOffsetY": 21.6,
+              "maskKind": 0,
+              "maskNextKind": 0,
+              "maskMorph": 0,
+              "maskRadius": 0,
+              "maskFeather": 1.5,
+              "borderWidth": 0,
+              "borderColor": "#ffffff",
+              "frame": 0,
+              "framePad": 0,
+              "frameColor": "#0b0f14",
+              "matte": false,
+              "matteSoftness": 0.35,
+              "cursorStyle": "precise",
+              "cursorSize": 1
+            },
+            {
+              "id": "clip-webcam",
+              "assetId": "clip-webcam",
+              "sourceTime": 14,
+              "x": 1512,
+              "y": 672,
+              "width": 360,
+              "height": 360,
+              "rotation": 0,
+              "opacity": 1,
+              "radius": 18,
+              "cropX": 0,
+              "cropY": 0,
+              "cropWidth": 1,
+              "cropHeight": 1,
+              "shadowOpacity": 0.45,
+              "shadowBlur": 21.599999999999998,
+              "shadowOffsetY": 7.2,
+              "maskKind": 1,
+              "maskNextKind": 1,
+              "maskMorph": 0,
+              "maskRadius": 18,
+              "maskFeather": 2,
+              "borderWidth": 3,
+              "borderColor": "#ffffff",
+              "frame": 0,
+              "framePad": 0,
+              "frameColor": "#0b0f14",
+              "matte": false,
+              "matteSoftness": 0.35,
+              "cursorStyle": "precise",
+              "cursorSize": 1
+            }
+          ],
+          "layerCount": 2,
+          "blackout": 0,
+          "motionBlur": 0,
+          "cursorEnabled": true,
+          "camera": {
+            "scale": 1,
+            "centerX": 960,
+            "centerY": 540,
+            "velocityX": 0,
+            "velocityY": 0,
+            "velocityScale": 0
+          },
+          "spotlight": {
+            "enabled": false,
+            "centerX": 960,
+            "centerY": 540,
+            "radius": 0,
+            "feather": 0,
+            "dim": 0
+          }
+        },
+        {
+          "width": 1920,
+          "height": 1080,
+          "time": 27,
+          "background": {
+            "type": "gradient",
+            "from": "#151513",
+            "to": "#10100f",
+            "angle": 2.356194490192345,
+            "preset": -1,
+            "radial": false,
+            "assetId": null,
+            "sourceTime": 0,
+            "blur": 0
+          },
+          "layers": [],
+          "layerCount": 0,
+          "blackout": 0,
+          "motionBlur": 0,
+          "cursorEnabled": false,
+          "camera": {
+            "scale": 1,
+            "centerX": 960,
+            "centerY": 540,
+            "velocityX": 0,
+            "velocityY": 0,
+            "velocityScale": 0
+          },
+          "spotlight": {
+            "enabled": false,
+            "centerX": 960,
+            "centerY": 540,
+            "radius": 0,
+            "feather": 0,
+            "dim": 0
+          }
+        }
+      ],
+      "cameraClip": null
+    }
+  },
+  {
+    "name": "placement",
+    "input": {
+      "clipId": "clip-screen",
+      "time": 3
+    },
+    "output": {
+      "mask": {
+        "shape": "rounded",
+        "previous": "rounded",
+        "morph": 0
+      },
+      "spotlight": {
+        "enabled": true,
+        "centerX": 768,
+        "centerY": 648,
+        "radius": 540,
+        "feather": 189,
+        "dim": 1
+      }
+    }
+  }
+]

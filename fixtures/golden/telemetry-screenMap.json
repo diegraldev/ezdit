@@ -1,0 +1,110 @@
+[
+  {
+    "name": "normalizePoint",
+    "input": {
+      "monitor": {
+        "x": 100,
+        "y": 50,
+        "width": 1000,
+        "height": 500
+      },
+      "points": [
+        [
+          100,
+          50
+        ],
+        [
+          600,
+          300
+        ],
+        [
+          1100,
+          550
+        ],
+        [
+          4000,
+          100
+        ],
+        [
+          null,
+          100
+        ]
+      ]
+    },
+    "output": {
+      "points": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "x": 1,
+          "y": 1
+        },
+        null,
+        null
+      ],
+      "zeroWidth": null
+    }
+  },
+  {
+    "name": "resolveMonitor",
+    "input": {
+      "displays": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "scale": 1
+        },
+        {
+          "x": 1920,
+          "y": 0,
+          "width": 1280,
+          "height": 800,
+          "scale": 1
+        }
+      ]
+    },
+    "output": {
+      "second": {
+        "x": 1920,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      },
+      "first": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "retina": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 900
+      },
+      "empty": {
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 600
+      },
+      "noSurface": [
+        null,
+        {
+          "x": 1920,
+          "y": 0,
+          "width": 1280,
+          "height": 800
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,535 @@
+[
+  {
+    "name": "legacy",
+    "input": {
+      "project": {
+        "id": "legacy-project",
+        "name": "Legacy",
+        "createdAt": "<timestamp>",
+        "updatedAt": "<timestamp>",
+        "customField": "kept",
+        "tracks": [
+          {
+            "id": "audio-track",
+            "kind": "audio",
+            "name": "Mic",
+            "clips": [
+              {
+                "id": "audio-clip",
+                "kind": "audio",
+                "start": 4,
+                "duration": 2
+              }
+            ]
+          },
+          {
+            "id": "video-track",
+            "kind": "video",
+            "name": "Screen",
+            "clips": [
+              {
+                "id": "video-clip",
+                "kind": "screen",
+                "start": 0,
+                "duration": 10,
+                "crossfade": 1,
+                "customClipField": 42
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "output": {
+      "version": 0,
+      "project": {
+        "id": "legacy-project",
+        "name": "Legacy",
+        "createdAt": "<timestamp>",
+        "updatedAt": "<timestamp>",
+        "customField": "kept",
+        "tracks": [
+          {
+            "id": "video-track",
+            "kind": "video",
+            "name": "Screen",
+            "clips": [
+              {
+                "id": "video-clip",
+                "kind": "screen",
+                "start": 0,
+                "duration": 10,
+                "crossfade": 1,
+                "customClipField": 42,
+                "name": "Clip",
+                "sourceIn": 0,
+                "transform": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1920,
+                  "height": 1080,
+                  "scale": 1,
+                  "rotation": 0,
+                  "opacity": 1,
+                  "radius": 0
+                },
+                "keyframes": {},
+                "volume": 1,
+                "fadeIn": 0,
+                "fadeOut": 0,
+                "videoFadeIn": 0,
+                "videoFadeOut": 0,
+                "muted": false,
+                "effects": {
+                  "cursor": true,
+                  "motionBlur": 0
+                }
+              }
+            ],
+            "muted": false,
+            "locked": false
+          },
+          {
+            "id": "audio-track",
+            "kind": "audio",
+            "name": "Mic",
+            "clips": [
+              {
+                "id": "audio-clip",
+                "kind": "audio",
+                "start": 4,
+                "duration": 2,
+                "name": "Audio",
+                "sourceIn": 0,
+                "transform": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1920,
+                  "height": 1080,
+                  "scale": 1,
+                  "rotation": 0,
+                  "opacity": 1,
+                  "radius": 0
+                },
+                "keyframes": {},
+                "volume": 1,
+                "fadeIn": 0,
+                "fadeOut": 0,
+                "videoFadeIn": 0,
+                "videoFadeOut": 0,
+                "muted": false,
+                "effects": {
+                  "cursor": false,
+                  "motionBlur": 0
+                }
+              }
+            ],
+            "muted": false,
+            "locked": false
+          }
+        ],
+        "version": 1,
+        "canvas": {
+          "width": 1920,
+          "height": 1080,
+          "fps": 60
+        },
+        "background": {
+          "type": "gradient",
+          "from": "#0e2a24",
+          "to": "#070b12",
+          "angle": 135,
+          "blur": 0
+        },
+        "captions": [],
+        "keystrokes": []
+      }
+    }
+  },
+  {
+    "name": "cursorSettings",
+    "input": {
+      "project": {
+        "id": "legacy-project",
+        "name": "Legacy",
+        "createdAt": "<timestamp>",
+        "updatedAt": "<timestamp>",
+        "customField": "kept",
+        "tracks": [
+          {
+            "id": "v",
+            "kind": "video",
+            "clips": [
+              {
+                "id": "clip",
+                "kind": "screen",
+                "start": 0,
+                "duration": 4,
+                "effects": {
+                  "cursor": true,
+                  "motionBlur": 0.2,
+                  "cursorStyle": "outline",
+                  "cursorSize": 9,
+                  "cursorIdleHide": 0.1
+                }
+              },
+              {
+                "id": "clip-unknown",
+                "kind": "screen",
+                "start": 5,
+                "duration": 4,
+                "effects": {
+                  "cursor": true,
+                  "cursorStyle": "sparkle"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "output": {
+      "id": "legacy-project",
+      "name": "Legacy",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "customField": "kept",
+      "tracks": [
+        {
+          "id": "v",
+          "kind": "video",
+          "clips": [
+            {
+              "id": "clip",
+              "kind": "screen",
+              "start": 0,
+              "duration": 4,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0.2,
+                "cursorStyle": "outline",
+                "cursorSize": 4,
+                "cursorIdleHide": 0.1
+              },
+              "name": "Clip",
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false
+            },
+            {
+              "id": "clip-unknown",
+              "kind": "screen",
+              "start": 5,
+              "duration": 4,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              },
+              "name": "Clip",
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false
+            }
+          ],
+          "name": "Video 1",
+          "muted": false,
+          "locked": false
+        }
+      ],
+      "version": 1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#0e2a24",
+        "to": "#070b12",
+        "angle": 135,
+        "blur": 0
+      },
+      "captions": [],
+      "keystrokes": []
+    }
+  },
+  {
+    "name": "unsortedClips",
+    "input": {
+      "project": {
+        "id": "legacy-project",
+        "name": "Legacy",
+        "createdAt": "<timestamp>",
+        "updatedAt": "<timestamp>",
+        "customField": "kept",
+        "tracks": [
+          {
+            "id": "v",
+            "kind": "video",
+            "clips": [
+              {
+                "id": "b",
+                "kind": "video",
+                "start": 8,
+                "duration": 2,
+                "mediaId": "media-b"
+              },
+              {
+                "id": "a",
+                "kind": "video",
+                "start": 1,
+                "duration": 2,
+                "mediaId": "media-a"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "output": {
+      "id": "legacy-project",
+      "name": "Legacy",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "customField": "kept",
+      "tracks": [
+        {
+          "id": "v",
+          "kind": "video",
+          "clips": [
+            {
+              "id": "a",
+              "kind": "video",
+              "start": 1,
+              "duration": 2,
+              "mediaId": "media-a",
+              "name": "Clip",
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            },
+            {
+              "id": "b",
+              "kind": "video",
+              "start": 8,
+              "duration": 2,
+              "mediaId": "media-b",
+              "name": "Clip",
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ],
+          "name": "Video 1",
+          "muted": false,
+          "locked": false
+        }
+      ],
+      "version": 1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#0e2a24",
+        "to": "#070b12",
+        "angle": 135,
+        "blur": 0
+      },
+      "captions": [],
+      "keystrokes": []
+    }
+  },
+  {
+    "name": "json",
+    "input": {
+      "json": "{\"id\":\"legacy-project\",\"name\":\"Legacy\",\"createdAt\":\"<timestamp>\",\"updatedAt\":\"<timestamp>\",\"customField\":\"kept\",\"tracks\":[{\"id\":\"audio-track\",\"kind\":\"audio\",\"name\":\"Mic\",\"clips\":[{\"id\":\"audio-clip\",\"kind\":\"audio\",\"start\":4,\"duration\":2}]},{\"id\":\"video-track\",\"kind\":\"video\",\"name\":\"Screen\",\"clips\":[{\"id\":\"video-clip\",\"kind\":\"screen\",\"start\":0,\"duration\":10,\"crossfade\":1,\"customClipField\":42}]}]}"
+    },
+    "output": {
+      "id": "legacy-project",
+      "name": "Legacy",
+      "createdAt": "<timestamp>",
+      "updatedAt": "<timestamp>",
+      "customField": "kept",
+      "tracks": [
+        {
+          "id": "video-track",
+          "kind": "video",
+          "name": "Screen",
+          "clips": [
+            {
+              "id": "video-clip",
+              "kind": "screen",
+              "start": 0,
+              "duration": 10,
+              "crossfade": 1,
+              "customClipField": 42,
+              "name": "Clip",
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": true,
+                "motionBlur": 0
+              }
+            }
+          ],
+          "muted": false,
+          "locked": false
+        },
+        {
+          "id": "audio-track",
+          "kind": "audio",
+          "name": "Mic",
+          "clips": [
+            {
+              "id": "audio-clip",
+              "kind": "audio",
+              "start": 4,
+              "duration": 2,
+              "name": "Audio",
+              "sourceIn": 0,
+              "transform": {
+                "x": 0,
+                "y": 0,
+                "width": 1920,
+                "height": 1080,
+                "scale": 1,
+                "rotation": 0,
+                "opacity": 1,
+                "radius": 0
+              },
+              "keyframes": {},
+              "volume": 1,
+              "fadeIn": 0,
+              "fadeOut": 0,
+              "videoFadeIn": 0,
+              "videoFadeOut": 0,
+              "muted": false,
+              "effects": {
+                "cursor": false,
+                "motionBlur": 0
+              }
+            }
+          ],
+          "muted": false,
+          "locked": false
+        }
+      ],
+      "version": 1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      },
+      "background": {
+        "type": "gradient",
+        "from": "#0e2a24",
+        "to": "#070b12",
+        "angle": 135,
+        "blur": 0
+      },
+      "captions": [],
+      "keystrokes": []
+    }
+  },
+  {
+    "name": "errors",
+    "input": {
+      "future": 2,
+      "damaged": -1,
+      "json": "{ nope"
+    },
+    "output": {
+      "futureError": "This project was created with a newer version of ezdit. Update the app to open it.",
+      "damagedError": "This project file is damaged: its format version is invalid.",
+      "damagedIsProjectLoadError": true,
+      "jsonError": "This project file is not valid JSON and cannot be opened."
+    }
+  }
+]

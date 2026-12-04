@@ -1,0 +1,235 @@
+[
+  {
+    "name": "keys",
+    "input": [
+      "Shift",
+      "Meta",
+      "Dead",
+      "a",
+      "Enter"
+    ],
+    "output": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "planSfx",
+    "input": {
+      "clicks": {
+        "version": 1,
+        "source": "companion",
+        "width": 1920,
+        "height": 1080,
+        "events": [
+          {
+            "kind": "move",
+            "t": 0.5,
+            "x": 0.5,
+            "y": 0.5
+          },
+          {
+            "kind": "down",
+            "t": 1,
+            "x": 0.5,
+            "y": 0.5,
+            "button": "left"
+          },
+          {
+            "kind": "down",
+            "t": 1.02,
+            "x": 0.5,
+            "y": 0.5,
+            "button": "left"
+          },
+          {
+            "kind": "up",
+            "t": 1.08,
+            "x": 0.5,
+            "y": 0.5,
+            "button": "left"
+          },
+          {
+            "kind": "up",
+            "t": 1.1,
+            "x": 0.5,
+            "y": 0.5,
+            "button": "left"
+          },
+          {
+            "kind": "down",
+            "t": 1.5,
+            "x": 0.5,
+            "y": 0.5,
+            "button": "left"
+          },
+          {
+            "kind": "up",
+            "t": 1.58,
+            "x": 0.5,
+            "y": 0.5,
+            "button": "left"
+          }
+        ]
+      },
+      "typing": {
+        "version": 1,
+        "source": "companion",
+        "width": 1920,
+        "height": 1080,
+        "events": [
+          {
+            "kind": "key",
+            "t": 2,
+            "key": "h",
+            "code": "KeyH",
+            "modifiers": {
+              "ctrl": false,
+              "shift": false,
+              "alt": false,
+              "meta": false
+            },
+            "down": true
+          },
+          {
+            "kind": "key",
+            "t": 2.15,
+            "key": "i",
+            "code": "KeyI",
+            "modifiers": {
+              "ctrl": false,
+              "shift": false,
+              "alt": false,
+              "meta": false
+            },
+            "down": true
+          },
+          {
+            "kind": "key",
+            "t": 2.3,
+            "key": " ",
+            "code": "Space",
+            "modifiers": {
+              "ctrl": false,
+              "shift": false,
+              "alt": false,
+              "meta": false
+            },
+            "down": true
+          },
+          {
+            "kind": "key",
+            "t": 2.45,
+            "key": "y",
+            "code": "KeyY",
+            "modifiers": {
+              "ctrl": false,
+              "shift": false,
+              "alt": false,
+              "meta": false
+            },
+            "down": true
+          },
+          {
+            "kind": "key",
+            "t": 2.6,
+            "key": "o",
+            "code": "KeyO",
+            "modifiers": {
+              "ctrl": false,
+              "shift": false,
+              "alt": false,
+              "meta": false
+            },
+            "down": true
+          },
+          {
+            "kind": "key",
+            "t": 2.75,
+            "key": "u",
+            "code": "KeyU",
+            "modifiers": {
+              "ctrl": false,
+              "shift": false,
+              "alt": false,
+              "meta": false
+            },
+            "down": true
+          }
+        ]
+      }
+    },
+    "output": {
+      "clicks": {
+        "clicks": [
+          {
+            "t": 1,
+            "button": "left",
+            "gain": 1
+          },
+          {
+            "t": 1.5,
+            "button": "left",
+            "gain": 1
+          }
+        ],
+        "bursts": []
+      },
+      "typed": {
+        "clicks": [],
+        "bursts": [
+          {
+            "start": 2,
+            "end": 2.93,
+            "keyCount": 6,
+            "sourceIn": 0.16155497676925734,
+            "gain": 0.6
+          }
+        ]
+      },
+      "split": {
+        "clicks": [],
+        "bursts": [
+          {
+            "start": 2,
+            "end": 2.93,
+            "keyCount": 6,
+            "sourceIn": 0.16155497676925734,
+            "gain": 0.6
+          },
+          {
+            "start": 6,
+            "end": 6.93,
+            "keyCount": 6,
+            "sourceIn": 0.052109537040814766,
+            "gain": 0.6
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "mapping",
+    "input": {
+      "times": [
+        0,
+        1,
+        2
+      ]
+    },
+    "output": {
+      "sourceToTimeline": [
+        3,
+        4,
+        5
+      ],
+      "visible": [
+        false,
+        true
+      ]
+    }
+  }
+]

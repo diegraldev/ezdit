@@ -1,0 +1,131 @@
+[
+  {
+    "name": "frames",
+    "input": {
+      "times": [
+        0.25,
+        1,
+        1.175,
+        1.4
+      ]
+    },
+    "output": {
+      "frames": [
+        {
+          "x": 0.3811684846878052,
+          "y": 0.5376630425453186,
+          "visible": true,
+          "opacity": 1,
+          "style": "outline",
+          "shape": "text",
+          "size": 6,
+          "blurActive": false,
+          "blurAngle": 2.297438667476622,
+          "blurStrength": 0,
+          "blurLength": 0.00177875697973537,
+          "rippleActive": false,
+          "rippleX": 0.3811684846878052,
+          "rippleY": 0.5376630425453186,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        },
+        {
+          "x": 0.3061860203742981,
+          "y": 0.687627911567688,
+          "visible": true,
+          "opacity": 1,
+          "style": "outline",
+          "shape": "text",
+          "size": 6,
+          "blurActive": false,
+          "blurAngle": 2.297438667476622,
+          "blurStrength": 0,
+          "blurLength": 0.0017869357092360973,
+          "rippleActive": true,
+          "rippleX": 0.3,
+          "rippleY": 0.7,
+          "rippleProgress": 0,
+          "rippleOpacity": 0.55,
+          "clipId": "clip-screen"
+        },
+        {
+          "x": 0.30011627078056335,
+          "y": 0.6997674703598022,
+          "visible": true,
+          "opacity": 1,
+          "style": "outline",
+          "shape": "text",
+          "size": 5.9163304869622495,
+          "blurActive": false,
+          "blurAngle": 2.297438667476622,
+          "blurStrength": 0,
+          "blurLength": 0.00005332352706023887,
+          "rippleActive": true,
+          "rippleX": 0.3,
+          "rippleY": 0.7,
+          "rippleProgress": 0.5000000000000001,
+          "rippleOpacity": 0.2084110278951797,
+          "clipId": "clip-screen"
+        },
+        {
+          "x": 0.30000039935112,
+          "y": 0.699999213218689,
+          "visible": true,
+          "opacity": 1,
+          "style": "outline",
+          "shape": "text",
+          "size": 6,
+          "blurActive": false,
+          "blurAngle": 2.297438667476622,
+          "blurStrength": 0,
+          "blurLength": 1.8056306686772927e-7,
+          "rippleActive": false,
+          "rippleX": 0.30000039935112,
+          "rippleY": 0.699999213218689,
+          "rippleProgress": 0,
+          "rippleOpacity": 0,
+          "clipId": "clip-screen"
+        }
+      ],
+      "plain": [
+        {
+          "x": 0.3061860203742981,
+          "y": 0.687627911567688,
+          "visible": true,
+          "opacity": 1,
+          "style": "precise",
+          "shape": "arrow",
+          "size": 3.6,
+          "blurActive": false,
+          "blurAngle": 2.297438667476622,
+          "blurStrength": 0,
+          "blurLength": 0.0017869357092360973,
+          "rippleActive": false,
+          "rippleX": 0.3,
+          "rippleY": 0.7,
+          "rippleProgress": 0,
+          "rippleOpacity": 0
+        },
+        {
+          "x": 0.3007325828075409,
+          "y": 0.6985348463058472,
+          "visible": true,
+          "opacity": 1,
+          "style": "precise",
+          "shape": "arrow",
+          "size": 3.032750734264968,
+          "blurActive": false,
+          "blurAngle": 2.297438667476622,
+          "blurStrength": 0,
+          "blurLength": 0.0003207279477427608,
+          "rippleActive": false,
+          "rippleX": 0.3,
+          "rippleY": 0.7,
+          "rippleProgress": 0.285714285714286,
+          "rippleOpacity": 0
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,147 @@
+[
+  {
+    "name": "chips",
+    "input": {
+      "shortcut": "Ctrl+Shift+P",
+      "typing": "hi you",
+      "named": "Enter"
+    },
+    "output": {
+      "shortcut": [
+        {
+          "id": "key-0",
+          "start": 1,
+          "end": 2.4,
+          "text": "Ctrl+Shift+P",
+          "kind": "shortcut",
+          "keys": [
+            "P"
+          ],
+          "modifiers": {
+            "ctrl": true,
+            "shift": true,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 1
+        }
+      ],
+      "glyphs": [
+        {
+          "id": "key-0",
+          "start": 1,
+          "end": 2.4,
+          "text": "⌃⇧P",
+          "kind": "shortcut",
+          "keys": [
+            "P"
+          ],
+          "modifiers": {
+            "ctrl": true,
+            "shift": true,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 1
+        }
+      ],
+      "typing": [
+        {
+          "id": "key-0",
+          "start": 2,
+          "end": 3.05,
+          "text": "hi you",
+          "kind": "typing",
+          "keys": [
+            "h",
+            "i",
+            " ",
+            "y",
+            "o",
+            "u"
+          ],
+          "modifiers": {
+            "ctrl": false,
+            "shift": false,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 6
+        }
+      ],
+      "hiddenTyping": [],
+      "named": [
+        {
+          "id": "key-0",
+          "start": 3,
+          "end": 3.9,
+          "text": "Enter",
+          "kind": "key",
+          "keys": [
+            "Enter"
+          ],
+          "modifiers": {
+            "ctrl": false,
+            "shift": false,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 1
+        }
+      ],
+      "modifiersOnly": [],
+      "repeat": [
+        {
+          "id": "key-0",
+          "start": 1,
+          "end": 1.4,
+          "text": "a",
+          "kind": "typing",
+          "keys": [
+            "a"
+          ],
+          "modifiers": {
+            "ctrl": false,
+            "shift": false,
+            "alt": false,
+            "meta": false
+          },
+          "keyCount": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "helpers",
+    "input": {
+      "modifiers": {
+        "ctrl": true,
+        "shift": true,
+        "alt": false,
+        "meta": false
+      }
+    },
+    "output": {
+      "describe": "Ctrl+Shift",
+      "glyphs": "⌃⇧",
+      "normalize": {
+        "id": "chip",
+        "kind": "typing",
+        "text": "hi",
+        "start": 0,
+        "end": 1.1,
+        "keys": [
+          "h",
+          "i"
+        ],
+        "modifiers": {
+          "ctrl": false,
+          "shift": false,
+          "alt": false,
+          "meta": false
+        },
+        "keyCount": 2
+      }
+    }
+  }
+]

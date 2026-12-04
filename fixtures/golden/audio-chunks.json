@@ -1,0 +1,200 @@
+[
+  {
+    "name": "mixdown",
+    "input": {
+      "sampleRate": 8000,
+      "channels": 2,
+      "chunkSeconds": 0.25,
+      "masterVolume": 0.5
+    },
+    "output": [
+      {
+        "index": 0,
+        "startFrame": 0,
+        "endFrame": 2000,
+        "frames": 2000,
+        "timestamp": 0,
+        "duration": 0.25,
+        "sampleRate": 8000,
+        "channels": [
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          },
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          }
+        ]
+      },
+      {
+        "index": 1,
+        "startFrame": 2000,
+        "endFrame": 4000,
+        "frames": 2000,
+        "timestamp": 0.25,
+        "duration": 0.25,
+        "sampleRate": 8000,
+        "channels": [
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          },
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          }
+        ]
+      },
+      {
+        "index": 2,
+        "startFrame": 4000,
+        "endFrame": 6000,
+        "frames": 2000,
+        "timestamp": 0.5,
+        "duration": 0.25,
+        "sampleRate": 8000,
+        "channels": [
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          },
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          }
+        ]
+      },
+      {
+        "index": 3,
+        "startFrame": 6000,
+        "endFrame": 8000,
+        "frames": 2000,
+        "timestamp": 0.75,
+        "duration": 0.25,
+        "sampleRate": 8000,
+        "channels": [
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          },
+          {
+            "length": 2000,
+            "first": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "last": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "min": 0.5,
+            "max": 0.5
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "silent",
+    "input": {
+      "project": "no clips"
+    },
+    "output": []
+  }
+]

@@ -1,0 +1,130 @@
+[
+  {
+    "name": "isSpeechWord",
+    "input": [
+      "<|endoftext|>",
+      " [BLANK_AUDIO] ",
+      "(music)",
+      "hello"
+    ],
+    "output": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  {
+    "name": "normalizeWordChunks",
+    "input": {
+      "chunks": [
+        {
+          "text": " Hello",
+          "timestamp": [
+            0,
+            0.4
+          ]
+        },
+        {
+          "text": " world",
+          "timestamp": [
+            0.4,
+            0.9
+          ]
+        }
+      ],
+      "offset": 30
+    },
+    "output": {
+      "offset": [
+        {
+          "text": "Hello",
+          "start": 30,
+          "end": 30.4
+        },
+        {
+          "text": "world",
+          "start": 30.4,
+          "end": 30.9
+        }
+      ],
+      "partial": [
+        {
+          "text": "one",
+          "start": 0,
+          "end": 0.02
+        },
+        {
+          "text": "two",
+          "start": 0.02,
+          "end": 0.04
+        },
+        {
+          "text": "three",
+          "start": 0.04,
+          "end": 0.9
+        }
+      ],
+      "filtered": [
+        {
+          "text": "word",
+          "start": 1,
+          "end": 1.2
+        }
+      ]
+    }
+  },
+  {
+    "name": "mergeOverlapWords",
+    "input": {
+      "existing": [
+        "hello",
+        "world"
+      ],
+      "incoming": [
+        "Hello",
+        "again"
+      ]
+    },
+    "output": {
+      "merged": [
+        {
+          "text": "again",
+          "start": 29.1,
+          "end": 29.6
+        }
+      ],
+      "different": [
+        {
+          "text": "yellow",
+          "start": 28.1,
+          "end": 28.5
+        }
+      ],
+      "none": [
+        {
+          "text": "hello",
+          "start": 0,
+          "end": 0.4
+        }
+      ]
+    }
+  },
+  {
+    "name": "text",
+    "input": {
+      "words": [
+        " Hello ",
+        "world"
+      ]
+    },
+    "output": {
+      "wordsToText": "Hello world",
+      "durations": [
+        0.18,
+        1.2,
+        0.88
+      ]
+    }
+  }
+]

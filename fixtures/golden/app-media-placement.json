@@ -1,0 +1,295 @@
+[
+  {
+    "name": "defaults",
+    "input": {
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60
+      }
+    },
+    "output": {
+      "clipKind": [
+        "video",
+        "image",
+        "audio",
+        "webcam"
+      ],
+      "duration": [
+        5,
+        10,
+        42
+      ],
+      "constants": {
+        "IMAGE_CLIP_DURATION": 5,
+        "AUDIO_CLIP_DURATION": 10
+      },
+      "transforms": {
+        "video": {
+          "x": 160,
+          "y": 90,
+          "width": 1600,
+          "height": 900,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 18
+        },
+        "webcam": {
+          "x": 1488,
+          "y": 816,
+          "width": 384,
+          "height": 216,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 18
+        },
+        "audio": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 0
+        }
+      }
+    }
+  },
+  {
+    "name": "insertVideo",
+    "input": {
+      "asset": "media-screen",
+      "at": 4
+    },
+    "output": {
+      "placed": {
+        "trackId": "<uuid>",
+        "clipId": "<uuid>",
+        "clip": {
+          "id": "<uuid>",
+          "name": "Screen take",
+          "kind": "video",
+          "start": 4,
+          "duration": 10,
+          "sourceIn": 0,
+          "mediaId": "media-screen",
+          "transform": {
+            "x": 160,
+            "y": 90,
+            "width": 1600,
+            "height": 900,
+            "scale": 1,
+            "rotation": 0,
+            "opacity": 1,
+            "radius": 18
+          },
+          "keyframes": {},
+          "volume": 1,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "videoFadeIn": 0,
+          "videoFadeOut": 0,
+          "muted": false,
+          "effects": {
+            "cursor": false,
+            "motionBlur": 0
+          }
+        },
+        "summary": {
+          "tracks": [
+            {
+              "id": "<uuid>",
+              "kind": "video",
+              "clips": [
+                {
+                  "id": "<uuid>",
+                  "kind": "video",
+                  "start": 4,
+                  "duration": 10,
+                  "mediaId": "media-screen"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "insertAudio",
+    "input": {
+      "asset": "media-mic",
+      "at": 0,
+      "trackId": null
+    },
+    "output": {
+      "trackId": "<uuid>",
+      "clipId": "<uuid>",
+      "clip": {
+        "id": "<uuid>",
+        "name": "Screen take",
+        "kind": "audio",
+        "start": 0,
+        "duration": 10,
+        "sourceIn": 0,
+        "mediaId": "media-mic",
+        "transform": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "scale": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "radius": 0
+        },
+        "keyframes": {},
+        "volume": 1,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "videoFadeIn": 0,
+        "videoFadeOut": 0,
+        "muted": false,
+        "effects": {
+          "cursor": false,
+          "motionBlur": 0
+        }
+      },
+      "summary": {
+        "tracks": [
+          {
+            "id": "<uuid>",
+            "kind": "audio",
+            "clips": [
+              {
+                "id": "<uuid>",
+                "kind": "audio",
+                "start": 0,
+                "duration": 10,
+                "mediaId": "media-mic"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "requestedTracks",
+    "input": {
+      "requested": "track-mic",
+      "wrong": "track-screen"
+    },
+    "output": {
+      "requested": {
+        "trackId": "track-mic",
+        "clipId": "<uuid>",
+        "summary": {
+          "tracks": [
+            {
+              "id": "track-webcam",
+              "kind": "video",
+              "clips": [
+                {
+                  "id": "clip-webcam",
+                  "kind": "webcam",
+                  "start": 0,
+                  "duration": 27
+                }
+              ]
+            },
+            {
+              "id": "track-screen",
+              "kind": "video",
+              "clips": [
+                {
+                  "id": "clip-screen",
+                  "kind": "screen",
+                  "start": 0,
+                  "duration": 27
+                }
+              ]
+            },
+            {
+              "id": "track-mic",
+              "kind": "audio",
+              "clips": [
+                {
+                  "id": "clip-mic",
+                  "kind": "audio",
+                  "start": 0,
+                  "duration": 27
+                },
+                {
+                  "id": "<uuid>",
+                  "kind": "audio",
+                  "start": 60,
+                  "duration": 10,
+                  "mediaId": "media-audio"
+                }
+              ]
+            },
+            {
+              "id": "track-system",
+              "kind": "audio",
+              "clips": []
+            }
+          ]
+        }
+      },
+      "wrong": {
+        "trackId": "track-mic",
+        "clipId": "<uuid>"
+      }
+    }
+  },
+  {
+    "name": "pair",
+    "input": {
+      "assets": [
+        "take-screen",
+        "take-webcam"
+      ]
+    },
+    "output": {
+      "summary": {
+        "tracks": [
+          {
+            "id": "<uuid>",
+            "kind": "video",
+            "clips": [
+              {
+                "id": "<uuid>",
+                "kind": "webcam",
+                "start": 0,
+                "duration": 10,
+                "mediaId": "take-webcam"
+              }
+            ]
+          },
+          {
+            "id": "<uuid>",
+            "kind": "video",
+            "clips": [
+              {
+                "id": "<uuid>",
+                "kind": "screen",
+                "start": 0,
+                "duration": 10,
+                "mediaId": "take-screen"
+              }
+            ]
+          }
+        ]
+      },
+      "media": [
+        "take-webcam",
+        "take-screen"
+      ],
+      "find": "<uuid>"
+    }
+  }
+]

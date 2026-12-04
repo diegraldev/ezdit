@@ -1,0 +1,204 @@
+[
+  {
+    "name": "fitProject",
+    "input": [
+      [
+        1920,
+        1080,
+        1000,
+        700,
+        0
+      ],
+      [
+        1920,
+        1080,
+        10,
+        10,
+        32
+      ]
+    ],
+    "output": [
+      {
+        "offsetX": -5.684341886080802e-14,
+        "offsetY": 68.75,
+        "scale": 0.5208333333333334
+      },
+      {
+        "offsetX": 4.5,
+        "offsetY": 4.71875,
+        "scale": 0.0005208333333333333
+      }
+    ]
+  },
+  {
+    "name": "fitViewport",
+    "input": [
+      {
+        "canvas": {
+          "width": 1920,
+          "height": 1080
+        },
+        "box": {
+          "width": 1000,
+          "height": 700
+        },
+        "padding": 0
+      },
+      {
+        "canvas": {
+          "width": 1920,
+          "height": 1080
+        },
+        "box": {
+          "width": 1000,
+          "height": 700
+        },
+        "padding": 12,
+        "content": {
+          "x": 200,
+          "y": 100,
+          "width": 800,
+          "height": 600
+        }
+      },
+      {
+        "canvas": {
+          "width": null,
+          "height": 0
+        },
+        "box": {
+          "width": 0,
+          "height": 0
+        },
+        "padding": null
+      }
+    ],
+    "output": [
+      {
+        "offsetX": -5.684341886080802e-14,
+        "offsetY": 68.75,
+        "scale": 0.5208333333333334
+      },
+      {
+        "offsetX": 12,
+        "offsetY": 75.5,
+        "scale": 0.5083333333333333
+      },
+      {
+        "offsetX": 0,
+        "offsetY": 0,
+        "scale": 1
+      }
+    ]
+  },
+  {
+    "name": "contentFit",
+    "input": {
+      "content": {
+        "x": -480,
+        "y": 0,
+        "width": 2880,
+        "height": 1080
+      }
+    },
+    "output": {
+      "offsetX": 166.66666666666666,
+      "offsetY": 162.5,
+      "scale": 0.3472222222222222
+    }
+  },
+  {
+    "name": "writeFitViewport",
+    "input": {
+      "box": [
+        800,
+        600
+      ],
+      "padding": 24
+    },
+    "output": {
+      "offsetX": 59.471698113207545,
+      "offsetY": 108.45283018867926,
+      "scale": 0.35471698113207545
+    }
+  },
+  {
+    "name": "largestRect",
+    "input": [
+      [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 100,
+          "height": 100
+        },
+        {
+          "x": 10,
+          "y": 10,
+          "width": 400,
+          "height": 200
+        },
+        {
+          "x": 20,
+          "y": 20,
+          "width": 300,
+          "height": 250
+        }
+      ],
+      [],
+      [
+        {
+          "x": null,
+          "y": 0,
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "width": 5,
+          "height": 5
+        }
+      ]
+    ],
+    "output": [
+      {
+        "x": 10,
+        "y": 10,
+        "width": 400,
+        "height": 200
+      },
+      null,
+      {
+        "x": 0,
+        "y": 0,
+        "width": 5,
+        "height": 5
+      }
+    ]
+  },
+  {
+    "name": "mapping",
+    "input": {
+      "viewport": {
+        "offsetX": 10,
+        "offsetY": 20,
+        "scale": 0.5
+      },
+      "point": [
+        100,
+        200
+      ]
+    },
+    "output": {
+      "worldToViewport": {
+        "x": 60,
+        "y": 120
+      },
+      "viewportToWorld": {
+        "x": 100,
+        "y": 200
+      }
+    }
+  }
+]
