@@ -34,7 +34,6 @@ export function PreviewCanvas() {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const project = useProjectStore((state) => state.project);
-  const selectedClipId = useProjectStore((state) => state.selectedClipId);
   const [viewport, setViewport] = useState<Viewport>({ offsetX: 0, offsetY: 0, scale: 1 });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -161,19 +160,10 @@ export function PreviewCanvas() {
     };
   }, []);
 
-  const selectedClip = project.tracks
-    .flatMap((track) => track.clips)
-    .find((clip) => clip.id === selectedClipId);
-
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-[#04070b]">
       <div ref={wrapperRef} className="relative min-h-0 flex-1 overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 size-full"
-          aria-label="Video preview"
-          onPointerDown={() => useProjectStore.getState().selectClip(null)}
-        />
+        <canvas ref={canvasRef} className="absolute inset-0 size-full" aria-label="Video preview" />
         {error ? (
           <div className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-zinc-400">
             <p>{error}</p>
@@ -188,9 +178,7 @@ export function PreviewCanvas() {
             {notice}
           </div>
         ) : null}
-        {selectedClip && selectedClip.kind !== 'audio' ? (
-          <SelectionOverlay clip={selectedClip} viewport={viewport} />
-        ) : null}
+        <SelectionOverlay viewport={viewport} />
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
         <div className="rounded-full border border-white/5 bg-black/40 px-3 py-1 text-[11px] font-medium tracking-wide text-zinc-500 backdrop-blur">
