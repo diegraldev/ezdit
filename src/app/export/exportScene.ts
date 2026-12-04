@@ -3,6 +3,7 @@ import type { ExportMedia } from '@/engine/export';
 import { exportProject } from '@/engine/export';
 import { downloadBlob } from '@/engine/export/exportMp4';
 import type { AudioDecodeOptions, FrameLease, PrefetchOptions } from '@/engine/media';
+import { type ProjectMattes, prepareProjectMattes } from '@/ml/mattePipeline';
 import type { Project } from '@/state/schema';
 import { ensureMediaAsset, getMediaEngine } from '../media/engine';
 import { type ExportSettings, estimateFrameCount } from './exportSettings';
@@ -114,6 +115,26 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
       engine.prefetch(assetId, fromTime, request),
   };
 
+  // Webcam mattes are prepared offline through the same engine that feeds the export.
+  let mattes: ProjectMattes | null = null;
+  const wantsMatte = project.tracks.some((track) =>
+    track.clips.some((clip) => clip.effects.matte === true),
+  );
+  if (wantsMatte) {
+    try {
+      mattes = await prepareProjectMattes(project, engine, {
+        fps: settings.fps,
+        ...(signal ? { signal } : {}),
+      });
+    } catch (cause) {
+      warnings.push(
+        `Webcam matte could not be prepared, exporting unmasked: ${
+          cause instanceof Error ? cause.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+
   try {
     let lastReport = 0;
     const result = await exportProject(
@@ -127,6 +148,7 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
         filename: settings.filename,
         // The dialog previews and downloads a Blob, so keep the take in memory for now.
         target: { type: 'memory' },
+        ...(mattes ? { matteSource: mattes.source } : {}),
         ...(signal ? { signal } : {}),
       },
       {
@@ -155,6 +177,7 @@ export async function exportScene(options: SceneExportOptions): Promise<SceneExp
       ...(warnings.length > 0 ? { warnings } : {}),
     };
   } finally {
+    mattes?.dispose();
     for (const image of demoImages.values()) image.close();
   }
 }
