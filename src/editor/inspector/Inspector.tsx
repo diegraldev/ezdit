@@ -181,6 +181,14 @@ export function Inspector({
     } else if (clip.kind === 'webcam') {
       advancedSections.push(
         <AppearanceSection key={`${clip.id}-appearance`} clip={clip} defaultOpen={false} />,
+        <ZoomSection
+          key={`${clip.id}-zoom`}
+          clip={clip}
+          project={project}
+          selectedZoomId={zoomId}
+          onSelectZoom={selectZoom}
+          defaultOpen={false}
+        />,
         <VideoSection key={`${clip.id}-fades`} clip={clip} defaultOpen={false} />,
         <AudioSection key={`${clip.id}-audio`} clip={clip} defaultOpen={false} />,
       );
