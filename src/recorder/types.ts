@@ -96,9 +96,15 @@ export interface RecordingOptions {
   telemetry?: boolean;
   /** Global telemetry bridge (desktop companion). Takes precedence over tab telemetry. */
   telemetryProvider?: TelemetryProvider;
-  /** Floating Document PiP panel. Default `true`. */
+  /** Floating Document PiP panel. Default `true`. Full-monitor takes collapse it to a dot. */
   floatingPanel?: boolean;
-  /** Keyboard shortcuts: ⌘/Ctrl+Shift+. stops, ⌘/Ctrl+Shift+, pauses. Default `true`. */
+  /**
+   * In-page shortcuts: ⌘/Ctrl+Shift+. stops, ⌘/Ctrl+Shift+, pauses. Default `true`.
+   *
+   * Browsers cannot register system-wide hotkeys, so these fire while the recorder tab or its
+   * Document PiP window has focus. A desktop companion is required to stop while another app is
+   * in front; the UI says so instead of promising a global shortcut.
+   */
   shortcuts?: boolean;
   /** Prefix for the generated media ids. */
   fileNamePrefix?: string;

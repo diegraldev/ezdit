@@ -343,8 +343,12 @@ export function RecordButton() {
           <div className="mt-2 space-y-1.5 border-t border-white/5 px-1.5 pt-2 text-[10px] leading-relaxed text-zinc-500">
             <p>
               {capabilities.panel === 'pip'
-                ? 'The floating panel stays above other apps and is kept out of the capture on Windows.'
+                ? 'The floating panel stays above other apps and is kept out of the capture on Windows. Full-screen takes shrink it to a dot.'
                 : 'Floating controls are unavailable here; the panel stays in this tab and can appear in the capture.'}
+            </p>
+            <p>
+              Stop with ⌘/Ctrl+Shift+., pause with ⌘/Ctrl+Shift+,. The shortcut works while this tab
+              or the floating panel has focus.
             </p>
             {blocked ? <p className="text-red-400">{blocked}</p> : null}
             {capabilities.errors.length === 0 && catalog.cameras.length === 0 ? (
