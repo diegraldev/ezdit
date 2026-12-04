@@ -8,7 +8,27 @@ import {
   useRef,
   useState,
 } from 'react';
+import { importRecordingAssets, loadRecordedFile } from '@/recorder/importRecording';
+import type { RecordingResult } from '@/recorder/types';
+import { useProjectStore } from '@/state/projectStore';
+import { transport } from '@/state/transport';
+import { storageErrorMessage } from '@/storage/errors';
+import {
+  deleteMediaAsset,
+  getMediaBlob,
+  listMediaAssets,
+  putMediaAsset,
+  updateMediaAsset,
+} from '@/storage/media';
 import { toast } from '@/ui/toast';
+import { forgetMediaAsset, getMediaEngine } from './engine';
+import { commitPlacement } from './insert';
+import { insertMediaAssets } from './placement';
+import {
+  binAssetFromRecording,
+  placementAssetFromRecording,
+  recordingImportWarning,
+} from './recordingImport';
 import {
   baseName,
   isSupportedMediaFile,
@@ -18,6 +38,7 @@ import {
   mediaKindFor,
   type VoiceoverTake,
 } from './types';
+import { mediaAssetFromStored, mergeMediaAssets, releaseAssetUrls } from './urls';
 
 interface MediaLibraryValue {
   assets: MediaAsset[];
@@ -32,14 +53,12 @@ interface MediaLibraryValue {
 
 const MediaLibraryContext = createContext<MediaLibraryValue | null>(null);
 
-interface ProbeResult {
+type ProbeResult = {
   duration?: number;
   width?: number;
   height?: number;
   thumbnailUrl?: string;
-}
-
-type MediaEngineInstance = import('@/engine/media').MediaEngine;
+};
 
 function waitForMedia(element: HTMLMediaElement, event: string, timeout = 8000): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -146,13 +165,14 @@ async function probeMedia(kind: MediaKind, url: string): Promise<ProbeResult> {
   }
 }
 
-function sortAssets(assets: MediaAsset[]): MediaAsset[] {
-  return [...assets].sort((a, b) => b.addedAt - a.addedAt);
+function describeError(cause: unknown): string {
+  if (cause instanceof Error && cause.message) return cause.message;
+  return 'The file could not be read.';
 }
 
 /**
- * Local media library for the shell. Owns object URLs and thumbnails; the media
- * engine (WS-2) can replace this provider without touching the media bin UI.
+ * Local media library for the shell. Owns object URLs and thumbnails, restores the OPFS registry
+ * after a reload and listens for finished recordings.
  */
 export function MediaLibraryProvider({ children }: { children: ReactNode }) {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
@@ -160,92 +180,109 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const assetsRef = useRef<MediaAsset[]>([]);
-  const engineRef = useRef<Promise<MediaEngineInstance> | null>(null);
-
-  // The media engine is heavy (mediabunny), so it is loaded on the first import.
-  const engine = useCallback((): Promise<MediaEngineInstance> => {
-    engineRef.current ??= import('@/engine/media').then(({ MediaEngine }) => new MediaEngine());
-    return engineRef.current;
-  }, []);
 
   useEffect(() => {
     assetsRef.current = assets;
   }, [assets]);
 
   useEffect(() => {
+    const mounted = assetsRef;
     return () => {
-      for (const asset of assetsRef.current) {
-        URL.revokeObjectURL(asset.url);
-        if (asset.thumbnailUrl && asset.thumbnailUrl !== asset.url) {
-          URL.revokeObjectURL(asset.thumbnailUrl);
+      for (const asset of mounted.current) releaseAssetUrls(asset);
+    };
+  }, []);
+
+  // Restore the bin from OPFS/IndexedDB. The engine is not loaded here; clips hydrate their own
+  // media ids on demand, so startup stays light even with a large library.
+  useEffect(() => {
+    let cancelled = false;
+    const created: MediaAsset[] = [];
+    void (async () => {
+      try {
+        const stored = await listMediaAssets();
+        for (const record of stored) {
+          if (cancelled) break;
+          const file = await getMediaBlob(record.id);
+          if (!file) continue;
+          const asset = mediaAssetFromStored(record, file);
+          if (!asset) continue;
+          created.push(asset);
+        }
+        if (cancelled) {
+          for (const asset of created) releaseAssetUrls(asset);
+          return;
+        }
+        if (created.length > 0) {
+          setAssets((current) => mergeMediaAssets(current, created));
+        }
+      } catch (cause) {
+        if (!cancelled) {
+          toast.error('Media library could not be restored', storageErrorMessage(cause));
         }
       }
-      void engineRef.current?.then((instance) => instance.dispose());
+    })();
+    return () => {
+      cancelled = true;
     };
   }, []);
 
   const selectAsset = useCallback((id: string | null) => setSelectedId(id), []);
 
-  const removeAsset = useCallback(
-    (id: string) => {
-      void engine()
-        .then((instance) => instance.removeAsset(id))
-        .catch(() => {
-          // The asset may not have reached the engine yet; UI cleanup is enough.
-        });
-      setAssets((current) => {
-        const target = current.find((asset) => asset.id === id);
-        if (target) {
-          URL.revokeObjectURL(target.url);
-          if (target.thumbnailUrl && target.thumbnailUrl !== target.url) {
-            URL.revokeObjectURL(target.thumbnailUrl);
-          }
-        }
-        return current.filter((asset) => asset.id !== id);
+  const removeAsset = useCallback((id: string) => {
+    void getMediaEngine()
+      .then((instance) => instance.removeAsset(id))
+      .catch(() => {
+        // The asset may not have reached the engine; storage and UI cleanup still run.
       });
-      setSelectedId((current) => (current === id ? null : current));
-    },
-    [engine],
-  );
+    forgetMediaAsset(id);
+    void deleteMediaAsset(id).catch((cause: unknown) => {
+      toast.error('Could not remove this media from storage', storageErrorMessage(cause));
+    });
+    setAssets((current) => {
+      const target = current.find((asset) => asset.id === id);
+      if (target) releaseAssetUrls(target);
+      return current.filter((asset) => asset.id !== id);
+    });
+    setSelectedId((current) => (current === id ? null : current));
+  }, []);
 
-  const importFiles = useCallback(
-    async (files: FileList | File[]) => {
-      const list = Array.from(files);
-      const supported = list.filter((file) => isSupportedMediaFile(file));
-      const skipped = list.length - supported.length;
-      if (supported.length === 0) {
-        toast.error(
-          'No supported media in that drop',
-          'Import MP4, WebM, MOV, PNG, JPG, WebP, MP3, WAV or M4A files.',
-        );
-        return;
-      }
-      if (skipped > 0) {
-        toast.info(
-          `${skipped} file${skipped === 1 ? '' : 's'} skipped`,
-          'Only video, image and audio files can be imported.',
-        );
-      }
+  const importFiles = useCallback(async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    const supported = list.filter((file) => isSupportedMediaFile(file));
+    const skipped = list.length - supported.length;
+    if (supported.length === 0) {
+      toast.error(
+        'No supported media in that drop',
+        'Import MP4, WebM, MOV, PNG, JPG, WebP, MP3, WAV or M4A files.',
+      );
+      return;
+    }
+    if (skipped > 0) {
+      toast.info(
+        `${skipped} file${skipped === 1 ? '' : 's'} skipped`,
+        'Only video, image and audio files can be imported.',
+      );
+    }
 
-      setImportingCount((count) => count + supported.length);
-      for (const file of supported) {
-        const kind = mediaKindFor(file);
+    setImportingCount((count) => count + supported.length);
+    for (const file of supported) {
+      const kind = mediaKindFor(file);
+      try {
         if (!kind) continue;
         const url = URL.createObjectURL(file);
-        setImportingCount((count) => Math.max(0, count - 1));
-
         const id = crypto.randomUUID();
         let engineMeta: { duration?: number; width?: number; height?: number } = {};
         try {
-          const instance = await engine();
+          const instance = await getMediaEngine();
           const imported = await instance.importFile(file, { id });
           engineMeta = {
             duration: imported.metadata.duration || undefined,
             width: imported.metadata.width || undefined,
             height: imported.metadata.height || undefined,
           };
-        } catch {
-          // The bin still works with browser metadata; the engine can retry later.
+        } catch (cause) {
+          // The bin still works with browser metadata; the engine retries on demand.
+          toast.error(`${file.name} may not preview`, describeError(cause));
         }
 
         const asset: MediaAsset = {
@@ -259,19 +296,40 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
           source: 'import',
         };
         const meta = await probeMedia(kind, url);
+        const duration = meta.duration ?? engineMeta.duration;
         const complete: MediaAsset = {
           ...asset,
-          duration: meta.duration ?? engineMeta.duration,
-          width: meta.width ?? engineMeta.width,
-          height: meta.height ?? engineMeta.height,
-          thumbnailUrl: meta.thumbnailUrl ?? (kind === 'image' ? url : undefined),
+          ...(duration !== undefined ? { duration } : {}),
+          ...((meta.width ?? engineMeta.width) ? { width: meta.width ?? engineMeta.width } : {}),
+          ...((meta.height ?? engineMeta.height)
+            ? { height: meta.height ?? engineMeta.height }
+            : {}),
+          ...((meta.thumbnailUrl ?? (kind === 'image' ? url : undefined))
+            ? { thumbnailUrl: meta.thumbnailUrl ?? url }
+            : {}),
         };
-        setAssets((current) => sortAssets([...current, complete]));
+
+        // Persist under the same id the clips reference, so a reload can restore the bytes.
+        await putMediaAsset(file, {
+          id,
+          name: complete.name,
+          mimeType: complete.mimeType,
+          source: 'import',
+          ...(complete.duration !== undefined ? { duration: complete.duration } : {}),
+        }).catch((cause: unknown) => {
+          toast.error(
+            'Imported, but not saved for reload',
+            `${complete.name}: ${storageErrorMessage(cause)}`,
+          );
+        });
+
+        setAssets((current) => mergeMediaAssets(current, [complete]));
         setSelectedId(complete.id);
+      } finally {
+        setImportingCount((count) => Math.max(0, count - 1));
       }
-    },
-    [engine],
-  );
+    }
+  }, []);
 
   const openPicker = useCallback((accept = MEDIA_ACCEPT) => {
     const input = inputRef.current;
@@ -281,34 +339,104 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
     input.click();
   }, []);
 
-  const addVoiceover = useCallback(
-    (take: VoiceoverTake): MediaAsset => {
-      const url = URL.createObjectURL(take.blob);
-      const asset: MediaAsset = {
-        id: crypto.randomUUID(),
-        name: take.name || 'Voiceover',
-        kind: 'audio',
-        size: take.blob.size,
-        mimeType: take.blob.type || 'audio/webm',
-        url,
-        duration: take.duration,
-        addedAt: Date.now(),
-        source: 'voiceover',
-      };
-      const file = new File([take.blob], `${asset.name}.webm`, {
-        type: asset.mimeType,
+  const addVoiceover = useCallback((take: VoiceoverTake): MediaAsset => {
+    const url = URL.createObjectURL(take.blob);
+    const id = crypto.randomUUID();
+    const asset: MediaAsset = {
+      id,
+      name: take.name || 'Voiceover',
+      kind: 'audio',
+      size: take.blob.size,
+      mimeType: take.blob.type || 'audio/webm',
+      url,
+      duration: take.duration,
+      addedAt: Date.now(),
+      source: 'voiceover',
+    };
+    const file = new File([take.blob], `${asset.name}.webm`, {
+      type: asset.mimeType,
+    });
+    void getMediaEngine()
+      .then((instance) => instance.importFile(file, { id }))
+      .catch((cause: unknown) => {
+        toast.error('Voiceover could not be prepared', describeError(cause));
       });
-      void engine()
-        .then((instance) => instance.importFile(file, { id: asset.id }))
-        .catch(() => {
-          // Bin playback uses the object URL; engine registration can retry later.
-        });
-      setAssets((current) => sortAssets([...current, asset]));
-      setSelectedId(asset.id);
-      return asset;
-    },
-    [engine],
-  );
+    void putMediaAsset(file, {
+      id,
+      name: asset.name,
+      mimeType: asset.mimeType,
+      source: 'voiceover',
+      duration: take.duration,
+    }).catch((cause: unknown) => {
+      toast.error('Voiceover was not saved for reload', storageErrorMessage(cause));
+    });
+    setAssets((current) => mergeMediaAssets(current, [asset]));
+    setSelectedId(asset.id);
+    return asset;
+  }, []);
+
+  // A finished take already lives in OPFS; register it with the shared engine, add it to the
+  // bin and place screen/webcam/mic/system clips on the timeline as one undo entry.
+  useEffect(() => {
+    const onRecording = (event: Event) => {
+      const result = (event as CustomEvent<RecordingResult>).detail;
+      if (!result?.screen) return;
+      void (async () => {
+        try {
+          const engine = await getMediaEngine();
+          const imported = await importRecordingAssets(result, engine, async (asset) => {
+            const file = await loadRecordedFile(asset);
+            if (asset.url) URL.revokeObjectURL(asset.url);
+            return file;
+          });
+
+          const warning = recordingImportWarning(imported);
+          if (imported.imported.length === 0) {
+            toast.error(
+              'Recording could not be imported',
+              warning ?? 'No recorded files were found in local storage.',
+            );
+            return;
+          }
+
+          const binAssets = imported.imported.map((entry) => binAssetFromRecording(entry));
+          setAssets((current) => mergeMediaAssets(current, binAssets));
+          setSelectedId(binAssets[0]?.id ?? null);
+          // The recorder registers bytes before the engine probes them; persist the real
+          // duration so reloading and inserting the take later uses the right length.
+          await Promise.all(
+            binAssets.map((asset) =>
+              updateMediaAsset(asset.id, {
+                name: asset.name,
+                ...(asset.duration !== undefined ? { duration: asset.duration } : {}),
+              }),
+            ),
+          ).catch((cause: unknown) => {
+            toast.error('Recording duration was not saved', storageErrorMessage(cause));
+          });
+
+          const project = useProjectStore.getState().project;
+          const placement = imported.imported.map(placementAssetFromRecording);
+          const placed = insertMediaAssets(project, placement, {
+            at: transport.time,
+            canvas: project.canvas,
+          });
+          const first = placed.clips[0]?.clipId;
+          if (commitPlacement(placed.project, first)) {
+            toast.success(
+              'Recording added to the timeline',
+              `${binAssets.length} source${binAssets.length === 1 ? '' : 's'} imported.`,
+            );
+          }
+          if (warning) toast.error('Part of the recording was not imported', warning);
+        } catch (cause) {
+          toast.error('Recording could not be imported', describeError(cause));
+        }
+      })();
+    };
+    window.addEventListener('ezdit:recording', onRecording);
+    return () => window.removeEventListener('ezdit:recording', onRecording);
+  }, []);
 
   const value = useMemo<MediaLibraryValue>(
     () => ({

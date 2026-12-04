@@ -24,7 +24,7 @@ export interface VoiceoverTake {
 }
 
 /** Custom drag type other surfaces (timeline) can accept without importing app code. */
-export const MEDIA_ASSET_DRAG_TYPE = 'application/x-ezdit-media-asset';
+export { MEDIA_ASSET_DRAG_TYPE } from '@/editor/timeline/media';
 
 const VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv'];
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];

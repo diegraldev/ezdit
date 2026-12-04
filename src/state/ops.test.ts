@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addClip,
   addCrossfade,
   addTrack,
   duplicateClip,
@@ -10,11 +11,12 @@ import {
   setClipTransform,
   setClipVolume,
   splitClip,
+  trackKindForClip,
   trimClip,
   updateClip,
   updateTrack,
 } from './ops';
-import { createDemoProject, findClip, type Project, projectDuration } from './schema';
+import { type Clip, createDemoProject, findClip, type Project, projectDuration } from './schema';
 
 function clipsOf(project: Project, trackId: string) {
   return project.tracks.find((track) => track.id === trackId)?.clips ?? [];
@@ -312,5 +314,69 @@ describe('duplicateClip', () => {
     expect(clips[1]?.start).toBe(27);
     expect(clips[1]?.name).toBe('Screen recording copy');
     expect(clips[1]?.id).not.toBe(clips[0]?.id);
+  });
+});
+
+describe('addClip', () => {
+  const fixture = findClip(createDemoProject(), 'clip-screen');
+  if (!fixture) throw new Error('demo fixture missing');
+  const template: Clip = fixture;
+
+  function clip(overrides: Partial<Clip> = {}): Clip {
+    return {
+      ...template,
+      id: crypto.randomUUID(),
+      start: 40,
+      duration: 6,
+      ...overrides,
+    };
+  }
+
+  it('maps clip kinds to track kinds', () => {
+    expect(trackKindForClip('audio')).toBe('audio');
+    expect(trackKindForClip('screen')).toBe('video');
+    expect(trackKindForClip('image')).toBe('video');
+  });
+
+  it('inserts clips sorted by start', () => {
+    const project = addTrack(createDemoProject(), 'video');
+    const trackId = project.tracks[0]?.id;
+    if (!trackId) throw new Error('expected a track');
+    const late = clip({ start: 50 });
+    const early = clip({ start: 30 });
+    const first = addClip(project, trackId, late);
+    const next = addClip(first, trackId, early);
+    expect(clipsOf(next, trackId).map((item) => item.start)).toEqual([30, 50]);
+  });
+
+  it('rejects a visual clip on an audio track and vice versa', () => {
+    const project = createDemoProject();
+    expect(addClip(project, 'track-mic', clip())).toBe(project);
+    expect(addClip(project, 'track-screen', clip({ kind: 'audio', name: 'Narration' }))).toBe(
+      project,
+    );
+  });
+
+  it('rejects unknown, locked and duplicate-id targets', () => {
+    const project = createDemoProject();
+    expect(addClip(project, 'missing-track', clip())).toBe(project);
+    const locked = updateTrack(project, 'track-screen', { locked: true });
+    expect(addClip(locked, 'track-screen', clip())).toBe(locked);
+    const duplicate = clip({ id: 'clip-screen' });
+    expect(addClip(project, 'track-screen', duplicate)).toBe(project);
+  });
+
+  it('rejects invalid timing', () => {
+    const project = createDemoProject();
+    expect(addClip(project, 'track-screen', clip({ start: -1 }))).toBe(project);
+    expect(addClip(project, 'track-screen', clip({ duration: Number.NaN }))).toBe(project);
+    expect(addClip(project, 'track-screen', clip({ duration: 0 }))).toBe(project);
+  });
+
+  it('leaves the original project untouched', () => {
+    const project = createDemoProject();
+    const next = addClip(project, 'track-screen', clip({ start: 30 }));
+    expect(project.tracks.find((track) => track.id === 'track-screen')?.clips).toHaveLength(1);
+    expect(next.tracks.find((track) => track.id === 'track-screen')?.clips).toHaveLength(2);
   });
 });

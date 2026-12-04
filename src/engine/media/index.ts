@@ -29,6 +29,7 @@ export { probeMediaFile } from './metadata';
 export { MediaRegistry } from './registry';
 export { ResidentCache, type ResidentLease } from './residentCache';
 export { SerialQueue } from './serialQueue';
+export { clipEnd, isClipActive, sourceToTimeline, timelineToSource } from './time';
 export type {
   AudioDecodeOptions,
   Filmstrip,

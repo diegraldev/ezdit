@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { timelineSelection } from '@/editor/timeline/selection';
 import { useProjectStore } from '@/state/projectStore';
 import { findClip } from '@/state/schema';
 import { transport } from '@/state/transport';
@@ -124,6 +125,7 @@ export function useShortcuts(handlers: ShortcutHandlers = {}): void {
 
       if (key === 'Escape') {
         store.selectClip(null);
+        timelineSelection.set(null);
         return;
       }
 

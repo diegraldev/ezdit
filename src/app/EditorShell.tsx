@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Inspector } from '@/editor/inspector/Inspector';
 import { Timeline } from '@/editor/timeline/Timeline';
 import { useProjectStore } from '@/state/projectStore';
 import { projectDuration } from '@/state/schema';
+import { transport } from '@/state/transport';
 import { ResizablePanel } from '@/ui';
+import { toast } from '@/ui/toast';
 import { CheatsheetDialog } from './CheatsheetDialog';
 import { ExportDialog } from './export/ExportDialog';
 import { Header } from './Header';
 import { MediaBin } from './MediaBin';
+import { commitPlacement } from './media/insert';
 import { useMediaLibrary } from './media/MediaLibrary';
+import { insertMediaAsset } from './media/placement';
+import type { MediaAsset } from './media/types';
 import { PreviewPane } from './PreviewPane';
 import { StatusBar } from './StatusBar';
 import { useMediaQuery } from './useMediaQuery';
@@ -20,11 +25,44 @@ import { useShortcuts } from './useShortcuts';
  */
 export function EditorShell() {
   const project = useProjectStore((state) => state.project);
-  const { openPicker } = useMediaLibrary();
+  const { openPicker, assets } = useMediaLibrary();
   const [exportOpen, setExportOpen] = useState(false);
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+
+  const insertAsset = useCallback((asset: MediaAsset, trackId?: string, at = transport.time) => {
+    const current = useProjectStore.getState().project;
+    const placed = insertMediaAsset(
+      current,
+      {
+        id: asset.id,
+        name: asset.name,
+        kind: asset.kind,
+        ...(asset.duration !== undefined ? { duration: asset.duration } : {}),
+        ...(asset.width !== undefined ? { width: asset.width } : {}),
+        ...(asset.height !== undefined ? { height: asset.height } : {}),
+      },
+      { at, canvas: current.canvas, ...(trackId ? { trackId } : {}) },
+    );
+    if (!placed) {
+      toast.error('Could not add this asset to the timeline', 'The track may be locked.');
+      return;
+    }
+    commitPlacement(placed.project, placed.clipId);
+  }, []);
+
+  const insertAssetById = useCallback(
+    (assetId: string, trackId: string | null, at: number) => {
+      const asset = assets.find((candidate) => candidate.id === assetId);
+      if (!asset) {
+        toast.error('Could not find that media asset', 'Import it again and retry.');
+        return;
+      }
+      insertAsset(asset, trackId ?? undefined, at);
+    },
+    [assets, insertAsset],
+  );
 
   const desktopMedia = useMediaQuery('(min-width: 1024px)');
   const desktopInspector = useMediaQuery('(min-width: 1280px)');
@@ -74,7 +112,11 @@ export function EditorShell() {
             label="media panel"
             className="border-r border-line"
           >
-            <MediaBin className="border-r-0" />
+            <MediaBin
+              className="border-r-0"
+              onInsertAsset={(asset) => insertAsset(asset)}
+              onVoiceoverRecorded={(_take, asset) => insertAsset(asset)}
+            />
           </ResizablePanel>
         ) : null}
 
@@ -107,7 +149,7 @@ export function EditorShell() {
         label="timeline"
         className="border-t border-line"
       >
-        <Timeline />
+        <Timeline onMediaDrop={insertAssetById} />
       </ResizablePanel>
 
       <div className="hidden sm:block">
@@ -123,7 +165,11 @@ export function EditorShell() {
             className="absolute inset-0 animate-fade-in bg-black/55 backdrop-blur-sm"
           />
           <div className="relative h-full w-[min(86vw,300px)] animate-rise-in border-r border-line bg-surface shadow-[24px_0_60px_-30px_rgba(0,0,0,0.9)]">
-            <MediaBin onClose={() => setMediaOpen(false)} />
+            <MediaBin
+              onClose={() => setMediaOpen(false)}
+              onInsertAsset={(asset) => insertAsset(asset)}
+              onVoiceoverRecorded={(_take, asset) => insertAsset(asset)}
+            />
           </div>
         </div>
       ) : null}

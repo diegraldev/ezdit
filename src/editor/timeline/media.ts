@@ -43,7 +43,15 @@ export interface TimelineProps {
   initialPixelsPerSecond?: number;
   /** Initial tool; defaults to `select`. */
   initialTool?: 'select' | 'blade';
+  /**
+   * A media-bin asset was dropped on the timeline. `trackId` is the lane under the pointer, or
+   * `null` when the drop landed between lanes; the shell decides the final placement.
+   */
+  onMediaDrop?: (assetId: string, trackId: string | null, time: number) => void;
 }
+
+/** Custom drag type set by the media bin and accepted by the timeline. */
+export const MEDIA_ASSET_DRAG_TYPE = 'application/x-ezdit-media-asset';
 
 const objectUrls = new WeakMap<Blob, string>();
 

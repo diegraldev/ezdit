@@ -1,16 +1,11 @@
-import { Quality } from 'mediabunny';
-import { createDemoTextures } from '@/editor/preview/demoScene';
-import { fitProject } from '@/editor/preview/viewport';
-import { downloadBlob, exportToMp4 } from '@/engine/export/exportMp4';
-import { Compositor } from '@/engine/render/compositor';
-import { createFrameSource } from '@/engine/render/frameSource';
+import { createDemoTextures, demoTextureKeys } from '@/editor/preview/demoScene';
+import type { ExportMedia } from '@/engine/export';
+import { exportProject } from '@/engine/export';
+import { downloadBlob } from '@/engine/export/exportMp4';
+import type { AudioDecodeOptions, FrameLease, PrefetchOptions } from '@/engine/media';
 import type { Project } from '@/state/schema';
-import {
-  canvasFor,
-  type ExportSettings,
-  estimateFrameCount,
-  qualityLevelFor,
-} from './exportSettings';
+import { ensureMediaAsset, getMediaEngine } from '../media/engine';
+import { type ExportSettings, estimateFrameCount } from './exportSettings';
 
 export interface ExportProgress {
   /** 0..1 */
@@ -33,65 +28,134 @@ export interface SceneExportResult {
   milliseconds: number;
   frames: number;
   codec: string;
+  /** Missing media or decoder warnings; the export still produced a file. */
+  warnings?: string[];
+}
+
+function mediaIdsOf(project: Project): string[] {
+  const ids = new Set<string>();
+  for (const track of project.tracks) {
+    for (const clip of track.clips) {
+      if (clip.mediaId) ids.add(clip.mediaId);
+    }
+  }
+  if (project.background.assetId) ids.add(project.background.assetId);
+  return [...ids];
 }
 
 /**
- * Shell-level export entry point. It renders the same scene description the
- * preview compositor consumes, frame by deterministic frame. WS-9 can replace
- * the scene source with decoded media without changing the dialog.
+ * Shell-level export entry point. It hands the document to the WS-9 pipeline (`exportProject`),
+ * which renders through the canonical compositor and a leased frame source backed by the same
+ * shared media engine the preview uses. The dialog only deals with settings, progress and the
+ * resulting file.
  */
 export async function exportScene(options: SceneExportOptions): Promise<SceneExportResult> {
   const { project, settings, duration, signal, onProgress } = options;
-  const { width, height } = canvasFor(settings.resolution, settings.aspect);
-  const canvas = document.createElement('canvas');
-  const compositor = new Compositor(canvas);
-  compositor.resize(width, height, 1);
-  const textures = createDemoTextures();
-  const frameSource = createFrameSource({
-    'clip-screen': textures.screen,
-    'clip-webcam': textures.webcam,
-    screen: textures.screen,
-    webcam: textures.webcam,
-  });
+  const engine = await getMediaEngine();
+  const warnings: string[] = [];
 
-  const viewport = fitProject(project.canvas.width, project.canvas.height, width, height, 0);
-  const quality = new Quality(qualityLevelFor(settings.quality));
-  const totalFrames = estimateFrameCount(duration, settings.fps);
-  const started = performance.now();
-  let lastReport = 0;
+  // Register OPFS bytes for a reloaded project before the export asks for frames.
+  const missing: string[] = [];
+  await Promise.all(
+    mediaIdsOf(project).map(async (mediaId) => {
+      const asset = await ensureMediaAsset(mediaId);
+      if (!asset) missing.push(mediaId);
+    }),
+  );
+  if (missing.length > 0) {
+    warnings.push(
+      `Missing media for ${missing.length} clip${missing.length === 1 ? '' : 's'}; those layers render against the background only.`,
+    );
+  }
+
+  // Clips without a mediaId keep their procedural fixtures in the export, exactly like preview.
+  const demoImages = new Map<string, ImageBitmap>();
+  const demoKeys = demoTextureKeys(project);
+  if (demoKeys.size > 0) {
+    const textures = createDemoTextures();
+    await Promise.all(
+      [...demoKeys].map(async ([assetId, key]) => {
+        try {
+          demoImages.set(assetId, await createImageBitmap(textures[key]));
+        } catch {
+          // A browser without createImageBitmap still exports real media layers.
+        }
+      }),
+    );
+  }
+
+  const media: ExportMedia = {
+    getFrameLease: (assetId: string, sourceTime: number, request?: { signal?: AbortSignal }) => {
+      const fixture = demoImages.get(assetId);
+      if (fixture) {
+        return Promise.resolve({
+          assetId,
+          image: fixture,
+          timestamp: 0,
+          duration: Number.POSITIVE_INFINITY,
+          width: fixture.width,
+          height: fixture.height,
+          exact: true,
+          release: () => undefined,
+        } satisfies FrameLease);
+      }
+      return engine.getFrameLease(assetId, sourceTime, request);
+    },
+    decodeAudio: (assetId: string, request?: AudioDecodeOptions) =>
+      engine.decodeAudio(assetId, request),
+    hasAudio: (assetId: string): boolean => {
+      try {
+        return engine.getAsset(assetId).metadata.hasAudio;
+      } catch {
+        return false;
+      }
+    },
+    prefetch: (assetId: string, fromTime: number, request?: PrefetchOptions) =>
+      engine.prefetch(assetId, fromTime, request),
+  };
 
   try {
-    // Let React paint the "Exporting" state before the encode loop saturates the main thread.
-    await new Promise((resolve) => window.setTimeout(resolve, 60));
-    const result = await exportToMp4(canvas, {
-      width,
-      height,
-      fps: settings.fps,
-      duration,
-      quality,
-      signal,
-      drawFrame: (time) => {
-        compositor.render(project, time, frameSource, { viewport });
+    let lastReport = 0;
+    const result = await exportProject(
+      project,
+      {
+        media,
+        resolution: settings.resolution,
+        aspect: settings.aspect,
+        fps: settings.fps,
+        quality: settings.quality,
+        filename: settings.filename,
+        // The dialog previews and downloads a Blob, so keep the take in memory for now.
+        target: { type: 'memory' },
+        ...(signal ? { signal } : {}),
       },
-      onProgress: (ratio) => {
-        const now = performance.now();
-        if (now - lastReport < 90 && ratio < 1) return;
-        lastReport = now;
-        const done = Math.max(ratio, 0.0001);
-        const elapsed = (now - started) / 1000;
-        onProgress?.({ ratio, etaSeconds: Math.max(0, (elapsed / done) * (1 - ratio)) });
+      {
+        onProgress: (progress) => {
+          const now = performance.now();
+          if (now - lastReport < 90 && progress.percent < 1) return;
+          lastReport = now;
+          onProgress?.({ ratio: progress.percent, etaSeconds: progress.etaSeconds });
+        },
+        onWarning: (message) => {
+          if (!warnings.includes(message)) warnings.push(message);
+        },
       },
-    });
+    );
+
+    if (!result.blob) {
+      throw new Error('The exporter did not return a downloadable file.');
+    }
     onProgress?.({ ratio: 1, etaSeconds: 0 });
     return {
       blob: result.blob,
-      filename: settings.filename,
+      filename: result.filename,
       milliseconds: result.milliseconds,
-      frames: result.frames ?? totalFrames,
-      codec: result.codec,
+      frames: result.frames || estimateFrameCount(duration, settings.fps),
+      codec: result.videoCodec,
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   } finally {
-    compositor.dispose();
+    for (const image of demoImages.values()) image.close();
   }
 }
 

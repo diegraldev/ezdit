@@ -62,6 +62,36 @@ describe('project store history', () => {
   });
 });
 
+describe('addClip', () => {
+  beforeEach(() => {
+    useProjectStore.getState().reset();
+  });
+
+  it('adds one undo entry and restores the original on undo', () => {
+    const project = useProjectStore.getState().project;
+    const base = project.tracks.find((track) => track.id === 'track-screen')?.clips[0];
+    if (!base) throw new Error('demo fixture missing');
+    const clip = { ...base, id: 'inserted-clip', start: 30 };
+
+    useProjectStore.getState().addClip('track-screen', clip);
+    expect(useProjectStore.getState().past).toHaveLength(1);
+    expect(findClip(useProjectStore.getState().project, 'inserted-clip')).toBeDefined();
+
+    useProjectStore.getState().undo();
+    expect(findClip(useProjectStore.getState().project, 'inserted-clip')).toBeUndefined();
+    expect(useProjectStore.getState().past).toHaveLength(0);
+  });
+
+  it('does not record a rejected insertion', () => {
+    const project = useProjectStore.getState().project;
+    const base = project.tracks.find((track) => track.id === 'track-screen')?.clips[0];
+    if (!base) throw new Error('demo fixture missing');
+    useProjectStore.getState().addClip('track-mic', { ...base, id: 'wrong-track' });
+    expect(useProjectStore.getState().project).toBe(project);
+    expect(useProjectStore.getState().past).toHaveLength(0);
+  });
+});
+
 describe('transactions', () => {
   beforeEach(() => {
     useProjectStore.getState().reset();

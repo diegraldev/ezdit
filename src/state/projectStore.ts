@@ -3,6 +3,7 @@ import { storageErrorMessage } from '@/storage/errors';
 import { saveProject } from '@/storage/projects';
 import { createAutosave, type SaveStatus } from './autosave';
 import {
+  addClip,
   addCrossfade,
   addTrack,
   type ClipFades,
@@ -54,6 +55,7 @@ export interface ProjectStore {
   selectClip: (clipId: string | null) => void;
 
   addTrack: (kind: TrackKind, position?: number) => void;
+  addClip: (trackId: string, clip: Clip) => void;
   moveClip: (clipId: string, trackId: string, start: number) => void;
   splitClip: (clipId: string, time: number) => void;
   removeClip: (clipId: string) => void;
@@ -124,6 +126,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     selectClip: (clipId) => set({ selectedClipId: clipId }),
 
     addTrack: (kind, position) => commit((project) => addTrack(project, kind, position)),
+
+    addClip: (trackId, clip) => commit((project) => addClip(project, trackId, clip)),
 
     moveClip: (clipId, trackId, start) =>
       commit((project) => moveClip(project, clipId, trackId, start)),

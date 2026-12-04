@@ -1,13 +1,21 @@
 import { AudioLines, Plus } from 'lucide-react';
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type DragEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ClipFades } from '@/state/ops';
 import { useProjectStore } from '@/state/projectStore';
-import { type Project, projectDuration } from '@/state/schema';
+import { type Project, projectDuration, type Track } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { Button, cn } from '@/ui';
 import { CaptionLane } from './CaptionLane';
 import { commitTimelineProject } from './commit';
-import type { TimelineMediaSource, TimelineProps } from './media';
+import { MEDIA_ASSET_DRAG_TYPE, type TimelineMediaSource, type TimelineProps } from './media';
 import {
   addCaption,
   addZoom,
@@ -119,6 +127,7 @@ export function Timeline({
   media,
   initialPixelsPerSecond,
   initialTool = 'select',
+  onMediaDrop,
 }: TimelineProps = {}) {
   const project = useProjectStore((state) => state.project);
   const storeSelectedId = useProjectStore((state) => state.selectedClipId);
@@ -193,9 +202,15 @@ export function Timeline({
     const current = selectedIdsRef.current;
     if (storeSelectedId === null) {
       if (current.length > 0) setSelectedIds([]);
+      if (timelineSelection.get()?.type === 'clip') timelineSelection.set(null);
       return;
     }
     if (!current.includes(storeSelectedId)) setSelectedIds([storeSelectedId]);
+    // A clip picked in the preview must clear zoom/caption selection in the lanes too.
+    const selection = timelineSelection.get();
+    if (selection?.type !== 'clip' || selection.id !== storeSelectedId) {
+      timelineSelection.set({ type: 'clip', id: storeSelectedId });
+    }
   }, [storeSelectedId]);
 
   useEffect(() => {
@@ -245,6 +260,44 @@ export function Timeline({
       if (timelineSelection.get()?.type === 'caption') timelineSelection.set(null);
     }
   }, [zooms, captions, selectedZoomId, selectedCaptionId]);
+
+  // Selections made outside the timeline (Escape, the inspector, the preview) land here so the
+  // lane highlight follows. Clip selection itself stays owned by `projectStore.selectedClipId`.
+  useEffect(() => {
+    return timelineSelection.subscribe(() => {
+      const next = timelineSelection.get();
+      if (next?.type === 'zoom') {
+        if (selectedZoomRef.current === next.id) return;
+        setSelectedZoomId(next.id);
+        setSelectedCaptionId(null);
+        setSelectedIds([]);
+        useProjectStore.getState().selectClip(null);
+        return;
+      }
+      if (next?.type === 'caption') {
+        if (selectedCaptionRef.current === next.id) return;
+        setSelectedCaptionId(next.id);
+        setSelectedZoomId(null);
+        setSelectedIds([]);
+        useProjectStore.getState().selectClip(null);
+        return;
+      }
+      if (next?.type === 'clip') {
+        setSelectedZoomId(null);
+        setSelectedCaptionId(null);
+        return;
+      }
+      if (
+        selectedZoomRef.current !== null ||
+        selectedCaptionRef.current !== null ||
+        selectedIdsRef.current.length > 0
+      ) {
+        setSelectedZoomId(null);
+        setSelectedCaptionId(null);
+        setSelectedIds([]);
+      }
+    });
+  }, []);
 
   const selectClip = useCallback(
     (clipId: string, additive: boolean) => {
@@ -465,6 +518,47 @@ export function Timeline({
     }
   }, []);
 
+  const trackAtClientY = useCallback((clientY: number): Track | null => {
+    for (const track of projectRef.current.tracks) {
+      const lane = lanesRef.current.get(track.id);
+      if (!lane) continue;
+      const rect = lane.getBoundingClientRect();
+      if (clientY >= rect.top && clientY <= rect.bottom) return track;
+    }
+    return null;
+  }, []);
+
+  const isMediaDrag = (event: DragEvent<HTMLElement>): boolean =>
+    event.dataTransfer.types.includes(MEDIA_ASSET_DRAG_TYPE);
+
+  const handleMediaDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!onMediaDrop || !isMediaDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropTarget(trackAtClientY(event.clientY)?.id ?? null);
+  };
+
+  const handleMediaDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!onMediaDrop) return;
+    const next = event.relatedTarget as Node | null;
+    if (!next || !event.currentTarget.contains(next)) setDropTarget(null);
+  };
+
+  const handleMediaDrop = (event: DragEvent<HTMLElement>) => {
+    if (!onMediaDrop || !isMediaDrag(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const assetId = event.dataTransfer.getData(MEDIA_ASSET_DRAG_TYPE);
+    const track = trackAtClientY(event.clientY);
+    const lane = track ? lanesRef.current.get(track.id) : null;
+    setDropTarget(null);
+    if (!assetId) return;
+    const at = lane
+      ? xToTime(event.clientX - lane.getBoundingClientRect().left, ppsRef.current)
+      : transport.time;
+    onMediaDrop(assetId, track?.id ?? null, at);
+  };
+
   const showGuides = useCallback((times: number[]) => {
     const container = guidesRef.current;
     if (!container) return;
@@ -560,9 +654,24 @@ export function Timeline({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) {
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
+      if (event.key === 'Escape') {
+        if (
+          selectedIdsRef.current.length === 0 &&
+          selectedZoomRef.current === null &&
+          selectedCaptionRef.current === null
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        clearSelection();
+        return;
+      }
       if (key === 's') {
         event.preventDefault();
         event.stopPropagation();
@@ -601,7 +710,7 @@ export function Timeline({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [splitActive, deleteActive, deleteSelection, mergeCaptionWith]);
+  }, [splitActive, deleteActive, deleteSelection, mergeCaptionWith, clearSelection]);
 
   useEffect(() => {
     const element = scrollerRef.current;
@@ -670,6 +779,10 @@ export function Timeline({
     <section
       className="flex h-full min-h-0 flex-col border-t border-line bg-surface"
       data-testid="timeline"
+      aria-label="Timeline"
+      onDragOver={handleMediaDragOver}
+      onDragLeave={handleMediaDragLeave}
+      onDrop={handleMediaDrop}
     >
       <TimelineToolbar
         pixelsPerSecond={pixelsPerSecond}

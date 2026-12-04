@@ -159,10 +159,7 @@ export function MediaBin({
       onInsertAsset(asset);
       return;
     }
-    toast.info(
-      'Timeline placement is coming',
-      'The media bin is wired; dragging assets onto tracks lands with the timeline workstream.',
-    );
+    toast.error('Could not add to the timeline', 'Open a project and try again.');
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {

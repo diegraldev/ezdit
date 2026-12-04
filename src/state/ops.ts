@@ -27,6 +27,11 @@ export function sortedClips(clips: Clip[]): Clip[] {
   return [...clips].sort((a, b) => a.start - b.start);
 }
 
+/** Video tracks only hold visual clips; audio tracks only hold audio clips. */
+export function trackKindForClip(kind: Clip['kind']): TrackKind {
+  return kind === 'audio' ? 'audio' : 'video';
+}
+
 function touch(project: Project, tracks: Track[]): Project {
   return { ...project, tracks, updatedAt: new Date().toISOString() };
 }
@@ -104,6 +109,26 @@ export function addTrack(project: Project, kind: TrackKind, position?: number): 
   tracks.splice(insertBase + offset, 0, track);
   // Video tracks grow upward, audio tracks downward.
   return touch(project, tracks);
+}
+
+/**
+ * Insert a fully built clip on a track. The track must exist, be unlocked and match the clip
+ * kind (visual clips go on video tracks, audio clips on audio tracks). Clips stay sorted by
+ * start, and an already-used clip id is rejected so ids remain unique.
+ */
+export function addClip(project: Project, trackId: string, clip: Clip): Project {
+  const track = project.tracks.find((candidate) => candidate.id === trackId);
+  if (!track || track.locked) return project;
+  if (track.kind !== trackKindForClip(clip.kind)) return project;
+  if (!Number.isFinite(clip.start) || !Number.isFinite(clip.duration)) return project;
+  if (clip.start < 0 || clip.duration < MIN_CLIP_DURATION) return project;
+  if (project.tracks.some((candidate) => candidate.clips.some((item) => item.id === clip.id))) {
+    return project;
+  }
+  return withTrack(project, track.id, () => ({
+    ...track,
+    clips: sortedClips([...track.clips, clip]),
+  }));
 }
 
 export function moveClip(
