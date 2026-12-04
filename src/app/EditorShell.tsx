@@ -17,6 +17,7 @@ import type { MediaAsset } from './media/types';
 import { PreviewPane } from './PreviewPane';
 import { StatusBar } from './StatusBar';
 import { useMediaQuery } from './useMediaQuery';
+import { usePreviewAudio } from './usePreviewAudio';
 import { useShortcuts } from './useShortcuts';
 
 /**
@@ -63,6 +64,10 @@ export function EditorShell() {
     },
     [assets, insertAsset],
   );
+
+  usePreviewAudio(project, {
+    onWarning: (message) => toast.info('Preview audio', message),
+  });
 
   const desktopMedia = useMediaQuery('(min-width: 1024px)');
   const desktopInspector = useMediaQuery('(min-width: 1280px)');
