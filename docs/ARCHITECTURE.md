@@ -666,6 +666,25 @@ A project is a bundle folder:
 (temp file + rename). Autosave debounces 600 ms, keeps only the newest snapshot and reports
 `saving | saved | error`.
 
+### Audio engine
+
+`ezdit-audio` splits into a pure planner and a realtime half.
+
+- `plan` (T1.5) resolves placements, fades, equal-power crossfades, track volume, mute and solo
+  into `PlannedAudioClip`s with piecewise-linear gain envelopes. Preview and export both use it.
+- `Mixer` owns fixed-size segment and buffer arrays. It drains `MixerCommand`s from an `rtrb`
+  ring, mixes into an interleaved f32 block and pushes retired buffers back through a second ring,
+  so the audio callback never allocates, locks or drops memory. `tests/realtime_no_alloc.rs`
+  guards this with a counting allocator.
+- `AudioClock` is the playback master: one atomic frame counter advanced by the callback.
+  `sync_transport` (control thread only) corrects `Transport` drift; the callback never touches
+  the transport or its listeners.
+- `PlaybackEngine` decodes 10 s chunks 2.5 s ahead on a worker thread through the `AudioSource`
+  seam, applies live gain/fade edits by re-planning active segments, and follows an attached
+  transport.
+- `render_mixdown` streams the same planner to interleaved 48 kHz stereo f32 for export, warning
+  instead of aborting on a decode failure.
+
 ### Seams
 
 Cross-crate contracts are traits so engines and UI can be developed in parallel:
