@@ -4,13 +4,14 @@ import type { Clip } from '@/state/schema';
 import { NumberScrub } from '@/ui';
 import { InspectorSection } from '../InspectorSection';
 
-export function VideoSection({ clip }: { clip: Clip }) {
+export function VideoSection({ clip, defaultOpen = true }: { clip: Clip; defaultOpen?: boolean }) {
   const updateClip = useProjectStore((state) => state.updateClip);
 
   return (
     <InspectorSection
       title="Fades"
       icon={Film}
+      defaultOpen={defaultOpen}
       dirty={clip.videoFadeIn !== 0 || clip.videoFadeOut !== 0}
       onReset={() => updateClip(clip.id, { videoFadeIn: 0, videoFadeOut: 0 })}
       resetLabel="Reset fades"

@@ -1,5 +1,6 @@
 export { Badge, type BadgeProps, type BadgeTone } from './Badge';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
+export { Collapse, type CollapseProps } from './Collapse';
 export { ColorPicker, type ColorPickerProps, PRESET_COLORS } from './ColorPicker';
 export { cn } from './cn';
 export { Dialog, type DialogProps } from './Dialog';

@@ -6,12 +6,12 @@ import { useProjectStore } from '@/state/projectStore';
 import type { Clip } from '@/state/schema';
 import { Button, Slider, Toggle } from '@/ui';
 import { toast } from '@/ui/toast';
-import { InspectorSection, SectionNote } from '../InspectorSection';
+import { InspectorSection } from '../InspectorSection';
 import { findTelemetryForClip } from '../telemetryForClip';
 
 type TelemetryState = 'checking' | 'ready' | 'missing';
 
-export function CursorSection({ clip }: { clip: Clip }) {
+export function CursorSection({ clip, defaultOpen = true }: { clip: Clip; defaultOpen?: boolean }) {
   const updateClip = useProjectStore((state) => state.updateClip);
   const setProjectZooms = useProjectStore((state) => state.setProjectZooms);
   const [telemetry, setTelemetry] = useState<TelemetryTrack | null>(null);
@@ -89,6 +89,7 @@ export function CursorSection({ clip }: { clip: Clip }) {
     <InspectorSection
       title="Cursor"
       icon={MousePointer2}
+      defaultOpen={defaultOpen}
       dirty={effects.cursor !== defaultCursor || effects.motionBlur !== 0}
       onReset={() =>
         updateClip(clip.id, { effects: { ...effects, cursor: defaultCursor, motionBlur: 0 } })
@@ -97,7 +98,6 @@ export function CursorSection({ clip }: { clip: Clip }) {
     >
       <Toggle
         label="Styled cursor overlay"
-        description="Redraw the pointer from telemetry instead of the captured pixels."
         checked={effects.cursor}
         onCheckedChange={(cursor) => updateClip(clip.id, { effects: { ...effects, cursor } })}
       />
@@ -132,19 +132,13 @@ export function CursorSection({ clip }: { clip: Clip }) {
             Auto-zoom from recording
           </Button>
           {telemetryState === 'checking' ? (
-            <p className="text-[10.5px] leading-4 text-faint">Looking for this take's telemetry…</p>
+            <p className="text-[10.5px] leading-4 text-faint">Looking for telemetry…</p>
           ) : null}
           {telemetryState === 'missing' ? (
-            <p className="text-[10.5px] leading-4 text-faint">
-              No stored telemetry for this clip. Record with Cursor &amp; clicks or the desktop
-              companion to enable auto-zoom.
-            </p>
+            <p className="text-[10.5px] leading-4 text-faint">No telemetry for this clip.</p>
           ) : null}
         </div>
       ) : null}
-      <SectionNote badge="WS-7">
-        Cursor theme, size, smoothing and click pulses arrive with auto-edit.
-      </SectionNote>
     </InspectorSection>
   );
 }

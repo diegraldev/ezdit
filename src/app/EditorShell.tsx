@@ -1,3 +1,4 @@
+import { FolderOpen, PanelRight, Rows3 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Inspector } from '@/editor/inspector/Inspector';
 import { Timeline } from '@/editor/timeline/Timeline';
@@ -20,6 +21,7 @@ import { commitPlacement } from './media/insert';
 import { useMediaLibrary } from './media/MediaLibrary';
 import { insertMediaAsset } from './media/placement';
 import type { MediaAsset } from './media/types';
+import { PanelRail } from './PanelRail';
 import { PreviewPane } from './PreviewPane';
 import { StatusBar } from './StatusBar';
 import {
@@ -28,6 +30,7 @@ import {
   useMediaQuery,
   useViewportHeight,
 } from './useMediaQuery';
+import { usePanelCollapse } from './usePanelCollapse';
 import { usePreviewAudio } from './usePreviewAudio';
 import { useShortcuts } from './useShortcuts';
 
@@ -42,6 +45,9 @@ export function EditorShell() {
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [mediaCollapsed, setMediaCollapsed] = usePanelCollapse('media.collapsed');
+  const [inspectorCollapsed, setInspectorCollapsed] = usePanelCollapse('inspector.collapsed');
+  const [timelineCollapsed, setTimelineCollapsed] = usePanelCollapse('timeline.collapsed');
 
   const insertAsset = useCallback((asset: MediaAsset, trackId?: string, at = transport.time) => {
     const current = useProjectStore.getState().project;
@@ -136,9 +142,20 @@ export function EditorShell() {
             storageKey="ezdit.panel.media"
             label="media panel"
             className="border-r border-line"
+            collapsed={mediaCollapsed}
+            railWidth={40}
+            rail={
+              <PanelRail
+                side="left"
+                label="Media"
+                icon={FolderOpen}
+                onExpand={() => setMediaCollapsed(false)}
+              />
+            }
           >
             <MediaBin
               className="border-r-0"
+              onCollapse={mediaCollapsed ? undefined : () => setMediaCollapsed(true)}
               onInsertAsset={(asset) => insertAsset(asset)}
               onVoiceoverRecorded={(_take, asset) => insertAsset(asset)}
             />
@@ -159,8 +176,21 @@ export function EditorShell() {
             storageKey="ezdit.panel.inspector"
             label="inspector"
             className="border-l border-line"
+            collapsed={inspectorCollapsed}
+            railWidth={40}
+            rail={
+              <PanelRail
+                side="right"
+                label="Inspector"
+                icon={PanelRight}
+                onExpand={() => setInspectorCollapsed(false)}
+              />
+            }
           >
-            <Inspector className="border-l-0" />
+            <Inspector
+              className="border-l-0"
+              onCollapse={inspectorCollapsed ? undefined : () => setInspectorCollapsed(true)}
+            />
           </ResizablePanel>
         ) : null}
       </div>
@@ -174,8 +204,21 @@ export function EditorShell() {
         storageKey={`ezdit.panel.timeline.v2.${project.id}`}
         label="timeline"
         className="border-t border-line"
+        collapsed={timelineCollapsed}
+        railWidth={32}
+        rail={
+          <PanelRail
+            side="bottom"
+            label="Timeline"
+            icon={Rows3}
+            onExpand={() => setTimelineCollapsed(false)}
+          />
+        }
       >
-        <Timeline onMediaDrop={insertAssetById} />
+        <Timeline
+          onCollapse={timelineCollapsed ? undefined : () => setTimelineCollapsed(true)}
+          onMediaDrop={insertAssetById}
+        />
       </ResizablePanel>
 
       <StatusBar onOpenCheatsheet={() => setCheatsheetOpen(true)} />

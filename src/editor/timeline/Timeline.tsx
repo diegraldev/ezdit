@@ -120,25 +120,17 @@ function useViewport(ref: RefObject<HTMLDivElement | null>): Viewport {
   return viewport;
 }
 
-/** A quiet add affordance that fits the 18–20px section strips. */
-function LaneAddButton({
-  label,
-  title,
-  onClick,
-}: {
-  label: string;
-  title: string;
-  onClick: () => void;
-}) {
+/** Icon-only add affordance that fits the 18–20px section strips. */
+function LaneAddButton({ title, onClick }: { title: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-label={title}
       title={title}
-      className="ml-auto inline-flex h-4 shrink-0 items-center gap-1 rounded-xs px-1 text-[10.5px] text-muted transition-colors hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+      className="ml-auto grid size-4 shrink-0 place-items-center rounded-xs text-muted transition-colors hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
     >
       <Plus className="size-3" />
-      {label}
     </button>
   );
 }
@@ -148,6 +140,7 @@ export function Timeline({
   initialPixelsPerSecond,
   initialTool = 'select',
   onMediaDrop,
+  onCollapse,
 }: TimelineProps = {}) {
   const project = useProjectStore((state) => state.project);
   const storeSelectedId = useProjectStore((state) => state.selectedClipId);
@@ -842,6 +835,7 @@ export function Timeline({
         onSplit={splitActive}
         onDelete={deleteActive}
         onRippleDelete={() => deleteSelection(true)}
+        onCollapse={onCollapse}
       />
 
       <div ref={scrollerRef} className="relative min-h-0 flex-1 overflow-auto">
@@ -860,9 +854,6 @@ export function Timeline({
             >
               <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-faint">
                 Timeline
-              </span>
-              <span className="rounded-xs bg-white/5 px-1 font-mono text-[10px] tabular-nums text-faint">
-                {project.tracks.length}
               </span>
             </div>
             <TimelineRuler
@@ -899,11 +890,7 @@ export function Timeline({
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-faint">
                   Video
                 </span>
-                <LaneAddButton
-                  label="Track"
-                  title="Add a video track above"
-                  onClick={() => addTrack('video')}
-                />
+                <LaneAddButton title="Add a video track above" onClick={() => addTrack('video')} />
               </div>
               <div className="h-px flex-1 bg-line" />
             </div>
@@ -959,11 +946,7 @@ export function Timeline({
                 className="sticky left-0 z-20 flex h-full shrink-0 items-center border-r border-line bg-surface px-2"
                 style={{ width: LABEL_WIDTH }}
               >
-                <LaneAddButton
-                  label="Audio track"
-                  title="Add an audio track below"
-                  onClick={() => addTrack('audio')}
-                />
+                <LaneAddButton title="Add an audio track below" onClick={() => addTrack('audio')} />
               </div>
               <div className="h-px flex-1 bg-line" />
             </div>

@@ -1,12 +1,12 @@
-import { Maximize2, Minimize2, Pause, Play } from 'lucide-react';
+import { Maximize2, Minimize2, Pause, Play, Scan } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { PreviewCanvas } from '@/editor/preview/PreviewCanvas';
 import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
-import { allClips, projectDuration } from '@/state/schema';
+import { allClips } from '@/state/schema';
 import { transport } from '@/state/transport';
 import { useTransportPlaying } from '@/state/useTransport';
-import { cn, IconButton } from '@/ui';
+import { IconButton } from '@/ui';
 import { toast } from '@/ui/toast';
 import { WelcomeState } from './WelcomeState';
 
@@ -37,13 +37,11 @@ interface PreviewPaneProps {
   onOpenShortcuts: () => void;
 }
 
-/** Center column: a 36px strip, the WebGL stage and the empty state. */
+/** Center column: a 36px preview strip and the WebGL stage. */
 export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
   const project = useProjectStore((state) => state.project);
   const playing = useTransportPlaying();
-  const clips = allClips(project);
-  const empty = clips.length === 0;
-  const duration = empty ? 0 : projectDuration(project);
+  const empty = allClips(project).length === 0;
   const paneRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
 
@@ -68,22 +66,7 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
   return (
     <div ref={paneRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel px-3">
-        <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-ink">
-          <span
-            className={cn('size-1.5 rounded-full', playing ? 'bg-accent' : 'bg-ghost')}
-            aria-hidden
-          />
-          Preview
-        </span>
-        <span className="h-3 w-px shrink-0 bg-line" aria-hidden />
-        <span className="hidden shrink-0 font-mono text-[10.5px] tabular-nums text-faint sm:inline">
-          {project.canvas.width}×{project.canvas.height}
-        </span>
-        <span className="hidden shrink-0 text-[10.5px] text-faint md:inline">
-          {empty
-            ? 'Empty timeline'
-            : `${clips.length} clip${clips.length === 1 ? '' : 's'} · ${formatTimecode(duration)}`}
-        </span>
+        <span className="shrink-0 text-[11px] font-medium text-ink">Preview</span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <TransportReadout />
           <IconButton
@@ -104,6 +87,15 @@ export function PreviewPane({ onImport, onOpenShortcuts }: PreviewPaneProps) {
           >
             {fullscreen ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
+          <span
+            role="img"
+            aria-label="Fit to stage"
+            title="Fit to stage"
+            className="ml-1 flex items-center gap-1 px-1 text-[10.5px] text-faint"
+          >
+            <Scan className="size-3" aria-hidden />
+            Fit
+          </span>
         </div>
       </div>
 

@@ -55,7 +55,6 @@ export function Header({
   mediaOpen,
   inspectorOpen,
 }: HeaderProps) {
-  const project = useProjectStore((state) => state.project);
   const canUndo = useProjectStore((state) => state.past.length > 0);
   const canRedo = useProjectStore((state) => state.future.length > 0);
   const undo = useProjectStore((state) => state.undo);
@@ -77,24 +76,23 @@ export function Header({
         </span>
         <ChevronRight className="hidden size-3 shrink-0 text-ghost sm:block" aria-hidden />
         <ProjectMenu />
-        <span className="hidden rounded-xs border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-faint lg:inline">
-          {project.canvas.width}×{project.canvas.height} · {project.canvas.fps} fps
-        </span>
       </div>
 
-      <div
-        aria-live="polite"
-        title={
-          saveStatus === 'error' ? (saveError ?? 'The project could not be saved.') : undefined
-        }
-        className={cn(
-          'flex shrink-0 items-center gap-1.5 px-1 text-[10.5px] font-medium',
-          SAVE_TONE[save.tone],
-        )}
-      >
-        <SaveIcon className={cn('size-3', saving && 'animate-spin')} aria-hidden />
-        <span className="sr-only sm:not-sr-only">{save.label}</span>
-      </div>
+      {saveStatus !== 'idle' ? (
+        <div
+          aria-live="polite"
+          title={
+            saveStatus === 'error' ? (saveError ?? 'The project could not be saved.') : undefined
+          }
+          className={cn(
+            'flex shrink-0 items-center gap-1.5 px-1 text-[10.5px] font-medium',
+            SAVE_TONE[save.tone],
+          )}
+        >
+          <SaveIcon className={cn('size-3', saving && 'animate-spin')} aria-hidden />
+          <span className="sr-only sm:not-sr-only">{save.label}</span>
+        </div>
+      ) : null}
 
       <div className="ml-auto flex min-w-0 items-center gap-0.5">
         <IconButton

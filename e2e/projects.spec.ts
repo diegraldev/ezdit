@@ -5,6 +5,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test('autosaved edits survive a reload', async ({ page }) => {
   await page.goto('/');
 
+  await page.getByRole('button', { name: 'Background', exact: true }).click();
   const midnight = page.getByRole('button', { name: 'Midnight background' });
   await expect(midnight).toBeVisible();
   await midnight.click();
@@ -13,6 +14,7 @@ test('autosaved edits survive a reload', async ({ page }) => {
   // Autosave is debounced; the edit must be on disk before the reload.
   await page.waitForTimeout(1000);
   await page.reload();
+  await page.getByRole('button', { name: 'Background', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Midnight background' })).toHaveAttribute(
     'aria-pressed',
     'true',

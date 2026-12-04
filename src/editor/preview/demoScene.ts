@@ -30,40 +30,40 @@ function createScreenTexture(): HTMLCanvasElement {
   const [element, ctx] = canvas(width, height);
 
   const background = ctx.createLinearGradient(0, 0, width, height);
-  background.addColorStop(0, '#10161f');
-  background.addColorStop(1, '#0a0e15');
+  background.addColorStop(0, '#141412');
+  background.addColorStop(1, '#080807');
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, width, height);
 
   // Window chrome
-  ctx.fillStyle = '#0d131c';
+  ctx.fillStyle = '#0c0c0b';
   ctx.fillRect(0, 0, width, 56);
-  ctx.fillStyle = '#1a2431';
+  ctx.fillStyle = '#262521';
   ctx.fillRect(0, 55, width, 1);
-  const lights = ['#ff5f57', '#febc2e', '#28c840'];
+  const lights = ['#6b6459', '#827c72', '#ada79d'];
   lights.forEach((color, index) => {
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(36 + index * 26, 28, 7, 0, Math.PI * 2);
     ctx.fill();
   });
-  ctx.fillStyle = '#7d8da3';
+  ctx.fillStyle = '#827c72';
   ctx.font = '500 18px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText('ezdit — src/editor/timeline/Timeline.tsx', 140, 34);
 
   // Activity rail
-  ctx.fillStyle = '#0b1018';
+  ctx.fillStyle = '#0a0a09';
   ctx.fillRect(0, 56, 64, height);
   for (let index = 0; index < 6; index += 1) {
-    ctx.fillStyle = index === 0 ? '#10b981' : '#26313f';
+    ctx.fillStyle = index === 0 ? '#a9bcc9' : '#262521';
     roundedRect(ctx, 20, 90 + index * 54, 24, 24, 7);
     ctx.fill();
   }
 
   // Sidebar
-  ctx.fillStyle = '#0c121a';
+  ctx.fillStyle = '#0c0c0b';
   ctx.fillRect(64, 56, 250, height);
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#827c72';
   ctx.font = '600 13px ui-sans-serif, system-ui, sans-serif';
   ctx.fillText('EXPLORER', 88, 96);
   const files = [
@@ -81,7 +81,7 @@ function createScreenTexture(): HTMLCanvasElement {
   ] as const;
   files.forEach(([name, depth], index) => {
     if (depth < 3 || index % 2 === 0) {
-      ctx.fillStyle = depth >= 3 ? '#8b9bb0' : '#b6c2d2';
+      ctx.fillStyle = depth >= 3 ? '#ada79d' : '#d3d0c8';
       ctx.font = `${depth >= 3 ? '400' : '500'} 14px ui-sans-serif, system-ui, sans-serif`;
       ctx.fillText(`${'  '.repeat(depth)}${name}`, 88, 132 + index * 28);
     }
@@ -160,22 +160,22 @@ function createScreenTexture(): HTMLCanvasElement {
     [['}', 'plain']],
   ];
   const colors: Record<string, string> = {
-    keyword: '#c084fc',
-    string: '#34d399',
-    fn: '#60a5fa',
-    const: '#fbbf24',
-    plain: '#cbd5e1',
+    keyword: '#c4d4de',
+    string: '#ada79d',
+    fn: '#a9bcc9',
+    const: '#c9a25f',
+    plain: '#d3d0c8',
   };
   ctx.font = '16px ui-monospace, SFMono-Regular, Menlo, monospace';
   lines.forEach((tokens, lineIndex) => {
     let x = 344;
     const y = 120 + lineIndex * 30;
-    ctx.fillStyle = '#3b4858';
+    ctx.fillStyle = '#5a544b';
     ctx.font = '14px ui-monospace, monospace';
     ctx.fillText(String(lineIndex + 1), 318, y + 1);
     ctx.font = '16px ui-monospace, SFMono-Regular, Menlo, monospace';
     for (const [text, tone] of tokens) {
-      ctx.fillStyle = colors[tone] ?? '#cbd5e1';
+      ctx.fillStyle = colors[tone] ?? '#d3d0c8';
       ctx.fillText(text, x, y);
       x += ctx.measureText(text).width;
     }
@@ -183,20 +183,20 @@ function createScreenTexture(): HTMLCanvasElement {
 
   // Terminal
   const terminalTop = 690;
-  ctx.fillStyle = '#0a1017';
+  ctx.fillStyle = '#090908';
   ctx.fillRect(314, terminalTop, width - 314, height - terminalTop);
-  ctx.fillStyle = '#1b2634';
+  ctx.fillStyle = '#262521';
   ctx.fillRect(314, terminalTop, width - 314, 1);
-  ctx.fillStyle = '#28c840';
+  ctx.fillStyle = '#a9bcc9';
   ctx.font = '15px ui-monospace, monospace';
   ctx.fillText('➜  ezdit  pnpm build', 340, terminalTop + 38);
-  ctx.fillStyle = '#6ee7b7';
+  ctx.fillStyle = '#8fae96';
   ctx.fillText('✓ built in 1.42s', 340, terminalTop + 68);
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#827c72';
   ctx.fillText('dist/index.html   0.61 kB │ gzip: 0.38 kB', 340, terminalTop + 98);
 
   // Brand mark
-  ctx.fillStyle = '#10b981';
+  ctx.fillStyle = '#a9bcc9';
   ctx.beginPath();
   ctx.arc(width - 60, 28, 10, 0, Math.PI * 2);
   ctx.fill();
@@ -209,16 +209,16 @@ function createWebcamTexture(): HTMLCanvasElement {
   const height = 360;
   const [element, ctx] = canvas(width, height);
   const background = ctx.createRadialGradient(240, 170, 30, 240, 190, 320);
-  background.addColorStop(0, '#1b4d43');
-  background.addColorStop(0.55, '#10242b');
-  background.addColorStop(1, '#070c12');
+  background.addColorStop(0, '#2a2824');
+  background.addColorStop(0.55, '#151513');
+  background.addColorStop(1, '#080807');
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, width, height);
 
   // Soft ring light
   const ring = ctx.createLinearGradient(0, 0, width, height);
-  ring.addColorStop(0, 'rgba(52, 211, 153, 0.5)');
-  ring.addColorStop(1, 'rgba(59, 130, 246, 0.15)');
+  ring.addColorStop(0, 'rgba(169, 188, 201, 0.45)');
+  ring.addColorStop(1, 'rgba(233, 228, 216, 0.12)');
   ctx.strokeStyle = ring;
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -226,17 +226,17 @@ function createWebcamTexture(): HTMLCanvasElement {
   ctx.stroke();
 
   // Shoulders
-  ctx.fillStyle = '#0f2f2b';
+  ctx.fillStyle = '#1b1b18';
   ctx.beginPath();
   ctx.ellipse(240, 390, 190, 150, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Head
-  ctx.fillStyle = '#25443f';
+  ctx.fillStyle = '#2c2a26';
   ctx.beginPath();
   ctx.ellipse(240, 168, 74, 92, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(148, 233, 206, 0.25)';
+  ctx.fillStyle = 'rgba(242, 239, 233, 0.18)';
   ctx.beginPath();
   ctx.ellipse(218, 148, 22, 34, -0.25, 0, Math.PI * 2);
   ctx.fill();
@@ -245,7 +245,7 @@ function createWebcamTexture(): HTMLCanvasElement {
   ctx.fillStyle = 'rgba(5, 8, 12, 0.62)';
   roundedRect(ctx, 18, 18, 92, 30, 15);
   ctx.fill();
-  ctx.fillStyle = '#a7f3d0';
+  ctx.fillStyle = '#e9e4d8';
   ctx.font = '600 13px ui-sans-serif, system-ui, sans-serif';
   ctx.fillText('● CAM', 34, 38);
 

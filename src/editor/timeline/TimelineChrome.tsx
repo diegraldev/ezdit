@@ -1,8 +1,10 @@
 import {
+  Ellipsis,
   Eraser,
   Magnet,
   Maximize2,
   MousePointer2,
+  PanelBottomClose,
   Pause,
   Play,
   Scissors,
@@ -10,33 +12,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import { useProjectStore } from '@/state/projectStore';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { transport } from '@/state/transport';
 import { useTransportPlaying } from '@/state/useTransport';
-import { cn, IconButton } from '@/ui';
-import { formatTimecode } from './timecode';
+import { cn, IconButton, Kbd, Popover } from '@/ui';
 import { buildTicks, RULER_HEIGHT, type TimeRange } from './timelineMath';
-
-function TransportClock() {
-  const fps = useProjectStore((state) => state.project.canvas.fps);
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const update = () => {
-      if (ref.current) ref.current.textContent = formatTimecode(transport.time, fps);
-    };
-    update();
-    return transport.subscribe(update);
-  }, [fps]);
-  return (
-    <span
-      ref={ref}
-      className="min-w-[84px] select-none text-center font-mono text-xs tabular-nums text-ink"
-    >
-      00:00:00:00
-    </span>
-  );
-}
 
 interface TimelineRulerProps {
   duration: number;
@@ -134,6 +114,7 @@ interface ToolbarProps {
   onSplit: () => void;
   onDelete: () => void;
   onRippleDelete: () => void;
+  onCollapse?: () => void;
 }
 
 export function TimelineToolbar({
@@ -151,6 +132,7 @@ export function TimelineToolbar({
   onSplit,
   onDelete,
   onRippleDelete,
+  onCollapse,
 }: ToolbarProps) {
   const playing = useTransportPlaying();
 
@@ -165,58 +147,87 @@ export function TimelineToolbar({
       >
         {playing ? <Pause /> : <Play className="translate-x-px" />}
       </IconButton>
-      <TransportClock />
       <span className="mx-1 h-4 w-px bg-line" />
 
-      <ToolButton
-        active={!bladeMode}
-        label="Select tool (V)"
-        onClick={() => {
-          if (bladeMode) onToggleBlade();
-        }}
-      >
-        <MousePointer2 />
-      </ToolButton>
-      <ToolButton active={bladeMode} label="Blade tool (C)" onClick={onToggleBlade}>
-        <Scissors />
-      </ToolButton>
+      <div className="flex items-center gap-0.5 rounded-sm border border-line bg-panel p-0.5">
+        <ToolButton
+          active={!bladeMode}
+          label="Select tool (V)"
+          onClick={() => {
+            if (bladeMode) onToggleBlade();
+          }}
+        >
+          <MousePointer2 />
+        </ToolButton>
+        <ToolButton active={bladeMode} label="Blade tool (C)" onClick={onToggleBlade}>
+          <Scissors />
+        </ToolButton>
 
-      <span className="mx-1 h-4 w-px bg-line" />
-      <IconButton label="Split at current time (S)" tooltip="Split (S)" size="xs" onClick={onSplit}>
-        <Scissors />
-      </IconButton>
-      <IconButton
-        label="Delete selected clips"
-        tooltip="Delete"
-        size="xs"
-        onClick={onDelete}
-        disabled={selectedCount === 0}
-      >
-        <Trash2 />
-      </IconButton>
-      <IconButton
-        label="Ripple delete (Shift Delete)"
-        tooltip="Ripple (Shift Delete)"
-        size="xs"
-        onClick={onRippleDelete}
-        disabled={clipCount === 0}
-        className="hidden sm:inline-flex"
-      >
-        <Eraser />
-      </IconButton>
-
-      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <span className="mx-0.5 h-3.5 w-px bg-line" />
+        <IconButton
+          label="Split at current time (S)"
+          tooltip="Split (S)"
+          size="xs"
+          onClick={onSplit}
+        >
+          <Scissors />
+        </IconButton>
         <IconButton
           label="Toggle snapping"
           tooltip="Snapping"
           size="xs"
-          variant="ghost"
           aria-pressed={snapEnabled}
           onClick={onToggleSnap}
           className={cn(snapEnabled && 'bg-accent-soft text-accent')}
         >
           <Magnet />
         </IconButton>
+        <Popover
+          label="Clip actions"
+          placement="bottom-start"
+          className="w-52 p-1"
+          trigger={({ ref, onClick, ...props }) => (
+            <button
+              ref={ref}
+              type="button"
+              onClick={onClick}
+              {...props}
+              aria-label="More clip actions"
+              title="More clip actions"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-xs text-muted outline-none transition-colors duration-[140ms] hover:bg-white/5 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas [&_svg]:size-3.5"
+            >
+              <Ellipsis />
+            </button>
+          )}
+        >
+          {(close) => (
+            <div className="space-y-0.5">
+              <MenuAction
+                icon={<Trash2 />}
+                label="Delete"
+                shortcut="Del"
+                disabled={selectedCount === 0}
+                onClick={() => {
+                  onDelete();
+                  close();
+                }}
+              />
+              <MenuAction
+                icon={<Eraser />}
+                label="Ripple delete"
+                shortcut="⇧ Del"
+                disabled={clipCount === 0}
+                onClick={() => {
+                  onRippleDelete();
+                  close();
+                }}
+              />
+            </div>
+          )}
+        </Popover>
+      </div>
+
+      <div className="ml-auto flex items-center gap-1">
         <IconButton
           label="Zoom out"
           size="xs"
@@ -245,11 +256,53 @@ export function TimelineToolbar({
         >
           <ZoomIn />
         </IconButton>
-        <IconButton label="Fit timeline" size="xs" variant="ghost" onClick={onFit}>
+        <IconButton label="Fit timeline" tooltip="Fit timeline" size="xs" onClick={onFit}>
           <Maximize2 />
         </IconButton>
+        {onCollapse ? (
+          <>
+            <span className="mx-1 h-4 w-px bg-line" />
+            <IconButton
+              label="Collapse timeline"
+              tooltip="Collapse timeline"
+              size="xs"
+              onClick={onCollapse}
+            >
+              <PanelBottomClose />
+            </IconButton>
+          </>
+        ) : null}
       </div>
     </div>
+  );
+}
+
+function MenuAction({
+  icon,
+  label,
+  shortcut,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  shortcut: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-8 w-full items-center gap-2 rounded-xs px-2 text-left text-[11.5px] text-muted outline-none transition-colors hover:bg-raised hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel-raised disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:shrink-0"
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span aria-hidden>
+        <Kbd>{shortcut}</Kbd>
+      </span>
+    </button>
   );
 }
 

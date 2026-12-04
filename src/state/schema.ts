@@ -285,11 +285,11 @@ export function createDemoProject(): Project {
     canvas: { width: 1920, height: 1080, fps: 60 },
     background: {
       type: 'gradient',
-      from: '#0e2a24',
-      to: '#070b12',
+      from: '#151513',
+      to: '#10100f',
       angle: 135,
       blur: 0,
-      padding: 38,
+      padding: 0,
     },
     tracks: [
       {
@@ -299,8 +299,8 @@ export function createDemoProject(): Project {
         muted: false,
         locked: false,
         clips: [
-          baseClip('clip-webcam', 'Webcam', 'webcam', 0, 27, baseTransform(1296, 648, 480, 360), {
-            mask: { shape: 'circle', borderWidth: 4, borderColor: '#ffffff', feather: 2 },
+          baseClip('clip-webcam', 'Webcam', 'webcam', 0, 27, baseTransform(1512, 672, 360, 360), {
+            mask: { shape: 'circle', borderWidth: 3, borderColor: '#ffffff', feather: 2 },
             shadow: { opacity: 0.45 },
           }),
         ],
@@ -312,15 +312,10 @@ export function createDemoProject(): Project {
         muted: false,
         locked: false,
         clips: [
-          baseClip(
-            'clip-screen',
-            'Screen recording',
-            'screen',
-            0,
-            27,
-            baseTransform(160, 90, 1600, 900),
-            { frame: { type: 'browser' } },
-          ),
+          baseClip('clip-screen', 'Screen recording', 'screen', 0, 27, {
+            ...baseTransform(0, 0, 1920, 1080),
+            radius: 0,
+          }),
         ],
       },
       {

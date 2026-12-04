@@ -3,7 +3,7 @@ import { formatTimecode } from '@/editor/timeline/timecode';
 import { useProjectStore } from '@/state/projectStore';
 import type { Project, ZoomSegment } from '@/state/schema';
 import { Button, IconButton, NumberScrub, Slider, Tabs, Toggle } from '@/ui';
-import { InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
+import { InspectorLabel, InspectorSection } from '../InspectorSection';
 import {
   DEFAULT_SPOTLIGHT,
   updateZoomSegment,
@@ -102,11 +102,7 @@ export function ZoomSegmentSection({
         />
       </div>
 
-      {segment.focus.mode === 'auto' ? (
-        <SectionNote badge="WS-7">
-          Follows pointer telemetry, smoothed with a distance-adaptive filter.
-        </SectionNote>
-      ) : (
+      {segment.focus.mode === 'auto' ? null : (
         <div className="space-y-2">
           <div className="relative h-16 overflow-hidden rounded-sm border border-line bg-sunken">
             <span className="absolute inset-y-0 left-1/2 w-px bg-line" />
@@ -160,11 +156,6 @@ export function ZoomSegmentSection({
               onValueChange={(value) => patch({ focus: { ...segment.focus, y: value / 100 } })}
             />
           </div>
-          {!onRequestFocusPoint ? (
-            <SectionNote badge="WS-6">
-              The preview reticle is built by the interaction workstream. Numeric focus works now.
-            </SectionNote>
-          ) : null}
         </div>
       )}
 
@@ -181,7 +172,6 @@ export function ZoomSegmentSection({
       <div className="space-y-2.5 border-t border-line pt-3">
         <Toggle
           label="Spotlight"
-          description="Dim the rest of the frame while zoomed."
           checked={spotlight.enabled}
           onCheckedChange={(enabled) => patch({ spotlight: { ...spotlight, enabled } })}
         />

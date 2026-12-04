@@ -4,7 +4,15 @@ import type { Clip, Project, Transform } from '@/state/schema';
 import { NumberScrub, Slider } from '@/ui';
 import { InspectorSection } from '../InspectorSection';
 
-export function TransformSection({ clip, project }: { clip: Clip; project: Project }) {
+export function TransformSection({
+  clip,
+  project,
+  defaultOpen = true,
+}: {
+  clip: Clip;
+  project: Project;
+  defaultOpen?: boolean;
+}) {
   const updateClip = useProjectStore((state) => state.updateClip);
   const transform = clip.transform;
 
@@ -41,6 +49,7 @@ export function TransformSection({ clip, project }: { clip: Clip; project: Proje
     <InspectorSection
       title="Transform"
       icon={Move}
+      defaultOpen={defaultOpen}
       dirty={dirty}
       onReset={reset}
       resetLabel="Reset transform"
