@@ -1,5 +1,7 @@
 /** Procedural stand-ins for real captured media, so the shell renders on day one. */
 import type { LayerFrame } from '@/engine/render/compositor';
+import type { FrameSource } from '@/engine/render/types';
+import type { Clip, Project } from '@/state/schema';
 
 function canvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const element = document.createElement('canvas');
@@ -284,6 +286,65 @@ export function createDemoTextures(): DemoTextures {
     screen: createScreenTexture(),
     webcam: createWebcamTexture(),
     cursor: createCursorTexture(),
+  };
+}
+
+export interface DemoFrameSource extends FrameSource {
+  /** Re-read which clips are still fixture-only after the document changes. */
+  update(project: Project): void;
+}
+
+export type DemoTextureKey = 'screen' | 'webcam';
+
+/** Fixture a clip uses, or `null` once it references real media. */
+export function demoTextureKeyForClip(clip: Clip): DemoTextureKey | null {
+  if (clip.mediaId) return null;
+  if (clip.kind === 'screen') return 'screen';
+  if (clip.kind === 'webcam') return 'webcam';
+  return null;
+}
+
+/** Every fixture-backed clip id in the document. */
+export function demoTextureKeys(project: Project): Map<string, DemoTextureKey> {
+  const keys = new Map<string, DemoTextureKey>();
+  for (const track of project.tracks) {
+    for (const clip of track.clips) {
+      const key = demoTextureKeyForClip(clip);
+      if (key) keys.set(clip.id, key);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Frame source for clips that carry no `mediaId`. Real media always asks the compositor for its
+ * media id, so fixtures can never shadow a decoded file; `update` drops a fixture as soon as a
+ * clip gains media (or is deleted).
+ */
+export function createDemoFrameSource(project: Project, textures: DemoTextures): DemoFrameSource {
+  const screenIds = new Set<string>();
+  const webcamIds = new Set<string>();
+
+  const update = (next: Project): void => {
+    screenIds.clear();
+    webcamIds.clear();
+    for (const track of next.tracks) {
+      for (const clip of track.clips) {
+        const key = demoTextureKeyForClip(clip);
+        if (key === 'screen') screenIds.add(clip.id);
+        else if (key === 'webcam') webcamIds.add(clip.id);
+      }
+    }
+  };
+  update(project);
+
+  return {
+    update,
+    getFrame(assetId) {
+      if (screenIds.has(assetId)) return textures.screen;
+      if (webcamIds.has(assetId)) return textures.webcam;
+      return null;
+    },
   };
 }
 

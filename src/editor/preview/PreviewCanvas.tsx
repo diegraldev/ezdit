@@ -1,33 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
+import type { MediaEngine } from '@/engine/media';
+import { ensureMediaAsset, getMediaEngine } from '@/engine/media/session';
 import { Compositor } from '@/engine/render/compositor';
 import {
   createCompositeFrameSource,
-  createFrameSource,
   createLeasedFrameSource,
   type LeasedFrameSource,
 } from '@/engine/render/frameSource';
 import { nextRenderScale } from '@/engine/render/quality';
-import type { FrameLeaseLike, FrameSource, RenderOptions, Viewport } from '@/engine/render/types';
+import type { FrameSource, RenderOptions, Viewport } from '@/engine/render/types';
 import { useProjectStore } from '@/state/projectStore';
 import type { Project } from '@/state/schema';
 import { transport } from '@/state/transport';
-import { createDemoTextures } from './demoScene';
+import { createDemoFrameSource, createDemoTextures } from './demoScene';
 import { SelectionOverlay } from './SelectionOverlay';
 import { writeFitProject } from './viewport';
 
-interface MediaEngineHandle {
-  getFrameLease(assetId: string, sourceTime: number): Promise<FrameLeaseLike>;
-  dispose(): void;
+/** Every asset id the compositor may ask a frame for. */
+function mediaIdsOf(project: Project): string[] {
+  const ids = new Set<string>();
+  for (const track of project.tracks) {
+    for (const clip of track.clips) {
+      if (clip.mediaId) ids.add(clip.mediaId);
+    }
+  }
+  if (project.background.assetId) ids.add(project.background.assetId);
+  return [...ids];
 }
 
-function hasVisualMedia(project: Project): boolean {
+/** Allocation-free check for the rAF loop. */
+function projectHasMedia(project: Project): boolean {
   for (const track of project.tracks) {
-    if (track.kind !== 'video') continue;
     for (const clip of track.clips) {
       if (clip.mediaId) return true;
     }
   }
-  return false;
+  return Boolean(project.background.assetId);
 }
 
 export function PreviewCanvas() {
@@ -54,47 +62,37 @@ export function PreviewCanvas() {
     }
 
     let disposed = false;
-    let mediaEngine: MediaEngineHandle | null = null;
     let mediaSource: LeasedFrameSource | null = null;
     let mediaLoading = false;
 
-    // Demo fixtures stay visible until a clip actually references media bytes.
+    // Demo fixtures fill only clips that do not reference real media (`mediaId`). They stay
+    // underneath the shared media engine until a clip actually has bytes to decode.
     const textures = createDemoTextures();
-    const demoFrames = createFrameSource({
-      'clip-screen': textures.screen,
-      'clip-webcam': textures.webcam,
-      screen: textures.screen,
-      webcam: textures.webcam,
-    });
+    const demoFrames = createDemoFrameSource(projectRef.current, textures);
     let frameSource: FrameSource = demoFrames;
 
-    const attachMedia = (engine: MediaEngineHandle): void => {
-      if (disposed) {
-        engine.dispose();
-        return;
-      }
-      mediaEngine = engine;
+    const hydrating = new Set<string>();
+    const requested = new Set<string>();
+
+    const attachMedia = (engine: MediaEngine): void => {
+      if (disposed) return;
       mediaSource = createLeasedFrameSource(() => engine, {
-        onError: (cause) => {
-          if (disposed) return;
+        onError: (cause, assetId) => {
+          if (disposed || hydrating.has(assetId)) return;
           setNotice(cause instanceof Error ? cause.message : 'Could not decode a media frame.');
         },
       });
       frameSource = createCompositeFrameSource(demoFrames, mediaSource);
+      // Retry anything that failed while its OPFS bytes were still loading.
+      for (const id of requested) mediaSource.invalidate(id);
     };
 
-    // Mediabunny is heavy; load it only once the project really has media.
+    // Mediabunny is heavy; load it only once the project really references media.
     const loadMediaEngine = (): void => {
-      if (mediaLoading || disposed) return;
+      if (mediaLoading || disposed || mediaSource) return;
       mediaLoading = true;
-      void import('@/engine/media')
-        .then(({ MediaEngine }) => {
-          const engine = new MediaEngine({
-            onError: (cause) => {
-              if (disposed) return;
-              setNotice(cause instanceof Error ? cause.message : 'Media decoding failed.');
-            },
-          });
+      void getMediaEngine()
+        .then((engine) => {
           mediaLoading = false;
           attachMedia(engine);
         })
@@ -103,6 +101,28 @@ export function PreviewCanvas() {
           if (disposed) return;
           setNotice(cause instanceof Error ? cause.message : 'Could not load the media engine.');
         });
+    };
+
+    // A reloaded project has clips but an empty engine: import each OPFS file with the same id
+    // so the compositor can decode it. This is shared with the timeline and the exporter.
+    const hydrate = (current: Project): void => {
+      for (const mediaId of mediaIdsOf(current)) {
+        if (requested.has(mediaId)) continue;
+        requested.add(mediaId);
+        hydrating.add(mediaId);
+        void ensureMediaAsset(mediaId).then((asset) => {
+          hydrating.delete(mediaId);
+          if (disposed) return;
+          if (asset) {
+            mediaSource?.invalidate(mediaId);
+            return;
+          }
+          requested.delete(mediaId);
+          setNotice(
+            'A clip is missing its media file. Re-import the file to restore this part of the timeline.',
+          );
+        });
+      }
     };
 
     const renderOptions: RenderOptions = { viewport: { offsetX: 0, offsetY: 0, scale: 1 } };
@@ -116,10 +136,18 @@ export function PreviewCanvas() {
     let averageFrameMs = 4;
     let qualityFrames = 0;
     let renderScale = 1;
+    let lastProject: Project | null = null;
+    let hasMedia = projectHasMedia(projectRef.current);
 
     const render = (): void => {
       const current = projectRef.current;
-      if (!mediaSource && !mediaLoading && hasVisualMedia(current)) loadMediaEngine();
+      if (current !== lastProject) {
+        lastProject = current;
+        hasMedia = projectHasMedia(current);
+        demoFrames.update(current);
+        hydrate(current);
+      }
+      if (!mediaSource && !mediaLoading && hasMedia) loadMediaEngine();
 
       const width = Math.max(wrapper.clientWidth, 1);
       const height = Math.max(wrapper.clientHeight, 1);
@@ -155,7 +183,7 @@ export function PreviewCanvas() {
       disposed = true;
       cancelAnimationFrame(frame);
       mediaSource?.dispose();
-      mediaEngine?.dispose();
+      // The engine is a session singleton shared with the timeline and exporter; never dispose it.
       compositor.dispose();
     };
   }, []);

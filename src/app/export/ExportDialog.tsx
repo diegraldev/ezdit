@@ -483,6 +483,11 @@ export function ExportDialog({ open, onOpenChange, project, duration }: ExportDi
               </p>
             </div>
           </div>
+          {result.warnings && result.warnings.length > 0 ? (
+            <div className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200">
+              {result.warnings.join(' ')}
+            </div>
+          ) : null}
           <p className="text-[10px] leading-relaxed text-faint">
             The file is ready in memory. Choose Save MP4 to write it to your downloads folder.
           </p>
