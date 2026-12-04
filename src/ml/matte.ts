@@ -1,4 +1,3 @@
-import { publicAsset } from '@/app/assetUrl';
 import { DEFAULT_MASK_SMOOTHING } from './maskMath';
 import type { MatteWorkerRequest, MatteWorkerResponse } from './messages';
 import type { Mask, MatteOptions, MatteProcessor, MatteSource } from './types';
@@ -16,8 +15,10 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Create a webcam matte processor. The MediaPipe runtime, WASM and model load
- * lazily in a worker, so the main bundle stays small and the render loop free.
+ * Create a webcam matte processor. The MediaPipe runtime and model load lazily
+ * in a worker, so the main bundle stays small and the render loop free. The WASM
+ * runtime ships with the app; the 16 MB tflite is downloaded once into Cache
+ * Storage (validated) and reused offline.
  *
  * `process()` transfers ownership of the frame to the worker, which closes it
  * after segmentation. Clone a VideoFrame first if the renderer still needs it.
@@ -85,9 +86,9 @@ export async function createMatteProcessor(options: MatteOptions = {}): Promise<
 
   const init: MatteWorkerRequest = {
     type: 'init',
-    wasmPath: options.wasmPath ?? publicAsset('models/mediapipe/wasm'),
-    modelPath:
-      options.modelPath ?? publicAsset('models/mediapipe/selfie_multiclass_256x256.tflite'),
+    // Both assets are bundled with the app; explicit paths are for self-hosting.
+    ...(options.wasmPath ? { wasmPath: options.wasmPath } : {}),
+    ...(options.modelPath ? { modelPath: options.modelPath } : {}),
     delegate: options.delegate ?? 'GPU',
     maxInputWidth: options.maxInputWidth ?? DEFAULT_MAX_INPUT_WIDTH,
     smoothing,

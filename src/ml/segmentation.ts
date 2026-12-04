@@ -1,8 +1,6 @@
-import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-import { publicAsset } from '@/app/assetUrl';
-
-const WASM_PATH = publicAsset('models/mediapipe/wasm');
-const MODEL_PATH = publicAsset('models/mediapipe/selfie_multiclass_256x256.tflite');
+import { ImageSegmenter } from '@mediapipe/tasks-vision';
+import { mediapipeWasmFileset } from './mediapipeAssets';
+import { readModelFile } from './models';
 
 export interface WebcamMatte {
   width: number;
@@ -16,14 +14,28 @@ export interface WebcamSegmenter {
   close(): void;
 }
 
+export interface WebcamSegmenterOptions {
+  /** Self-hosted wasm base; omitted uses the asset bundled with the app. */
+  wasmPath?: string;
+  /** Self-hosted model base; omitted uses the cached registry download. */
+  modelPath?: string;
+}
+
 /**
- * On-device person segmentation for the webcam layer. The model and WASM runtime
- * are self-hosted under /public/models so the app works offline and under COEP.
+ * On-device person segmentation for the webcam layer. The model comes from the
+ * offline cache (installed once with `downloadModel`) and the wasm runtime is
+ * bundled with the app, so this works offline and under COEP.
  */
-export async function createWebcamSegmenter(): Promise<WebcamSegmenter> {
-  const fileset = await FilesetResolver.forVisionTasks(WASM_PATH);
+export async function createWebcamSegmenter(
+  options: WebcamSegmenterOptions = {},
+): Promise<WebcamSegmenter> {
+  const fileset = mediapipeWasmFileset({ wasmPath: options.wasmPath });
+  const modelBuffer = await readModelFile(
+    'matte-selfie-multiclass',
+    'selfie_multiclass_256x256.tflite',
+  );
   const segmenter = await ImageSegmenter.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'GPU' },
+    baseOptions: { modelAssetBuffer: new Uint8Array(modelBuffer), delegate: 'GPU' },
     runningMode: 'VIDEO',
     outputCategoryMask: false,
     outputConfidenceMasks: true,
