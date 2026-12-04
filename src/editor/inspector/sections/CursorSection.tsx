@@ -4,7 +4,7 @@ import { applyAutoZoomToProject } from '@/engine/autoedit/apply';
 import type { TelemetryTrack } from '@/engine/telemetry/types';
 import { useProjectStore } from '@/state/projectStore';
 import type { Clip } from '@/state/schema';
-import { Button, Slider, Toggle } from '@/ui';
+import { Button, Slider } from '@/ui';
 import { toast } from '@/ui/toast';
 import { InspectorSection } from '../InspectorSection';
 import { findTelemetryForClip } from '../telemetryForClip';
@@ -18,7 +18,6 @@ export function CursorSection({ clip, defaultOpen = true }: { clip: Clip; defaul
   const [telemetryState, setTelemetryState] = useState<TelemetryState>('checking');
   const [applying, setApplying] = useState(false);
   const effects = clip.effects;
-  const defaultCursor = clip.kind === 'screen';
 
   useEffect(() => {
     if (clip.kind !== 'screen') return;
@@ -87,20 +86,13 @@ export function CursorSection({ clip, defaultOpen = true }: { clip: Clip; defaul
 
   return (
     <InspectorSection
-      title="Cursor"
+      title="Cursor & clicks"
       icon={MousePointer2}
       defaultOpen={defaultOpen}
-      dirty={effects.cursor !== defaultCursor || effects.motionBlur !== 0}
-      onReset={() =>
-        updateClip(clip.id, { effects: { ...effects, cursor: defaultCursor, motionBlur: 0 } })
-      }
-      resetLabel="Reset cursor effects"
+      dirty={effects.motionBlur !== 0}
+      onReset={() => updateClip(clip.id, { effects: { ...effects, motionBlur: 0 } })}
+      resetLabel="Reset motion blur"
     >
-      <Toggle
-        label="Styled cursor overlay"
-        checked={effects.cursor}
-        onCheckedChange={(cursor) => updateClip(clip.id, { effects: { ...effects, cursor } })}
-      />
       <Slider
         label="Motion blur"
         value={Math.round(effects.motionBlur * 100)}
@@ -108,7 +100,6 @@ export function CursorSection({ clip, defaultOpen = true }: { clip: Clip; defaul
         max={100}
         step={1}
         suffix="%"
-        disabled={!effects.cursor}
         onValueChange={(value) =>
           updateClip(clip.id, { effects: { ...effects, motionBlur: value / 100 } })
         }
@@ -139,6 +130,10 @@ export function CursorSection({ clip, defaultOpen = true }: { clip: Clip; defaul
           ) : null}
         </div>
       ) : null}
+      <p className="rounded-sm border border-line bg-sunken px-2.5 py-2 text-[10.5px] leading-4 text-faint">
+        Motion blur tracks the layer while it moves. Pointer telemetry from the same take also seeds
+        zoom blocks above.
+      </p>
     </InspectorSection>
   );
 }

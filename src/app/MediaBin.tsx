@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { type DragEvent, useRef, useState } from 'react';
+import { useProjectStore } from '@/state/projectStore';
+import { DEMO_PROJECT_ID } from '@/state/schema';
 import { Button, cn, EmptyState, IconButton, Skeleton, Tabs } from '@/ui';
 import { toast } from '@/ui/toast';
 import { filterMediaAssets, type MediaFilter, mediaCounts } from './media/counts';
@@ -156,15 +158,21 @@ function AssetSkeleton() {
 }
 
 /** First-run panel: one obvious target, the formats that work, and the shortcut. */
-function MediaDropZone({ onImport }: { onImport: () => void }) {
+function MediaDropZone({ onImport, sample }: { onImport: () => void; sample: boolean }) {
   return (
     <div className="flex h-full min-h-[248px] flex-col items-center justify-center px-1 py-6">
       <div className="w-full rounded-md border border-dashed border-line-strong bg-surface/60 px-3 py-7 text-center">
         <span className="mx-auto grid size-9 place-items-center rounded-sm border border-line-strong bg-panel-raised text-muted">
           <Upload className="size-4" aria-hidden />
         </span>
-        <p className="mt-3 text-[12px] font-medium text-ink">Drop a recording</p>
-        <p className="mt-1 text-[10.5px] leading-4 text-faint">Video, image or audio.</p>
+        <p className="mt-3 text-[12px] font-medium text-ink">
+          {sample ? 'Add your own recording' : 'Drop a recording'}
+        </p>
+        <p className="mt-1 text-[10.5px] leading-4 text-faint">
+          {sample
+            ? 'The sample is built in. Import your own take to edit it alongside the demo.'
+            : 'Video, image or audio. It stays on this device.'}
+        </p>
         <Button
           variant="primary"
           size="sm"
@@ -201,6 +209,7 @@ export function MediaBin({
   const [dragging, setDragging] = useState(false);
   const [voiceoverOpen, setVoiceoverOpen] = useState(false);
   const dragDepth = useRef(0);
+  const sampleProject = useProjectStore((state) => state.project.id === DEMO_PROJECT_ID);
 
   const counts = mediaCounts(assets);
   const visible = filterMediaAssets(assets, filter);
@@ -343,7 +352,7 @@ export function MediaBin({
 
         {!showSkeletons && visible.length === 0 ? (
           assets.length === 0 ? (
-            <MediaDropZone onImport={() => openPicker()} />
+            <MediaDropZone onImport={() => openPicker()} sample={sampleProject} />
           ) : (
             <div className="grid h-full min-h-[220px] place-items-center">
               <EmptyState
