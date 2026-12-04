@@ -5,6 +5,37 @@ export const PROJECT_VERSION = 1;
 export type TrackKind = 'video' | 'audio';
 export type ClipKind = 'screen' | 'webcam' | 'video' | 'image' | 'audio';
 export type Easing = 'linear' | 'easeInOut';
+export type DeviceFrame = 'none' | 'browser' | 'laptop' | 'phone';
+export type WebcamShape = 'circle' | 'rounded' | 'rectangle' | 'full';
+export type ZoomFocusMode = 'cursor' | 'point';
+export type ZoomEase = 'smooth' | 'snappy' | 'linear';
+
+export interface ZoomSpotlight {
+  enabled: boolean;
+  /** 0..1 darkening outside the spotlight. */
+  dim: number;
+  /** Normalized radius of the lit area. */
+  radius: number;
+  /** 0..1 edge feather. */
+  feather: number;
+}
+
+export interface ZoomSegment {
+  id: string;
+  /** Timeline seconds. */
+  start: number;
+  end: number;
+  /** 1 = 100%. */
+  scale: number;
+  focus: {
+    mode: ZoomFocusMode;
+    /** Normalized focus point in the project frame (0..1). */
+    x: number;
+    y: number;
+  };
+  ease: ZoomEase;
+  spotlight: ZoomSpotlight;
+}
 
 export interface Keyframe<T = number> {
   /** Seconds on the timeline. */
@@ -24,6 +55,8 @@ export interface Transform {
   rotation: number;
   opacity: number;
   radius: number;
+  /** 0..1 drop-shadow strength around the layer. Optional; renderer defaults to 0. */
+  shadow?: number;
 }
 
 export interface ClipEffects {
@@ -31,6 +64,18 @@ export interface ClipEffects {
   cursor: boolean;
   /** 0..1, adds directional blur while the layer moves. */
   motionBlur: number;
+  /** Remove the webcam background with the on-device matte. Optional; defaults to off. */
+  matte?: boolean;
+  /** 0..1 matte edge softness. Optional; defaults to 0.35. */
+  matteSoftness?: number;
+  /** Webcam framing preset. Optional; renderer defaults to 'rounded'. */
+  webcamShape?: WebcamShape;
+  /** Webcam border width in project pixels. Optional; defaults to 0. */
+  webcamBorder?: number;
+  /** 0..1 webcam drop-shadow strength. Optional; defaults to 0. */
+  webcamShadow?: number;
+  /** Optional device chrome drawn around screen recordings. Defaults to 'none'. */
+  deviceFrame?: DeviceFrame;
 }
 
 export interface Clip {
@@ -51,6 +96,8 @@ export interface Clip {
     x?: Keyframe[];
     y?: Keyframe[];
   };
+  /** Editable zoom blocks; the timeline Effects lane renders these. */
+  zoomSegments?: ZoomSegment[];
   volume: number;
   /** Seconds of audio ramp at each end. */
   fadeIn: number;
@@ -79,6 +126,12 @@ export interface Background {
   angle: number;
   url?: string;
   blur: number;
+  /** Canvas padding around the composed scene, in project pixels. Optional; defaults to 0. */
+  padding?: number;
+  /** 0..1 drop-shadow strength for the padded scene. Optional; defaults to 0. */
+  shadow?: number;
+  /** Animate gradient presets. Optional; defaults to false. */
+  animated?: boolean;
 }
 
 export interface CaptionWord {
@@ -87,12 +140,22 @@ export interface CaptionWord {
   end: number;
 }
 
+export interface CaptionStyle {
+  font: 'sans' | 'serif' | 'mono';
+  /** Font size in project pixels (1080p reference). */
+  size: number;
+  position: 'top' | 'middle' | 'bottom';
+  /** Emphasise the word currently being spoken. */
+  highlightWord: boolean;
+}
+
 export interface Caption {
   id: string;
   start: number;
   end: number;
   text: string;
   words: CaptionWord[];
+  style?: CaptionStyle;
 }
 
 export interface Project {

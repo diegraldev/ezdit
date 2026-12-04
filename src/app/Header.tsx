@@ -1,9 +1,34 @@
-import { Redo2, Undo2, Upload } from 'lucide-react';
+import {
+  Download,
+  HelpCircle,
+  PanelLeft,
+  PanelRight,
+  Redo2,
+  ShieldCheck,
+  Undo2,
+} from 'lucide-react';
 import { RecordButton } from '@/recorder/RecordButton';
 import { useProjectStore } from '@/state/projectStore';
-import { Button } from '@/ui/Button';
+import { Button, IconButton, Tooltip } from '@/ui';
+import { cn } from '@/ui/cn';
 
-export function Header() {
+export interface HeaderProps {
+  onOpenExport: () => void;
+  onOpenCheatsheet: () => void;
+  onToggleMedia: () => void;
+  onToggleInspector: () => void;
+  mediaOpen: boolean;
+  inspectorOpen: boolean;
+}
+
+export function Header({
+  onOpenExport,
+  onOpenCheatsheet,
+  onToggleMedia,
+  onToggleInspector,
+  mediaOpen,
+  inspectorOpen,
+}: HeaderProps) {
   const project = useProjectStore((state) => state.project);
   const canUndo = useProjectStore((state) => state.past.length > 0);
   const canRedo = useProjectStore((state) => state.future.length > 0);
@@ -11,40 +36,89 @@ export function Header() {
   const redo = useProjectStore((state) => state.redo);
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-white/5 bg-[#070b10] px-3">
-      <div className="flex items-center gap-2">
-        <img src="/icon.svg" alt="" className="size-6 rounded-md" />
-        <span className="text-[13px] font-semibold tracking-tight text-zinc-100">ezdit</span>
+    <header className="relative z-50 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface/80 px-2.5 backdrop-blur-xl sm:px-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="relative grid size-7 shrink-0 place-items-center overflow-hidden rounded-lg border border-line-strong bg-panel-raised">
+          <img src="/icon.svg" alt="" className="size-5" draggable={false} />
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-accent/60 to-transparent" />
+        </div>
+        <span className="text-[13px] font-semibold tracking-tight text-ink">ezdit</span>
       </div>
 
-      <div className="h-5 w-px bg-white/10" />
+      <div className="mx-1 hidden h-5 w-px bg-line sm:block" />
 
       <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-xs font-medium text-zinc-300">{project.name}</span>
-        <span className="rounded border border-white/5 bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-zinc-500">
-          {project.canvas.width}p
+        <span className="max-w-[140px] truncate text-[12px] font-medium text-zinc-300 sm:max-w-[240px]">
+          {project.name}
+        </span>
+        <span className="hidden rounded border border-line bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9.5px] tabular-nums text-faint md:inline">
+          {project.canvas.width}×{project.canvas.height} · {project.canvas.fps}fps
         </span>
       </div>
 
-      <div className="ml-auto flex items-center gap-1">
-        <Button size="sm" variant="ghost" onClick={undo} disabled={!canUndo} title="Undo (⌘Z)">
-          <Undo2 className="size-3.5" />
-        </Button>
-        <Button size="sm" variant="ghost" onClick={redo} disabled={!canRedo} title="Redo (⇧⌘Z)">
-          <Redo2 className="size-3.5" />
-        </Button>
-        <div className="mx-1 h-4 w-px bg-white/10" />
-        <RecordButton />
-        <Button
-          size="sm"
-          variant="subtle"
-          disabled
-          title="Export lands in milestone 3 (WebCodecs → MP4)"
-        >
-          <Upload className="size-3.5" />
-          Export
-        </Button>
+      <div className="ml-2 hidden items-center gap-1.5 text-[10px] text-faint xl:flex">
+        <ShieldCheck className="size-3 text-accent/80" />
+        On-device
       </div>
+
+      <div className="ml-auto flex items-center gap-0.5">
+        <IconButton
+          label="Show media panel"
+          tooltip="Media panel"
+          size="sm"
+          onClick={onToggleMedia}
+          aria-pressed={mediaOpen}
+          className={cn('lg:hidden', mediaOpen && 'bg-white/[0.08] text-ink')}
+        >
+          <PanelLeft />
+        </IconButton>
+        <IconButton
+          label="Show inspector"
+          tooltip="Inspector"
+          size="sm"
+          onClick={onToggleInspector}
+          aria-pressed={inspectorOpen}
+          className={cn('xl:hidden', inspectorOpen && 'bg-white/[0.08] text-ink')}
+        >
+          <PanelRight />
+        </IconButton>
+
+        <div className="mx-1 hidden h-4 w-px bg-line sm:block" />
+
+        <IconButton label="Undo" tooltip="Undo (⌘Z)" onClick={undo} disabled={!canUndo}>
+          <Undo2 />
+        </IconButton>
+        <IconButton label="Redo" tooltip="Redo (⇧⌘Z)" onClick={redo} disabled={!canRedo}>
+          <Redo2 />
+        </IconButton>
+
+        <div className="mx-1 h-4 w-px bg-line" />
+
+        <IconButton
+          label="Keyboard shortcuts"
+          tooltip="Keyboard shortcuts (?)"
+          onClick={onOpenCheatsheet}
+          className="hidden sm:inline-flex"
+        >
+          <HelpCircle />
+        </IconButton>
+
+        <div className="ml-1 flex items-center gap-1.5">
+          <RecordButton />
+          <Tooltip label="Export MP4 (⌘E)" side="bottom">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onOpenExport}
+              leading={<Download className="size-3.5" />}
+            >
+              Export
+            </Button>
+          </Tooltip>
+        </div>
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px hairline-accent opacity-70" />
     </header>
   );
 }
