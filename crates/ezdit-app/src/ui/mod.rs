@@ -584,6 +584,10 @@ pub fn dialog<S: 'static>(
             rune::Curve::tween(0.22, rune::Easing::EASE_OUT),
             rune::Curve::tween(0.14, rune::Easing::EASE_IN),
         )
+        // Presses inside the card must not reach the scrim's dismiss handler. Rune bubbles an
+        // unhandled press to the parent, so an inert handler on the card keeps clicks on padding,
+        // labels and gaps from closing the dialog.
+        .on_press(|_s: &mut S| ())
         .child(
             row()
                 .w_full()
