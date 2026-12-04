@@ -7,6 +7,9 @@
 pub mod audio;
 pub mod caption_edit;
 pub mod caption_layout;
+pub mod mask_smoother;
+pub mod matte;
+pub mod matte_cache;
 pub mod models;
 pub mod transcript;
 pub mod vad;
@@ -19,6 +22,19 @@ use thiserror::Error;
 pub use caption_edit::{edit_caption_text, merge_captions, split_caption};
 pub use caption_layout::{
     CaptionLayout, CaptionLayoutOptions, group_caption_words, layout_captions, layout_lines,
+};
+pub use mask_smoother::{
+    DEFAULT_MASK_SMOOTHING, MaskFrame, MaskSmoother, clamp01, feather_mask, mask_to_u8,
+    person_alpha_from_masks, smoothstep, threshold_mask,
+};
+pub use matte::{
+    MatteConfig, MatteDelegate, MatteNormalization, OnnxMatteProcessor, mask_from_output,
+};
+pub use matte_cache::{
+    DEFAULT_MATTE_FPS, DEFAULT_MATTE_MASK_WIDTH, DEFAULT_MATTE_MAX_BYTES, DownsampledAlpha,
+    MAX_MATTE_MASK_WIDTH, MIN_MATTE_MASK_WIDTH, MattePhase, MattePlan, MatteProgress,
+    PrepareMatteOptions, PreparedMatte, ProjectMattes, downsample_alpha, mask_to_frame,
+    matte_sample_index, plan_matte_samples, prepare_matte_cache,
 };
 pub use models::{
     DownloadProgress, DownloadedModel, MODELS, ModelFileSpec, ModelKind, ModelManager, ModelSpec,
@@ -239,6 +255,13 @@ pub enum MlError {
     #[error("Transcription failed: {message}")]
     Inference {
         /// Underlying reason.
+        message: String,
+    },
+
+    /// The webcam matte could not load or run.
+    #[error("The webcam matte could not run: {message}")]
+    Matte {
+        /// Actionable reason for the user.
         message: String,
     },
 
