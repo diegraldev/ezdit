@@ -223,6 +223,9 @@ uniform float u_maskRadius;
 uniform float u_maskFeather;
 uniform float u_borderWidth;
 uniform vec3 u_borderColor;
+uniform sampler2D u_matte;
+uniform float u_matteEnabled;
+uniform float u_matteSoftness;
 out vec4 out_color;
 
 float roundedBox(vec2 p, vec2 halfSize, float radius) {
@@ -259,6 +262,15 @@ void main() {
   vec4 texel = texture(u_texture, uv);
   vec3 straight = texel.a > 0.0001 ? texel.rgb / texel.a : vec3(0.0);
   float contentAlpha = texel.a * mask * u_opacity;
+
+  // Webcam matte: multiply the person alpha into the layer. The mask is sampled
+  // with the same crop/cover UVs as the colour, so the silhouette stays aligned.
+  if (u_matteEnabled > 0.5) {
+    float confidence = texture(u_matte, uv).r;
+    float edge = max(0.001, clamp(u_matteSoftness, 0.0, 1.0) * 0.5);
+    contentAlpha *= smoothstep(0.5 - edge, 0.5 + edge, confidence);
+  }
+
   vec3 contentRgb = straight * contentAlpha;
 
   float frameMask = 0.0;
@@ -361,6 +373,35 @@ void main() {
 
   alpha = alpha + shadow * (1.0 - alpha);
   out_color = vec4(rgb, alpha);
+}
+`;
+
+/** Position a caption texture over the project rect in device pixels. */
+export const CAPTION_VERTEX = `#version 300 es
+in vec2 a_pos;
+uniform vec4 u_rect;        // x, y, width, height in device pixels
+uniform vec2 u_resolution;  // device pixels
+out vec2 v_uv;
+void main() {
+  v_uv = a_pos;
+  vec2 px = u_rect.xy + a_pos * u_rect.zw;
+  vec2 clip = vec2(px.x / u_resolution.x * 2.0 - 1.0, 1.0 - px.y / u_resolution.y * 2.0);
+  gl_Position = vec4(clip, 0.0, 1.0);
+}
+`;
+
+/** Premultiplied Canvas2D caption texture with a global fade opacity. */
+export const CAPTION_FRAGMENT = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+uniform sampler2D u_texture;
+uniform float u_opacity;
+out vec4 out_color;
+
+void main() {
+  vec4 texel = texture(u_texture, v_uv);
+  out_color = texel * u_opacity;
 }
 `;
 

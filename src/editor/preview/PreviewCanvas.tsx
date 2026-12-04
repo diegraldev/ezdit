@@ -9,6 +9,7 @@ import {
 } from '@/engine/render/frameSource';
 import { nextRenderScale } from '@/engine/render/quality';
 import type { FrameSource, RenderOptions, Viewport } from '@/engine/render/types';
+import type { MatteFrameProvider, WebcamMatteController } from '@/ml/mattePipeline';
 import { useProjectStore } from '@/state/projectStore';
 import type { Project } from '@/state/schema';
 import { transport } from '@/state/transport';
@@ -36,6 +37,17 @@ function projectHasMedia(project: Project): boolean {
     }
   }
   return Boolean(project.background.assetId);
+}
+
+/** True while any visible webcam clip asks for background removal. */
+function projectNeedsMatte(project: Project): boolean {
+  for (const track of project.tracks) {
+    if (track.kind !== 'video' || track.muted) continue;
+    for (const clip of track.clips) {
+      if (clip.kind === 'webcam' && clip.effects.matte && clip.mediaId) return true;
+    }
+  }
+  return false;
 }
 
 export function PreviewCanvas() {
@@ -73,6 +85,56 @@ export function PreviewCanvas() {
 
     const hydrating = new Set<string>();
     const requested = new Set<string>();
+
+    // Webcam mattes decode through the same shared engine as the preview. The
+    // controller prepares one clip at a time off the render loop; until a mask
+    // is ready the compositor draws the unmasked webcam frame.
+    let matteController: WebcamMatteController | null = null;
+    let matteLoading = false;
+    let matteProject: Project | null = null;
+    let matteErrorShown = false;
+    const matteProvider: MatteFrameProvider = {
+      async getFrameLease(assetId, sourceTime, options) {
+        const asset = await ensureMediaAsset(assetId);
+        if (!asset) throw new Error('A webcam clip is missing its media file.');
+        const engine = await getMediaEngine();
+        options?.signal?.throwIfAborted();
+        return engine.getFrameLease(assetId, sourceTime, options);
+      },
+    };
+    const syncMattes = (current: Project): void => {
+      matteProject = current;
+      if (matteController) {
+        matteController.sync(current);
+        return;
+      }
+      if (matteLoading || !projectNeedsMatte(current)) return;
+      matteLoading = true;
+      void import('@/ml/mattePipeline')
+        .then(({ WebcamMatteController: Controller }) => {
+          matteLoading = false;
+          if (disposed) return;
+          matteController = new Controller(matteProvider, {
+            onError: (cause) => {
+              if (disposed || matteErrorShown) return;
+              matteErrorShown = true;
+              setNotice(
+                cause instanceof Error
+                  ? cause.message
+                  : 'The webcam matte could not be prepared. Check the model files.',
+              );
+            },
+          });
+          if (matteProject) matteController.sync(matteProject);
+        })
+        .catch((cause: unknown) => {
+          matteLoading = false;
+          if (disposed) return;
+          setNotice(
+            cause instanceof Error ? cause.message : 'Could not load the webcam matte pipeline.',
+          );
+        });
+    };
 
     const attachMedia = (engine: MediaEngine): void => {
       if (disposed) return;
@@ -126,6 +188,8 @@ export function PreviewCanvas() {
     };
 
     const renderOptions: RenderOptions = { viewport: { offsetX: 0, offsetY: 0, scale: 1 } };
+    renderOptions.matteSource = (clipId, sourceTime) =>
+      matteController?.source(clipId, sourceTime) ?? null;
     const viewportScratch: Viewport = { offsetX: 0, offsetY: 0, scale: 1 };
     renderOptions.viewport = viewportScratch;
     let lastOffsetX = Number.NaN;
@@ -146,6 +210,7 @@ export function PreviewCanvas() {
         hasMedia = projectHasMedia(current);
         demoFrames.update(current);
         hydrate(current);
+        syncMattes(current);
       }
       if (!mediaSource && !mediaLoading && hasMedia) loadMediaEngine();
 
@@ -182,6 +247,8 @@ export function PreviewCanvas() {
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
+      matteController?.dispose();
+      matteController = null;
       mediaSource?.dispose();
       // The engine is a session singleton shared with the timeline and exporter; never dispose it.
       compositor.dispose();

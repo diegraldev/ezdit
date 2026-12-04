@@ -7,6 +7,8 @@
  * Export: `renderFrame(canvas, project, time, frameSource, { width, height })`,
  * or reuse a `Compositor` on an `OffscreenCanvas` at project resolution.
  */
+
+export * from '../captions';
 export { blurLevelsFor, Compositor, type LayerFrame } from './compositor';
 export {
   createCompositeFrameSource,
@@ -41,6 +43,7 @@ export {
   writeSpotlight,
 } from './layout';
 export * from './math';
+export { sampleMatteAlpha } from './matteFrame';
 export { nextRenderScale, RENDER_SCALES } from './quality';
 export {
   disposeFrameRenderer,

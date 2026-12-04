@@ -177,7 +177,7 @@ interface FrameSource {
 // Preview: own the compositor for the canvas lifetime.
 const compositor = new Compositor(canvas); // HTMLCanvasElement | OffscreenCanvas
 compositor.resize(cssWidth, cssHeight, dpr);
-compositor.render(project, time, frameSource, { viewport }); // deterministic
+compositor.render(project, time, frameSource, { viewport, matteSource }); // deterministic
 
 // Offline export/thumbnail: one cached compositor per canvas.
 renderFrame(canvas, project, time, frameSource, { width, height, dpr: 1 });
@@ -226,6 +226,14 @@ place, so steady-state frames allocate nothing. The stable math lives in `math.t
 - **Masks**: `Clip.mask` supports `rounded`, `circle`, `square`, `rectangle` and `full`, with a
   border and feather. `mask.keyframes` morphs between shapes over `duration` seconds by blending
   SDFs, so webcam masks can animate without a shader permutation.
+- **Webcam matte**: `Clip.effects.matte` marks a webcam clip for background removal. The layer
+  shader multiplies the sampled person alpha into the colour alpha, with `matteSoftness` widening
+  the confidence ramp. A missing mask renders the unmasked frame; the render loop never waits.
+- **Captions**: `project.captions` are drawn after the scene post pass, so camera motion blur and
+  the spotlight do not smear text. Style resolution, safe margins (6% sides, 8% top/bottom), 80%
+  max width, three-line wrapping and karaoke word timing live in `engine/captions` (pure and
+  unit-tested). Rasterisation happens only when the active caption/style/word changes; fades and
+  scrubbing update one opacity uniform.
 - **Device frames**: `Clip.frame.type` wraps a screen clip in `macos`, `browser`, `laptop` or `phone`
   chrome drawn with SDFs (traffic lights, address bar, base, notch/home indicator). Bezel thickness
   is proportional to the layer, so it scales with padding and camera zoom.
@@ -246,13 +254,17 @@ place, so steady-state frames allocate nothing. The stable math lives in `math.t
 2. **Layers**: one draw call per visible clip, bottom track first. The vertex shader expands the quad
    for the shadow and device frame; the fragment shader computes the shape SDF (rounded rect, circle,
    rounded square, rectangle or full), morph blend, mask feather/border, soft shadow SDF, crop/cover
-   UVs and optional SDF chrome. Output is premultiplied alpha.
+   UVs and optional SDF chrome. Webcam clips with `effects.matte` sample an R8 person-alpha texture
+   on unit 1 and multiply it into the colour alpha. Output is premultiplied alpha.
 3. **Black fade**: one fullscreen fill pass when a fade-to-black is active.
 4. **Post**: the scene renders to an offscreen target, then a present pass adds an 8-tap directional
    motion blur along the camera velocity (gated below 0.5 px/frame, capped at 16 px). When a
    spotlight is active, the same pass samples 8 taps outside the focus SDF, blurs and dims that
    region, and keeps the focus area sharp. A still camera with no spotlight skips both tap loops.
-5. **Redaction blocks**: each active `Project.blurs` entry captures only its rotated AABB into a
+5. **Captions**: active captions are rasterised with Canvas2D into a project-resolution texture
+   (capped at 1920 px wide) and composited over the presented frame through the viewport rect. The
+   transition from black respects `scene.blackout`; redaction blocks still run afterwards.
+6. **Redaction blocks**: each active `Project.blurs` entry captures only its rotated AABB into a
    512 px scratch target at a strength-derived resolution, runs one horizontal and one vertical
    9-tap Gaussian, then composites through the rounded, feathered SDF mask. Up to 8 blocks per
    frame, two scratch textures total, zero per-frame allocations. The same pass runs in preview and
@@ -393,6 +405,15 @@ leaves the browser. Assets and licensing are documented in `public/models/README
   processor for export: every frame is segmented in order with no throttle. The worker owns and
   closes the transferred `VideoFrame`/`ImageBitmap`. The compositor samples the mask as an alpha
   texture.
+- **Matte cache** — `prepareWebcamMatte(clip, frameProvider, options)` decodes the clip through the
+  shared WS-2 `FrameProvider` at up to 24 fps, clones each leased frame, runs the matte processor,
+  area-downsamples the confidence mask to a 256 px 8-bit alpha and returns a time-indexed cache.
+  The sample rate is reduced automatically so `count × mask bytes` stays under the 64 MiB default.
+  `frameAt(sourceTime)` does nearest-sample lookup; `source` is a ready `RenderOptions.matteSource`.
+  `WebcamMatteController` reconciles caches with the project in the background for preview, and
+  `prepareProjectMattes(project, mediaEngine)` is the offline hook for export (build it before the
+  frame loop, pass `matteSource`, dispose afterwards). VideoFrames are cloned before the worker
+  takes ownership; leases are always released and `AbortSignal` cancels cleanly.
 - **Transcription** — `transcribeAudio(audio, sampleRate, options) → Transcript` in a worker.
   Audio is resampled to 16 kHz mono and split into 30 s chunks with 2 s overlap; words from the
   overlap are de-duplicated, so timings stay continuous. `whisper-base_timestamped` on WebGPU

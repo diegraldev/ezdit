@@ -521,6 +521,8 @@ function writeLayer(
   layer.frame = deviceFrameIndex(clip.frame?.type);
   layer.framePad = framePadFor(clip.frame?.type, layer.width, layer.height);
   layer.frameColor = clip.frame?.color ?? '#0b0f14';
+  layer.matte = clip.kind === 'webcam' && (clip.effects.matte ?? false);
+  layer.matteSoftness = clamp(clip.effects.matteSoftness ?? 0.35, 0, 1);
 }
 
 /** Find a visible layer by clip id. Returns null while the clip is hidden. */
@@ -642,6 +644,8 @@ export class SceneBuilder {
         frame: 0,
         framePad: 0,
         frameColor: '#0b0f14',
+        matte: false,
+        matteSoftness: 0.35,
       };
       this.layers[index] = layer;
     }

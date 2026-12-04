@@ -250,6 +250,22 @@ describe('buildScene', () => {
     expect(scene.layers[0]?.sourceTime).toBeCloseTo(1, 5);
   });
 
+  it('enables the matte only for webcam clips that ask for it', () => {
+    const webcam = makeClip({
+      id: 'webcam',
+      kind: 'webcam',
+      effects: { cursor: false, motionBlur: 0, matte: true, matteSoftness: 0.62 },
+    });
+    const screen = makeClip({
+      id: 'screen',
+      effects: { cursor: false, motionBlur: 0, matte: true },
+    });
+    const project = makeProject([videoTrack([webcam, screen])]);
+    const scene = buildScene(project, 1);
+    expect(findSceneLayer(scene, 'webcam')).toMatchObject({ matte: true, matteSoftness: 0.62 });
+    expect(findSceneLayer(scene, 'screen')?.matte).toBe(false);
+  });
+
   it('applies composition padding around the canvas centre', () => {
     const clip = makeClip();
     const project = makeProject([videoTrack([clip])], { padding: 50 });
