@@ -509,12 +509,17 @@ Auto-zoom preference on — runs `applyAutoZoomToRecording` on the screen clip i
 ## ML
 
 Everything under `src/ml` is lazy: runtimes, models and workers are dynamic imports, and no ML
-code sits on the preview or export critical path. Models are self-hosted or cached; media never
-leaves the browser. Assets and licensing are documented in `public/models/README.md`.
+code sits on the preview or export critical path. Media never leaves the browser. Model binaries are
+not committed; `src/ml/models.ts` installs them on demand and caches them for offline use. Exact
+files, sizes, licences and the CORS/COEP rules are documented in `public/models/README.md`.
 
 - **Webcam matte** — `createMatteProcessor(options) → { process(frame, time), dispose() }`.
-  MediaPipe `ImageSegmenter` (selfie multiclass) runs in `VIDEO` mode inside a worker. Frames are
-  downscaled to 512 px, the confidence masks become `alpha = 1 - background`, then
+  MediaPipe `ImageSegmenter` (selfie multiclass) runs in `VIDEO` mode inside a worker. The model is
+  read from the offline cache; the WASM loader and binary are bundled from `@mediapipe/tasks-vision`
+  as versioned Vite assets (`src/ml/mediapipeAssets.ts`), so a deployed build never needs
+  `public/models/mediapipe/wasm`. The worker keeps its own copy of the 15 MB binary in Cache Storage
+  and passes a `blob:` URL to Emscripten, which makes segmentation survive an HTTP-cache eviction.
+  Frames are downscaled to 512 px, the confidence masks become `alpha = 1 - background`, then
   `MaskSmoother` applies temporal lerp (0.35), an optional soft threshold and a feathered edge.
   `process` resolves to `Mask { width, height, alpha: Float32Array, timestamp }` at up to
   `maxFps` (24 default); lower calls return the previous mask. Pass `offline: true` with a fresh
@@ -532,10 +537,13 @@ leaves the browser. Assets and licensing are documented in `public/models/README
   takes ownership; leases are always released and `AbortSignal` cancels cleanly.
 - **Transcription** — `transcribeAudio(audio, sampleRate, options) → Transcript` in a worker.
   Audio is resampled to 16 kHz mono and split into 30 s chunks with 2 s overlap; words from the
-  overlap are de-duplicated, so timings stay continuous. `whisper-base_timestamped` on WebGPU
-  (`encoder fp16`, `decoder q4`) falls back to WASM (`q8`). `language` forces a language; omit it
-  (or pass `'auto'`) and Whisper detects it per chunk. Progress events report loading and chunk
-  completion; `AbortSignal` cancels and terminates the worker.
+  overlap are de-duplicated, so timings stay continuous. The worker probes WebGPU first and starts
+  with WASM when there is no adapter, so a WASM-only machine never downloads the 157 MB fp16
+  weights by mistake. `whisper-base_timestamped` on WebGPU (`encoder fp16`, `decoder q4`) falls back
+  to WASM (`q8`) both when the session cannot be created and when the first inference throws; the
+  fallback is reported in the progress message. `language` forces a language; omit it (or pass
+  `'auto'`) and Whisper detects it per chunk. Progress events report loading and chunk completion;
+  `AbortSignal` cancels and terminates the worker.
 - **Caption generation** — `generateCaptions(project, { load, language, signal })` in
   `src/app/captions` mixes the audible timeline span to 16 kHz mono with `renderMixdownChunks`,
   runs Whisper, shifts word timings by the mix offset and returns ordinary schema captions. The
@@ -550,12 +558,25 @@ leaves the browser. Assets and licensing are documented in `public/models/README
   energy + zero-crossing VAD with an adaptive noise floor, hangover and padding. It needs no model,
   so auto-edit can compress idle stretches (`detectIdle`) during preview.
 
-Both models are fetched once with progress (`downloadModel`) and cached in Cache Storage — the
-matte model in `ezdit-models-v1`, Whisper in transformers.js' `transformers-cache` — with an OPFS
-fallback for `fetchModelAsset`. The matte worker serves weights and its WASM binary from that
-cache; MediaPipe's ESM loader script is fetched by the library itself (browser HTTP cache, or a
-service-worker route when WS-11 adds one). The service worker skips `public/models/**`; see
-`public/models/README.md` for the self-hosting layout.
+Both models are installed explicitly through `src/ml/models.ts` and cached in Cache Storage — the
+matte model in `ezdit-models-v2`, Whisper in transformers.js' `transformers-cache` — with an OPFS
+fallback when the Cache API is unavailable. `MODELS` describes every file, its exact size and its
+runtime variant; `downloadModel(id, { variant, allVariants, onProgress, signal, retries })` fetches
+with byte progress, resumes at the first missing file, validates each body (HTML fallback, JSON
+shape, TFLite/ONNX/WASM magic bytes) and only then caches it. `getModelStatus(id, { variant,
+variants })` returns `ready | partial | missing | unsupported` plus byte totals without touching the
+network; `clearModelCache` drops a model and the legacy `ezdit-models-v1` bucket. The caption dialog
+renders that status with `ModelStatusCard` and installs the WebGPU pair **plus** the q8 fallback so a
+GPU failure still works offline.
+
+The deployed editor has no bundled weights: `public/models/` is git-ignored, and a missing path under
+`/editor/` normally returns the SPA shell with status 200. The installer's magic-byte checks turn
+that into a readable "server returned the app page" error instead of caching HTML. MediaPipe's WASM
+runtime is bundled from the npm package instead of `public/models`, so it is always present and
+versioned with the code. Remote hosts must send CORS (and ideally `Cross-Origin-Resource-Policy:
+cross-origin`) because the editor is cross-origin isolated; `public/models/README.md` lists the hosts
+and the self-hosting layout. The service worker skips `public/models/**`; model weights live in the
+cache buckets above, not in the app-shell precache.
 
 ## Persistence
 

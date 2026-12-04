@@ -1,6 +1,5 @@
 import {
   AudioLines,
-  ChevronRight,
   Film,
   ImageIcon,
   type LucideIcon,
@@ -10,11 +9,11 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { timelineSelection, useTimelineSelection } from '@/editor/timeline';
 import { useProjectStore } from '@/state/projectStore';
 import { type ClipKind, findClip, findTrackOfClip } from '@/state/schema';
-import { Collapse, IconButton, Tabs } from '@/ui';
+import { IconButton, Tabs } from '@/ui';
 import { cn } from '@/ui/cn';
 import { AppearanceSection } from './sections/AppearanceSection';
 import { AudioSection } from './sections/AudioSection';
@@ -38,40 +37,53 @@ const KIND_ICON: Record<ClipKind, LucideIcon> = {
   audio: AudioLines,
 };
 
-/** One disclosure for the controls a clip kind rarely needs. */
-function AdvancedGroup({ children, count }: { children: ReactNode; count: number }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
+type ClipGroup = 'transform' | 'look' | 'camera' | 'keys' | 'audio';
+type ProjectGroup = 'canvas' | 'look' | 'captions' | 'keys' | 'effects';
 
-  return (
-    <section className="[contain:layout_paint]">
-      <div className="border-b border-line">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen((value) => !value)}
-          className="group flex h-9 w-full items-center gap-2 px-4 text-left outline-none transition-colors hover:bg-white/[0.025] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
-        >
-          <ChevronRight
-            className={cn(
-              'size-3 shrink-0 text-ghost transition-transform duration-200 ease-[var(--ease-out)] group-hover:text-muted motion-reduce:transition-none',
-              open && 'rotate-90',
-            )}
-          />
-          <span className="truncate text-[10px] font-semibold uppercase leading-3 tracking-[0.08em] text-faint transition-colors group-hover:text-muted">
-            Advanced
-          </span>
-          <span className="ml-auto rounded-xs bg-white/5 px-1 font-mono text-[10px] tabular-nums leading-4 text-faint">
-            {count}
-          </span>
-        </button>
-      </div>
-      <Collapse open={open} id={id}>
-        {children}
-      </Collapse>
-    </section>
-  );
+interface GroupItem<T extends string> {
+  value: T;
+  label: string;
+}
+
+const CLIP_GROUPS: Record<ClipKind, GroupItem<ClipGroup>[]> = {
+  screen: [
+    { value: 'transform', label: 'Transform' },
+    { value: 'look', label: 'Look' },
+    { value: 'camera', label: 'Camera' },
+    { value: 'keys', label: 'Keys' },
+    { value: 'audio', label: 'Audio' },
+  ],
+  webcam: [
+    { value: 'transform', label: 'Transform' },
+    { value: 'look', label: 'Look' },
+    { value: 'camera', label: 'Camera' },
+    { value: 'audio', label: 'Audio' },
+  ],
+  video: [
+    { value: 'transform', label: 'Transform' },
+    { value: 'look', label: 'Look' },
+    { value: 'camera', label: 'Camera' },
+    { value: 'audio', label: 'Audio' },
+  ],
+  image: [
+    { value: 'transform', label: 'Transform' },
+    { value: 'look', label: 'Look' },
+    { value: 'camera', label: 'Camera' },
+    { value: 'audio', label: 'Audio' },
+  ],
+  audio: [{ value: 'audio', label: 'Audio' }],
+};
+
+const PROJECT_GROUPS: GroupItem<ProjectGroup>[] = [
+  { value: 'canvas', label: 'Canvas' },
+  { value: 'look', label: 'Look' },
+  { value: 'captions', label: 'Captions' },
+  { value: 'keys', label: 'Keys' },
+  { value: 'effects', label: 'Effects' },
+];
+
+function defaultClipGroup(kind: ClipKind): ClipGroup {
+  return kind === 'audio' ? 'audio' : 'transform';
 }
 
 export interface InspectorProps {
@@ -109,9 +121,12 @@ export function Inspector({
   const selectedClipId = useProjectStore((state) => state.selectedClipId);
   const selection = useTimelineSelection();
   const [tab, setTab] = useState<'clip' | 'project'>('clip');
+  const [clipGroup, setClipGroup] = useState<ClipGroup>('transform');
+  const [projectGroup, setProjectGroup] = useState<ProjectGroup>('canvas');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const clip = selectedClipId ? findClip(project, selectedClipId) : undefined;
+  const clipKind = clip?.kind;
   const track = clip ? findTrackOfClip(project, clip.id) : undefined;
   const KindIcon = clip ? KIND_ICON[clip.kind] : null;
   const timelineZoomId = selection?.type === 'zoom' ? selection.id : null;
@@ -121,6 +136,7 @@ export function Inspector({
   const captionId = selectedCaptionId === undefined ? timelineCaptionId : selectedCaptionId;
   const keystrokeId = selectedKeystrokeId === undefined ? timelineKeyId : selectedKeystrokeId;
   const segment = project.zooms?.find((candidate) => candidate.id === zoomId);
+  const isVisual = Boolean(clip) && clip?.kind !== 'audio';
 
   const scrollToTop = (smooth = false) => {
     const node = scrollRef.current;
@@ -131,17 +147,23 @@ export function Inspector({
 
   useEffect(() => {
     setTab(selectedClipId ? 'clip' : 'project');
+    if (clipKind) setClipGroup(defaultClipGroup(clipKind));
     scrollRef.current?.scrollTo({ top: 0 });
-  }, [selectedClipId]);
+  }, [selectedClipId, clipKind]);
 
-  // A zoom block opens at the top; captions live at the bottom of the project
-  // tab, so bring the section into view when either is selected in a lane.
+  // A zoom block opens its editor in the project Effects group; a caption opens the caption
+  // group. Both are timeline selections, so the clip tab is not the useful context there.
   useEffect(() => {
-    if (zoomId) scrollRef.current?.scrollTo({ top: 0 });
-  }, [zoomId]);
+    if (!zoomId || selectedClipId) return;
+    setTab('project');
+    setProjectGroup('effects');
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [zoomId, selectedClipId]);
 
   useEffect(() => {
     if (!captionId) return;
+    setTab('project');
+    setProjectGroup('captions');
     const node = scrollRef.current;
     if (!node) return;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -150,6 +172,20 @@ export function Inspector({
     );
     return () => cancelAnimationFrame(frame);
   }, [captionId]);
+
+  useEffect(() => {
+    if (!selectedBlurId) return;
+    setTab('project');
+    setProjectGroup('effects');
+  }, [selectedBlurId]);
+
+  // A keystroke block is edited from the project Keys group (the clip tab is not the context).
+  useEffect(() => {
+    if (!keystrokeId) return;
+    setTab('project');
+    setProjectGroup('keys');
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [keystrokeId]);
 
   const selectZoom = (id: string | null) => {
     onSelectZoom?.(id);
@@ -166,80 +202,110 @@ export function Inspector({
     }
   };
 
-  const isVisual = Boolean(clip) && clip?.kind !== 'audio';
   const activeTab = clip ? tab : 'project';
   const scope = clip ? clip.kind : segment ? 'zoom' : captionId ? 'caption' : 'canvas';
+  const groups: GroupItem<string>[] =
+    activeTab === 'clip' && clip ? CLIP_GROUPS[clip.kind] : PROJECT_GROUPS;
+  const desiredGroup = activeTab === 'clip' && clip ? clipGroup : projectGroup;
+  const activeGroup = groups.some((group) => group.value === desiredGroup)
+    ? desiredGroup
+    : (groups[0]?.value ?? 'project');
 
-  const primarySection =
-    clip?.kind === 'screen' ? (
-      <CursorSection key={`${clip.id}-cursor`} clip={clip} />
-    ) : clip?.kind === 'webcam' ? (
-      <WebcamSection key={`${clip.id}-webcam`} clip={clip} fps={project.canvas.fps} />
-    ) : clip?.kind === 'video' ? (
-      <VideoSection key={`${clip.id}-fades`} clip={clip} />
-    ) : clip?.kind === 'image' ? (
-      <AppearanceSection key={`${clip.id}-appearance`} clip={clip} />
-    ) : clip?.kind === 'audio' ? (
-      <AudioSection key={`${clip.id}-audio`} clip={clip} />
-    ) : null;
+  const selectGroup = (value: string) => {
+    if (activeTab === 'clip' && clip) setClipGroup(value as ClipGroup);
+    else setProjectGroup(value as ProjectGroup);
+    scrollToTop();
+  };
 
-  const advancedSections: ReactNode[] = [];
-  if (clip) {
-    if (clip.kind === 'screen') {
-      advancedSections.push(
-        <AppearanceSection key={`${clip.id}-appearance`} clip={clip} defaultOpen={false} />,
-        <ZoomSection
-          key={`${clip.id}-zoom`}
-          clip={clip}
-          project={project}
-          selectedZoomId={zoomId}
-          onSelectZoom={selectZoom}
-          defaultOpen={false}
-        />,
-        <VideoSection key={`${clip.id}-fades`} clip={clip} defaultOpen={false} />,
-        <AudioSection key={`${clip.id}-audio`} clip={clip} defaultOpen={false} />,
-      );
-    } else if (clip.kind === 'webcam') {
-      advancedSections.push(
-        <AppearanceSection key={`${clip.id}-appearance`} clip={clip} defaultOpen={false} />,
-        <ZoomSection
-          key={`${clip.id}-zoom`}
-          clip={clip}
-          project={project}
-          selectedZoomId={zoomId}
-          onSelectZoom={selectZoom}
-          defaultOpen={false}
-        />,
-        <VideoSection key={`${clip.id}-fades`} clip={clip} defaultOpen={false} />,
-        <AudioSection key={`${clip.id}-audio`} clip={clip} defaultOpen={false} />,
-      );
-    } else if (clip.kind === 'video') {
-      advancedSections.push(
-        <AppearanceSection key={`${clip.id}-appearance`} clip={clip} defaultOpen={false} />,
-        <CursorSection key={`${clip.id}-cursor`} clip={clip} defaultOpen={false} />,
-        <ZoomSection
-          key={`${clip.id}-zoom`}
-          clip={clip}
-          project={project}
-          selectedZoomId={zoomId}
-          onSelectZoom={selectZoom}
-          defaultOpen={false}
-        />,
-        <AudioSection key={`${clip.id}-audio`} clip={clip} defaultOpen={false} />,
-      );
-    } else if (clip.kind === 'image') {
-      advancedSections.push(
-        <ZoomSection
-          key={`${clip.id}-zoom`}
-          clip={clip}
-          project={project}
-          selectedZoomId={zoomId}
-          onSelectZoom={selectZoom}
-          defaultOpen={false}
-        />,
+  const renderClipGroup = () => {
+    if (!clip) return null;
+    if (clipGroup === 'transform') {
+      return <TransformSection key={`${clip.id}-transform`} clip={clip} project={project} />;
+    }
+    if (clipGroup === 'look') {
+      return (
+        <>
+          {clip.kind === 'webcam' ? (
+            <>
+              <WebcamSection
+                key={`${clip.id}-webcam`}
+                clip={clip}
+                fps={project.canvas.fps}
+                defaultOpen
+              />
+              <AppearanceSection
+                key={`${clip.id}-appearance`}
+                clip={clip}
+                defaultOpen={false}
+                showShadow={false}
+              />
+            </>
+          ) : (
+            <AppearanceSection key={`${clip.id}-appearance`} clip={clip} defaultOpen />
+          )}
+          {isVisual ? (
+            <VideoSection key={`${clip.id}-fades`} clip={clip} defaultOpen={false} />
+          ) : null}
+        </>
       );
     }
-  }
+    if (clipGroup === 'camera') {
+      return (
+        <>
+          {segment ? <ZoomSegmentSection project={project} segment={segment} /> : null}
+          {clip.kind === 'screen' || clip.kind === 'video' ? (
+            <CursorSection key={`${clip.id}-cursor`} clip={clip} defaultOpen />
+          ) : null}
+          <ZoomSection
+            key={`${clip.id}-zoom`}
+            clip={clip}
+            project={project}
+            selectedZoomId={zoomId}
+            onSelectZoom={selectZoom}
+            defaultOpen={clip.kind !== 'screen' && clip.kind !== 'video'}
+          />
+        </>
+      );
+    }
+    if (clipGroup === 'keys') {
+      return (
+        <KeysSection
+          key={`${clip.id}-keys`}
+          project={project}
+          clip={clip}
+          selectedKeystrokeId={keystrokeId}
+          defaultOpen
+        />
+      );
+    }
+    return <AudioSection key={`${clip.id}-audio`} clip={clip} defaultOpen />;
+  };
+
+  const renderProjectGroup = () => {
+    if (projectGroup === 'canvas') return <ProjectSection project={project} />;
+    if (projectGroup === 'look') return <BackgroundSection project={project} />;
+    if (projectGroup === 'captions') {
+      return (
+        <CaptionsSection
+          project={project}
+          selectedCaptionId={captionId}
+          onSelectCaption={selectCaption}
+          onGenerateCaptions={onGenerateCaptions}
+        />
+      );
+    }
+    if (projectGroup === 'keys') {
+      return <KeysSection project={project} selectedKeystrokeId={keystrokeId} defaultOpen />;
+    }
+    return (
+      <BlurSection
+        project={project}
+        selectedId={selectedBlurId}
+        onSelect={onSelectBlur}
+        defaultOpen
+      />
+    );
+  };
 
   return (
     <aside
@@ -297,6 +363,16 @@ export function Inspector({
             />
           </div>
         ) : null}
+        <div className="px-4 pb-2">
+          <Tabs
+            aria-label="Inspector section"
+            variant="segmented"
+            className="w-full overflow-x-auto [&>button]:flex-none [&>button]:px-1.5"
+            value={activeGroup}
+            onValueChange={selectGroup}
+            items={groups}
+          />
+        </div>
       </header>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
@@ -313,62 +389,12 @@ export function Inspector({
                 </p>
               </div>
             </div>
-
-            {segment ? <ZoomSegmentSection project={project} segment={segment} /> : null}
-            {isVisual ? (
-              <TransformSection key={`${clip.id}-transform`} clip={clip} project={project} />
-            ) : null}
-            {primarySection}
-            {clip && clip.kind === 'screen' && clip.mediaId ? (
-              <KeysSection
-                key={`${clip.id}-keys`}
-                project={project}
-                clip={clip}
-                selectedKeystrokeId={keystrokeId}
-                defaultOpen
-              />
-            ) : null}
-            {advancedSections.length > 0 ? (
-              <AdvancedGroup key={`${clip.id}-advanced`} count={advancedSections.length}>
-                {advancedSections}
-              </AdvancedGroup>
-            ) : null}
+            {renderClipGroup()}
           </>
         ) : (
           <>
             {segment ? <ZoomSegmentSection project={project} segment={segment} /> : null}
-            <ProjectSection project={project} />
-            <KeysSection
-              project={project}
-              selectedKeystrokeId={keystrokeId}
-              defaultOpen={Boolean(keystrokeId)}
-            />
-            <BackgroundSection project={project} defaultOpen={false} />
-            <AdvancedGroup key="project-advanced" count={captionId ? 1 : 2}>
-              <BlurSection
-                project={project}
-                selectedId={selectedBlurId}
-                onSelect={onSelectBlur}
-                defaultOpen={false}
-              />
-              {captionId ? null : (
-                <CaptionsSection
-                  project={project}
-                  selectedCaptionId={captionId}
-                  onSelectCaption={selectCaption}
-                  onGenerateCaptions={onGenerateCaptions}
-                  defaultOpen={false}
-                />
-              )}
-            </AdvancedGroup>
-            {captionId ? (
-              <CaptionsSection
-                project={project}
-                selectedCaptionId={captionId}
-                onSelectCaption={selectCaption}
-                onGenerateCaptions={onGenerateCaptions}
-              />
-            ) : null}
+            {renderProjectGroup()}
           </>
         )}
       </div>

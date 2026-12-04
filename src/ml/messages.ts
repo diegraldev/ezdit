@@ -2,8 +2,13 @@ import type { Mask, MatteSmoothingOptions, Transcript, TranscriptProgress } from
 
 export interface MatteInitMessage {
   type: 'init';
-  wasmPath: string;
-  modelPath: string;
+  /**
+   * Optional base for a self-hosted `vision_wasm_module_internal.{js,wasm}` pair.
+   * Omitted means the versioned asset bundled with the app (always available).
+   */
+  wasmPath?: string;
+  /** Optional self-hosted model URL; omitted means the registry + cache. */
+  modelPath?: string;
   delegate: 'GPU' | 'CPU';
   maxInputWidth: number;
   smoothing: MatteSmoothingOptions;

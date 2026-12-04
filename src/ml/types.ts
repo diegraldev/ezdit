@@ -25,8 +25,9 @@ export interface MatteSmoothingOptions {
 }
 
 export interface MatteOptions extends Partial<MatteSmoothingOptions> {
-  /** Model and WASM are self-hosted so segmentation works offline under COEP. */
+  /** Base for a self-hosted `vision_wasm_module_internal.{js,wasm}` pair. */
   wasmPath?: string;
+  /** Self-hosted model URL; the default is the cached registry download. */
   modelPath?: string;
   delegate?: 'GPU' | 'CPU';
   /** Frames are downscaled to this width before inference. */

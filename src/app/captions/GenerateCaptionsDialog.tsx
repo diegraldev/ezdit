@@ -2,13 +2,23 @@ import {
   AudioLines,
   Captions as CaptionsIcon,
   CheckCircle2,
-  Cpu,
   Sparkles,
   TriangleAlert,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatDuration } from '@/editor/timeline/timecode';
-import { formatBytes, getModel, isWhisperModelCached } from '@/ml/models';
+import { type ModelInstallView, ModelStatusCard } from '@/ml/ModelStatusCard';
+import {
+  clearModelCache,
+  describeModelError,
+  downloadModel,
+  formatBytes,
+  getModel,
+  getModelStatus,
+  type ModelStatus,
+  type ModelVariantId,
+  whisperVariantId,
+} from '@/ml/models';
 import { WHISPER_LANGUAGES } from '@/ml/transcribe';
 import type { Project } from '@/state/schema';
 import { Badge, Button, Dialog, Field, Select } from '@/ui';
@@ -28,7 +38,7 @@ const LANGUAGE_OPTIONS = [
   })),
 ];
 
-type Phase = 'setup' | 'working' | 'done' | 'error';
+type Phase = 'setup' | 'installing' | 'working' | 'done' | 'error';
 
 interface GenerateCaptionsDialogProps {
   open: boolean;
@@ -47,6 +57,10 @@ function describeError(cause: unknown): string {
   return 'The captions could not be generated. Try again.';
 }
 
+function isAbort(cause: unknown): boolean {
+  return cause instanceof DOMException && cause.name === 'AbortError';
+}
+
 function formatPercent(ratio: number): number {
   return Math.round(Math.min(1, Math.max(0, ratio)) * 100);
 }
@@ -54,6 +68,18 @@ function formatPercent(ratio: number): number {
 function languageLabel(code: string | null): string {
   if (!code) return 'Auto detect';
   return LANGUAGE_OPTIONS.find((option) => option.value === code)?.label ?? code.toUpperCase();
+}
+
+function variantLabel(variant: ModelVariantId | null): string {
+  if (variant === 'wasm') return `${MODEL_LABEL} · WASM q8 weights`;
+  if (variant === 'webgpu') return `${MODEL_LABEL} · WebGPU fp16 + q4, WASM fallback`;
+  return `${MODEL_LABEL} · detecting this browser`;
+}
+
+/** Weights needed for a complete offline install on this browser. */
+function requiredVariants(variant: ModelVariantId | null): ModelVariantId[] {
+  if (variant === 'webgpu') return ['webgpu', 'wasm'];
+  return ['wasm'];
 }
 
 export function GenerateCaptionsDialog({
@@ -64,16 +90,36 @@ export function GenerateCaptionsDialog({
 }: GenerateCaptionsDialogProps) {
   const [phase, setPhase] = useState<Phase>('setup');
   const [language, setLanguage] = useState('auto');
-  const [cached, setCached] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<ModelStatus | null>(null);
+  const [variant, setVariant] = useState<ModelVariantId | null>(null);
+  const [installView, setInstallView] = useState<ModelInstallView | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
   const [ratio, setRatio] = useState(0);
   const [message, setMessage] = useState('Mixing timeline audio');
   const [error, setError] = useState<string | null>(null);
+  const [failedAt, setFailedAt] = useState<'install' | 'generate' | null>(null);
   const [result, setResult] = useState<GeneratedCaptions | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const runRef = useRef(0);
 
   const summary = summarizeProjectAudio(project);
   const existing = project.captions.length;
+
+  const refreshStatus = async (): Promise<ModelStatus | null> => {
+    try {
+      const nextVariant = variant ?? (await whisperVariantId());
+      const next = await getModelStatus(WHISPER_MODEL, {
+        variant: nextVariant,
+        variants: requiredVariants(nextVariant),
+      });
+      setVariant(nextVariant);
+      setStatus(next);
+      return next;
+    } catch {
+      setStatus(null);
+      return null;
+    }
+  };
 
   useEffect(() => {
     if (!open) {
@@ -84,15 +130,25 @@ export function GenerateCaptionsDialog({
     setRatio(0);
     setMessage('Mixing timeline audio');
     setError(null);
+    setInstallError(null);
+    setInstallView(null);
     setResult(null);
-    setCached(null);
+    setStatus(null);
+    setFailedAt(null);
     let alive = true;
-    void isWhisperModelCached()
-      .then((ready) => {
-        if (alive) setCached(ready);
-      })
+    void whisperVariantId()
+      .then((nextVariant) =>
+        getModelStatus(WHISPER_MODEL, {
+          variant: nextVariant,
+          variants: requiredVariants(nextVariant),
+        }).then((next) => {
+          if (!alive) return;
+          setVariant(nextVariant);
+          setStatus(next);
+        }),
+      )
       .catch(() => {
-        if (alive) setCached(false);
+        if (alive) setStatus(null);
       });
     return () => {
       alive = false;
@@ -104,22 +160,88 @@ export function GenerateCaptionsDialog({
     runRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
+    setInstallView(null);
     setPhase('setup');
     setRatio(0);
     setMessage('Mixing timeline audio');
   };
 
-  const start = async () => {
-    if (!summary || phase === 'working') return;
+  /** Download (or verify) the weights; `null` when cancelled or failed. */
+  const installWeights = async (
+    controller: AbortController,
+    run: number,
+  ): Promise<ModelStatus | null> => {
+    setPhase('installing');
+    setRatio(0);
+    setInstallError(null);
+    setInstallView({ ratio: 0, loaded: 0, total: 0, message: 'Starting model download…' });
+    try {
+      await downloadModel(WHISPER_MODEL, {
+        ...(variant ? { variant } : {}),
+        ...(variant === 'webgpu' ? { allVariants: true } : {}),
+        signal: controller.signal,
+        retries: 1,
+        onProgress: (progress) => {
+          if (runRef.current !== run) return;
+          setRatio(progress.progress);
+          setInstallView({
+            ratio: progress.progress,
+            loaded: progress.loaded,
+            total: progress.total,
+            message: progress.file
+              ? `${progress.cached ? 'Verifying' : 'Downloading'} ${progress.file}`
+              : 'Finishing model download',
+          });
+        },
+      });
+      if (runRef.current !== run) return null;
+      setInstallView(null);
+      const next = await refreshStatus();
+      return next?.state === 'ready' ? next : null;
+    } catch (cause) {
+      if (runRef.current !== run) return null;
+      setInstallView(null);
+      if (isAbort(cause)) return null;
+      const nextError = describeModelError(cause);
+      setInstallError(nextError);
+      setError(nextError);
+      setFailedAt('install');
+      setPhase('error');
+      toast.error('The caption model could not be downloaded', nextError);
+      return null;
+    }
+  };
+
+  const start = async (mode: 'generate' | 'install'): Promise<void> => {
+    if (!summary || phase === 'working' || phase === 'installing') return;
     const run = runRef.current + 1;
     runRef.current = run;
     const controller = new AbortController();
     abortRef.current = controller;
+    setError(null);
+    setInstallError(null);
+    setFailedAt(null);
+    setResult(null);
+
+    if (mode === 'install' || status?.state !== 'ready') {
+      const installed = await installWeights(controller, run);
+      if (!installed || runRef.current !== run) {
+        if (runRef.current === run && controller.signal.aborted) setPhase('setup');
+        return;
+      }
+      if (mode === 'install') {
+        setPhase('setup');
+        toast.success(
+          'Caption model ready',
+          `${formatBytes(installed.cachedBytes)} cached. Captions now run offline on this device.`,
+        );
+        return;
+      }
+    }
+
     setPhase('working');
     setRatio(0);
     setMessage('Mixing timeline audio');
-    setError(null);
-    setResult(null);
     try {
       const generated = await generateCaptions(project, {
         load: engineAudioLoader,
@@ -139,7 +261,7 @@ export function GenerateCaptionsDialog({
       }
       onGenerated(generated.captions);
       setResult(generated);
-      setCached(true);
+      setStatus((current) => (current ? { ...current, state: 'ready' } : current));
       setPhase('done');
       toast.success(
         `${generated.captions.length} caption${generated.captions.length === 1 ? '' : 's'} added`,
@@ -147,12 +269,13 @@ export function GenerateCaptionsDialog({
       );
     } catch (cause) {
       if (runRef.current !== run) return;
-      if (cause instanceof DOMException && cause.name === 'AbortError') {
+      if (isAbort(cause)) {
         setPhase('setup');
         return;
       }
       const nextError = describeError(cause);
       setError(nextError);
+      setFailedAt('generate');
       setPhase('error');
       toast.error('Captions could not be generated', nextError);
     } finally {
@@ -160,7 +283,16 @@ export function GenerateCaptionsDialog({
     }
   };
 
+  const clearWeights = async (): Promise<void> => {
+    await clearModelCache(WHISPER_MODEL);
+    await refreshStatus();
+    setInstallError(null);
+    setError(null);
+    toast.success('Caption model removed', 'The next run downloads it again.');
+  };
+
   const percent = formatPercent(ratio);
+  const ready = status?.state === 'ready';
 
   const footer =
     phase === 'working' ? (
@@ -173,6 +305,11 @@ export function GenerateCaptionsDialog({
           Cancel transcription
         </Button>
       </>
+    ) : phase === 'installing' ? (
+      <span className="flex items-center gap-2 text-[10.5px] text-faint">
+        <span className="size-1.5 rounded-full bg-accent" aria-hidden />
+        One-time download · cached files are kept if you cancel and retry
+      </span>
     ) : phase === 'done' ? (
       <>
         <Button
@@ -204,7 +341,7 @@ export function GenerateCaptionsDialog({
           variant="primary"
           size="sm"
           className="ml-auto"
-          onClick={() => void start()}
+          onClick={() => void start('generate')}
           leading={<Sparkles className="size-3.5" />}
         >
           Try again
@@ -216,19 +353,30 @@ export function GenerateCaptionsDialog({
           {summary ? 'Cancel' : 'Close'}
         </Button>
         {summary ? (
-          <Button
-            variant="primary"
-            size="sm"
-            className="ml-auto"
-            onClick={() => void start()}
-            leading={<Sparkles className="size-3.5" />}
-          >
-            {cached === false
-              ? 'Download & generate'
-              : existing > 0
-                ? 'Replace captions'
-                : 'Generate captions'}
-          </Button>
+          <div className="ml-auto flex items-center gap-1.5">
+            {!ready ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void start('install')}
+                disabled={status === null}
+              >
+                Download only
+              </Button>
+            ) : null}
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void start('generate')}
+              leading={<Sparkles className="size-3.5" />}
+            >
+              {ready
+                ? existing > 0
+                  ? 'Replace captions'
+                  : 'Generate captions'
+                : 'Download & generate'}
+            </Button>
+          </div>
         ) : null}
       </>
     );
@@ -241,20 +389,26 @@ export function GenerateCaptionsDialog({
         phase === 'done'
           ? 'Captions ready'
           : phase === 'error'
-            ? 'Captions could not be generated'
-            : 'Generate captions'
+            ? failedAt === 'install'
+              ? 'The caption model could not be downloaded'
+              : 'Captions could not be generated'
+            : phase === 'installing'
+              ? 'Downloading the caption model'
+              : 'Generate captions'
       }
       description={
         phase === 'setup'
           ? 'Whisper listens to the timeline on this device and lays word-level captions onto the track. Nothing is uploaded.'
-          : phase === 'working'
-            ? 'Mixing the audible clips, then transcribing speech in a worker.'
-            : undefined
+          : phase === 'installing'
+            ? 'The weights are downloaded once and stored in this browser so later runs work offline.'
+            : phase === 'working'
+              ? 'Mixing the audible clips, then transcribing speech in a worker.'
+              : undefined
       }
       icon={<CaptionsIcon className="size-4" />}
       size="md"
-      dismissible={phase !== 'working'}
-      busy={phase === 'working'}
+      dismissible={phase !== 'working' && phase !== 'installing'}
+      busy={phase === 'working' || phase === 'installing'}
       footer={footer}
     >
       {phase === 'setup' ? (
@@ -294,24 +448,15 @@ export function GenerateCaptionsDialog({
 
           {summary ? (
             <>
-              <div className="flex items-center gap-3 rounded-sm border border-line bg-surface p-2.5">
-                <div className="grid size-10 shrink-0 place-items-center rounded-sm border border-line-strong bg-panel text-muted">
-                  <Cpu className="size-4" aria-hidden />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-ink">
-                    {MODEL_LABEL}
-                    <Badge tone={cached ? 'success' : 'neutral'}>
-                      {cached === null ? 'Checking' : cached ? 'Cached' : 'First run'}
-                    </Badge>
-                  </p>
-                  <p className="mt-0.5 text-[10.5px] leading-4 text-faint">
-                    {cached
-                      ? 'Ready from this browser’s model cache. No download needed.'
-                      : `Downloads about ${formatBytes(WHISPER_MODEL.approxBytes)} once, then works offline.`}
-                  </p>
-                </div>
-              </div>
+              <ModelStatusCard
+                label={MODEL_LABEL}
+                status={status}
+                variantLabel={variantLabel(variant)}
+                error={installError}
+                onInstall={() => void start('install')}
+                onCancel={cancel}
+                onClear={() => void clearWeights()}
+              />
 
               <Field
                 label="Spoken language"
@@ -333,6 +478,24 @@ export function GenerateCaptionsDialog({
               ) : null}
             </>
           ) : null}
+        </div>
+      ) : null}
+
+      {phase === 'installing' ? (
+        <div className="space-y-3">
+          <ModelStatusCard
+            label={MODEL_LABEL}
+            status={status}
+            variantLabel={variantLabel(variant)}
+            progress={installView}
+            onInstall={() => void start('install')}
+            onCancel={cancel}
+            onClear={() => void clearWeights()}
+          />
+          <p className="text-[10.5px] leading-4 text-faint">
+            The model is served from Hugging Face and stored in this browser. If the download stops,
+            retry — cached files are kept and only the missing ones are fetched again.
+          </p>
         </div>
       ) : null}
 
@@ -361,8 +524,8 @@ export function GenerateCaptionsDialog({
             />
           </div>
           <p className="rounded-sm border border-line bg-surface px-3 py-2 text-[10.5px] leading-4 text-faint">
-            Speech recognition runs in a Web Worker with WebGPU when available. The first run also
-            downloads the model; later runs use the cache and work offline.
+            Speech recognition runs in a Web Worker with WebGPU when available, falling back to WASM
+            automatically. The weights are cached, so later runs work offline.
           </p>
         </div>
       ) : null}
@@ -417,15 +580,34 @@ export function GenerateCaptionsDialog({
       ) : null}
 
       {phase === 'error' && error ? (
-        <div
-          role="alert"
-          className="flex gap-3 rounded-sm border border-danger/30 bg-danger-soft p-3"
-        >
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger-ink" aria-hidden />
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-ink">Nothing was changed</p>
-            <p className="mt-1 text-[11px] leading-5 text-muted">{error}</p>
+        <div className="space-y-3">
+          <div
+            role="alert"
+            className="flex gap-3 rounded-sm border border-danger/30 bg-danger-soft p-3"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger-ink" aria-hidden />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-ink">Nothing was changed</p>
+              <p className="mt-1 text-[11px] leading-5 text-muted">{error}</p>
+            </div>
           </div>
+          {status ? (
+            <ModelStatusCard
+              label={MODEL_LABEL}
+              status={status}
+              variantLabel={variantLabel(variant)}
+              error={installError}
+              onInstall={() => void start('install')}
+              onCancel={cancel}
+              onClear={() => void clearWeights()}
+            />
+          ) : null}
+          <p className="text-[10.5px] leading-4 text-faint">
+            Weights download from huggingface.co; the recognition runtime downloads its WASM kernel
+            from cdn.jsdelivr.net on first use. Both need a normal CORS/CORP response because the
+            editor is cross-origin isolated. If this network blocks them, self-host the files (see
+            public/models/README.md).
+          </p>
         </div>
       ) : null}
     </Dialog>

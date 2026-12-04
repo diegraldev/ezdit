@@ -1,14 +1,14 @@
 import type { ImageSegmenter } from '@mediapipe/tasks-vision';
 import { MaskSmoother, personAlphaFromMasks } from '../maskMath';
+import { mediapipeWasmFileset } from '../mediapipeAssets';
 import type { MatteWorkerRequest, MatteWorkerResponse } from '../messages';
-import { fetchModelAsset, installModelCacheInterceptor, MODEL_CACHE } from '../models';
+import { describeModelError, fetchModelAsset, MODEL_CACHE, readModelFile } from '../models';
 import { errorMessage, workerScope } from '../workerScope';
 
 const scope = workerScope();
 
-// MediaPipe fetches its model and WASM itself; serve them from Cache Storage so
-// the matte keeps working offline after the user downloaded the model.
-installModelCacheInterceptor(MODEL_CACHE);
+const MATTE_MODEL_ID = 'matte-selfie-multiclass';
+const MATTE_MODEL_FILE = 'selfie_multiclass_256x256.tflite';
 
 let segmenter: ImageSegmenter | null = null;
 let smoother = new MaskSmoother();
@@ -17,6 +17,7 @@ let context: OffscreenCanvasRenderingContext2D | null = null;
 let maxInputWidth = 512;
 let lastTimestamp = 0;
 let initPromise: Promise<void> | null = null;
+let wasmBlobUrl: string | null = null;
 
 function respond(message: MatteWorkerResponse, transfer?: Transferable[]) {
   scope.postMessage(message, transfer);
@@ -46,12 +47,23 @@ async function init(message: Extract<MatteWorkerRequest, { type: 'init' }>): Pro
   maxInputWidth = Math.max(64, Math.min(1024, message.maxInputWidth));
   smoother = new MaskSmoother(message.smoothing);
 
-  const { FilesetResolver, ImageSegmenter: Segmenter } = await import('@mediapipe/tasks-vision');
-  // `true` selects the ESM/SIMD loader, which works in the module worker without
-  // importScripts (MediaPipe's classic loader relies on self.ModuleFactory).
-  const fileset = await FilesetResolver.forVisionTasks(message.wasmPath, true);
-  const modelBuffer = await fetchModelAsset(message.modelPath, { cacheName: MODEL_CACHE });
-  segmenter = await Segmenter.createFromOptions(fileset, {
+  const { ImageSegmenter: Segmenter } = await import('@mediapipe/tasks-vision');
+  // Bundle the versioned wasm pair with the app so a deployed build never needs
+  // `public/models/mediapipe/wasm` (which is git-ignored). `wasmPath` still
+  // overrides it for self-hosted mirrors.
+  const fileset = mediapipeWasmFileset({ wasmPath: message.wasmPath });
+  // Keep a copy in the model cache so segmentation keeps working offline even
+  // after the HTTP cache is evicted. The 15 MB binary is referenced by a blob
+  // URL, which is the only way to feed Emscripten a non-URL buffer.
+  const wasmBytes = await fetchModelAsset(fileset.wasmBinaryPath, { cacheName: MODEL_CACHE });
+  wasmBlobUrl = URL.createObjectURL(new Blob([wasmBytes], { type: 'application/wasm' }));
+  const runtime = { ...fileset, wasmBinaryPath: wasmBlobUrl };
+
+  const modelBuffer = message.modelPath
+    ? await fetchModelAsset(message.modelPath, { cacheName: MODEL_CACHE })
+    : await readModelFile(MATTE_MODEL_ID, MATTE_MODEL_FILE);
+
+  segmenter = await Segmenter.createFromOptions(runtime, {
     baseOptions: {
       modelAssetBuffer: new Uint8Array(modelBuffer),
       delegate: message.delegate,
@@ -104,10 +116,7 @@ async function handle(message: MatteWorkerRequest): Promise<void> {
         .catch((error: unknown) => {
           respond({
             type: 'error',
-            message: errorMessage(
-              error,
-              'The webcam matte model could not be loaded. Add the files under public/models/mediapipe (see public/models/README.md).',
-            ),
+            message: `${describeModelError(error)} The webcam matte model downloads once from the model host; connect and enable “Remove background” again to retry.`,
           });
         });
       return;
@@ -120,6 +129,10 @@ async function handle(message: MatteWorkerRequest): Promise<void> {
     case 'dispose': {
       segmenter?.close();
       segmenter = null;
+      if (wasmBlobUrl) {
+        URL.revokeObjectURL(wasmBlobUrl);
+        wasmBlobUrl = null;
+      }
       smoother.reset();
       canvas = null;
       context = null;
