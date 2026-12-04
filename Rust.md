@@ -903,7 +903,7 @@ PR: <URL>
 | T1.4  | done  | #67 (`d238f88`) | SceneBuilder (0 steady-state allocs), layout, captions/keys/blur, 6 golden @ 1e-6   |
 | T1.5  | done  | #61 (`144f56f`) | Pure audio plan (envelope/schedule/mix/chunks/audio_math), 5 golden @ 1e-6          |
 | T1.6  | done  | #68 (`2b5ca01`) | Timeline math, pending ops, selection, gestures, viewport, placement, 8 golden      |
-| T1.7  | todo  |                 |                                                                                     |
+| T1.7  | done  | #64 (`671564e`) | Atomic bundles, library, 600ms autosave, FileRegistry (path-safe), 37 tests         |
 | T2.1  | todo  |                 |                                                                                     |
 | T2.2a | todo  |                 |                                                                                     |
 | T2.2b | todo  |                 |                                                                                     |
