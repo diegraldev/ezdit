@@ -100,12 +100,12 @@ mod macos {
         fn CGPreflightListenEventAccess() -> u8;
     }
 
-    pub fn accessibility_granted() -> bool {
+    pub(super) fn accessibility_granted() -> bool {
         // SAFETY: `AXIsProcessTrusted` takes no arguments and only reads process trust state.
         unsafe { AXIsProcessTrusted() != 0 }
     }
 
-    pub fn input_monitoring_granted() -> bool {
+    pub(super) fn input_monitoring_granted() -> bool {
         // SAFETY: `CGPreflightListenEventAccess` takes no arguments and only reads process trust.
         unsafe { CGPreflightListenEventAccess() != 0 }
     }
