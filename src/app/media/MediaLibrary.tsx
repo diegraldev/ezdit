@@ -40,8 +40,12 @@ import {
 } from './types';
 import { mediaAssetFromStored, mergeMediaAssets, releaseAssetUrls } from './urls';
 
+export type MediaLibraryStatus = 'restoring' | 'importing' | 'empty' | 'ready';
+
 interface MediaLibraryValue {
   assets: MediaAsset[];
+  /** Coarse state for the media bin's skeleton and empty presentation. */
+  status: MediaLibraryStatus;
   importing: boolean;
   selectedId: string | null;
   selectAsset: (id: string | null) => void;
@@ -176,6 +180,7 @@ function describeError(cause: unknown): string {
  */
 export function MediaLibraryProvider({ children }: { children: ReactNode }) {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [restoring, setRestoring] = useState(true);
   const [importingCount, setImportingCount] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -219,6 +224,8 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
         if (!cancelled) {
           toast.error('Media library could not be restored', storageErrorMessage(cause));
         }
+      } finally {
+        if (!cancelled) setRestoring(false);
       }
     })();
     return () => {
@@ -438,9 +445,18 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('ezdit:recording', onRecording);
   }, []);
 
-  const value = useMemo<MediaLibraryValue>(
-    () => ({
+  const value = useMemo<MediaLibraryValue>(() => {
+    const status: MediaLibraryStatus =
+      importingCount > 0
+        ? 'importing'
+        : restoring
+          ? 'restoring'
+          : assets.length === 0
+            ? 'empty'
+            : 'ready';
+    return {
       assets,
+      status,
       importing: importingCount > 0,
       selectedId,
       selectAsset,
@@ -448,18 +464,18 @@ export function MediaLibraryProvider({ children }: { children: ReactNode }) {
       openPicker,
       removeAsset,
       addVoiceover,
-    }),
-    [
-      addVoiceover,
-      assets,
-      importFiles,
-      importingCount,
-      openPicker,
-      removeAsset,
-      selectAsset,
-      selectedId,
-    ],
-  );
+    };
+  }, [
+    addVoiceover,
+    assets,
+    importFiles,
+    importingCount,
+    openPicker,
+    removeAsset,
+    restoring,
+    selectAsset,
+    selectedId,
+  ]);
 
   return (
     <MediaLibraryContext.Provider value={value}>
