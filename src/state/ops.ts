@@ -1,4 +1,13 @@
-import type { Clip, Keyframe, Project, Track, TrackKind, Transform } from './schema';
+import type {
+  Caption,
+  Clip,
+  Keyframe,
+  Project,
+  Track,
+  TrackKind,
+  Transform,
+  ZoomSegment,
+} from './schema';
 
 /** Shortest clip we allow after a split or trim, in seconds. */
 export const MIN_CLIP_DURATION = 0.05;
@@ -456,4 +465,25 @@ export function duplicateClip(project: Project, clipId: string): Project {
   };
   const clips = sortedClips(reconcileCrossfades([...track.clips, copy]));
   return withTrack(project, track.id, () => ({ ...track, clips }));
+}
+
+/** Replace the Effects-lane zoom blocks. Additive op for the shell inspector. */
+export function setProjectZooms(project: Project, zooms: ZoomSegment[]): Project {
+  return { ...project, zooms, updatedAt: new Date().toISOString() };
+}
+
+/** Patch one caption in place, preserving word timings supplied by the editor. */
+export function updateCaption(
+  project: Project,
+  captionId: string,
+  patch: Partial<Caption>,
+): Project {
+  if (!project.captions.some((caption) => caption.id === captionId)) return project;
+  return {
+    ...project,
+    captions: project.captions.map((caption) =>
+      caption.id === captionId ? { ...caption, ...patch } : caption,
+    ),
+    updatedAt: new Date().toISOString(),
+  };
 }

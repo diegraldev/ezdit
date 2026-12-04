@@ -14,18 +14,22 @@ import {
   setClipFades,
   setClipTransform,
   setClipVolume,
+  setProjectZooms,
   splitClip,
   trimClip,
+  updateCaption,
   updateClip,
   updateTrack,
 } from './ops';
 import {
+  type Caption,
   type Clip,
   createDemoProject,
   type Project,
   type Track,
   type TrackKind,
   type Transform,
+  type ZoomSegment,
 } from './schema';
 
 const HISTORY_LIMIT = 100;
@@ -68,6 +72,8 @@ export interface ProjectStore {
   updateTrack: (trackId: string, patch: Partial<Pick<Track, 'name' | 'muted' | 'locked'>>) => void;
   updateBackground: (patch: Partial<Project['background']>) => void;
   renameProject: (name: string) => void;
+  setProjectZooms: (zooms: ZoomSegment[]) => void;
+  updateCaption: (captionId: string, patch: Partial<Caption>) => void;
 
   /** Replace the document (open/create) and drop history. */
   loadProject: (project: Project) => void;
@@ -157,6 +163,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         background: { ...project.background, ...patch },
         updatedAt: new Date().toISOString(),
       })),
+
+    setProjectZooms: (zooms) => commit((project) => setProjectZooms(project, zooms)),
+
+    updateCaption: (captionId, patch) =>
+      commit((project) => updateCaption(project, captionId, patch)),
 
     renameProject: (name) => {
       const trimmed = name.trim();
