@@ -1,4 +1,3 @@
-import type { ZoomFocus, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
 import {
   moveClip as moveClipOne,
   removeClip as removeClipOne,
@@ -11,6 +10,8 @@ import {
   findTrackOfClip,
   type Project,
   type Track,
+  type ZoomSegment,
+  type ZoomSpotlight,
 } from '@/state/schema';
 
 /**
@@ -25,7 +26,9 @@ import {
  * round-trip; they should become first-class in `src/state/schema.ts` later.
  */
 
-export type { ZoomFocus, ZoomSegment, ZoomSpotlight } from '@/engine/autoedit/types';
+export type { ZoomSegment, ZoomSpotlight } from '@/state/schema';
+/** The focus block lives inside `ZoomSegment`; alias it for the lane API. */
+export type ZoomFocus = ZoomSegment['focus'];
 
 export interface TrackExtras {
   solo?: boolean;
