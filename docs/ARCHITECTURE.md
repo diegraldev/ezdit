@@ -303,6 +303,8 @@ never touches React. Preview, export and thumbnails therefore share the same val
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `planAutoZoom(track, opts)`                                   | Click cluster → editable `ZoomSegment[]` + sampled `CameraKeyframe[]`.                              |
 | `buildZoomSegments` / `buildCameraKeyframes`                  | The separate halves, for the Effects lane and precomputed render tracks.                            |
+| `zoomSegmentsForClip(clip, track, opts)`                      | Remap planner blocks from recording time onto one clip's visible timeline window.                   |
+| `applyAutoZoomToProject(project, clipId, track, opts)`        | Pure append/replace of those blocks in `Project.zooms`; returns `{ project, added }`.               |
 | `cameraAt(segments, track, t, opts)`                          | Camera `{ scale, cx, cy, velocity, spotlight }` at any `t` from the current (user-edited) segments. |
 | `buildCursorPath` / `sampleCursor`                            | Offline spring-smoothed cursor, sampled at any `t`; `idleHide`, shape and velocity included.        |
 | `buildClickEffects` / `cursorMotionBlur` / `cursorAppearance` | Ripple + squash timing, velocity-gated blur, sprite size/hotspot.                                   |
@@ -316,6 +318,15 @@ feather }` and `ease` (`spring` by default). `focus.mode: 'auto'` follows the sm
 `'fixed'` stays on `x/y`; spotlight intensity ramps with the same zoom envelope. `cameraAt` is a
 pure function of `t`, so seeking is exact. Pass a prebuilt `cursorPath` and a reused `out` state
 when sampling per frame; otherwise it builds the path on demand.
+
+Clips can start later on the timeline and trim into their source. `zoomSegmentsForClip` builds the
+planner segments, offsets them by `clip.start - clip.sourceIn`, drops blocks outside
+`[clip.start, clip.start + clip.duration)`, clamps partially visible ones and preserves focus,
+spotlight, ease and click counts. `applyAutoZoomToProject` appends the result to `Project.zooms`,
+or replaces only that clip's auto blocks with `replaceExisting`; value-identical blocks are
+skipped and user blocks are never modified. It returns `{ project, added }` so the caller can
+report "N zooms added". Generated ids are namespaced by clip, so two clips from the same recording
+carry independent blocks.
 
 The speed map is the only time mapping: `sourceToOutput` for video/audio, `outputToSource` for
 editing on the compressed timeline, and `speedAt` for UI labels. Never advance speed physics in
