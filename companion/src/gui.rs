@@ -18,7 +18,7 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 use crate::assets;
 use crate::backend;
-use crate::hub::Hub;
+use crate::hub::{ConnectionState, Hub};
 use crate::platform;
 
 const EDITOR_URL: &str = platform::EDITOR_URL;
@@ -38,7 +38,7 @@ const PILL_LISTEN: egui::Color32 = egui::Color32::from_rgb(0x18, 0x23, 0x28);
 const PILL_CONNECTED: egui::Color32 = egui::Color32::from_rgb(0x24, 0x23, 0x1d);
 const PILL_ERROR: egui::Color32 = egui::Color32::from_rgb(0x2c, 0x1e, 0x1a);
 
-const MENU_SHOW: &str = "show";
+const MENU_TOGGLE: &str = "toggle";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
 
@@ -82,6 +82,12 @@ impl Controller {
 
     pub fn quitting(&self) -> bool {
         self.quitting.load(Ordering::SeqCst)
+    }
+
+    /// Whether the panel is currently the visible interface. The tray menu uses
+    /// this to swap its label between Show status and Hide status.
+    pub fn is_visible(&self) -> bool {
+        self.visible.load(Ordering::SeqCst)
     }
 
     pub fn stop(&self) {
@@ -146,6 +152,9 @@ impl Controller {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             ctx.request_repaint();
         }
+        // Drop the context now so a Show that arrives while the window is
+        // still tearing down queues a wake instead of poking a closing window.
+        self.clear_context();
     }
 
     pub fn toggle(&self) {
@@ -190,7 +199,6 @@ pub fn run(launch: Launch, wake_rx: mpsc::Receiver<Wake>) -> Result<(), String> 
 
     #[cfg(target_os = "linux")]
     spawn_tray_thread(launch.controller.clone());
-    spawn_event_pump(launch.controller.clone());
 
     loop {
         let app_launch = launch.clone();
@@ -289,7 +297,7 @@ impl CompanionApp {
                 detail: "Starting the local bridge…".into(),
                 hint: None,
             },
-            Some(_) if self.launch.hub.connected_clients() > 0 => StatusView {
+            Some(_) if self.launch.hub.connection() == ConnectionState::Connected => StatusView {
                 status: Status::Connected,
                 detail: "Connected to the editor".into(),
                 hint: Some(if self.launch.hub.session_active() {
@@ -373,6 +381,7 @@ impl eframe::App for CompanionApp {
                 // Closing the window is the only reliable way to hide on
                 // Wayland; run() recreates it when Show is selected.
                 self.launch.controller.mark_hidden();
+                self.launch.controller.clear_context();
             }
         }
 
@@ -454,6 +463,15 @@ impl eframe::App for CompanionApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if quiet_button(ui, "Quit").clicked() {
                             self.launch.controller.quit();
+                        }
+                        ui.add_space(4.0);
+                        let label = if self.launch.controller.is_visible() {
+                            "Hide"
+                        } else {
+                            "Show"
+                        };
+                        if quiet_button(ui, label).clicked() {
+                            self.launch.controller.toggle();
                         }
                     });
                 });
@@ -571,51 +589,51 @@ fn show_panel_ctx(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
-fn spawn_event_pump(controller: Arc<Controller>) {
-    std::thread::spawn(move || loop {
-        if !controller.running() {
-            break;
-        }
-
-        while let Ok(event) = MenuEvent::receiver().try_recv() {
-            match event.id.as_ref() {
-                MENU_SHOW => controller.show(),
-                MENU_OPEN => {
-                    let _ = platform::open_url(EDITOR_URL);
-                }
-                MENU_QUIT => {
-                    controller.quit();
-                    return;
-                }
-                _ => {}
+fn poll_tray_events(controller: &Arc<Controller>) {
+    while let Ok(event) = MenuEvent::receiver().try_recv() {
+        match event.id.as_ref() {
+            MENU_TOGGLE => controller.toggle(),
+            MENU_OPEN => {
+                let _ = platform::open_url(EDITOR_URL);
             }
-        }
-
-        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            if matches!(
-                event,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                }
-            ) {
-                controller.toggle();
+            MENU_QUIT => {
+                controller.quit();
+                return;
             }
+            _ => {}
         }
+    }
 
-        std::thread::sleep(Duration::from_millis(80));
-    });
+    while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+        if matches!(
+            event,
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+        ) {
+            controller.toggle();
+        }
+    }
 }
 
-fn build_tray_icon() -> Result<tray_icon::TrayIcon, String> {
+fn toggle_label(visible: bool) -> &'static str {
+    if visible {
+        "Hide status"
+    } else {
+        "Show status"
+    }
+}
+
+fn build_tray_icon() -> Result<(tray_icon::TrayIcon, MenuItem), String> {
     let menu = Menu::new();
-    let show = MenuItem::with_id(MENU_SHOW, "Show status", true, None);
+    let toggle = MenuItem::with_id(MENU_TOGGLE, toggle_label(true), true, None);
     let open = MenuItem::with_id(MENU_OPEN, "Open ezdit", true, None);
     let separator = PredefinedMenuItem::separator();
     let quit = MenuItem::with_id(MENU_QUIT, "Quit", true, None);
     for item in [
-        &show as &dyn tray_icon::menu::IsMenuItem,
+        &toggle as &dyn tray_icon::menu::IsMenuItem,
         &separator,
         &open,
         &separator,
@@ -634,9 +652,10 @@ fn build_tray_icon() -> Result<tray_icon::TrayIcon, String> {
         .with_menu_on_left_click(false)
         .with_icon(icon);
 
-    builder
+    let tray = builder
         .build()
-        .map_err(|error| format!("cannot create the tray icon: {error}"))
+        .map_err(|error| format!("cannot create the tray icon: {error}"))?;
+    Ok((tray, toggle))
 }
 
 #[cfg(target_os = "linux")]
@@ -647,10 +666,24 @@ fn spawn_tray_thread(controller: Arc<Controller>) {
             return;
         }
         match build_tray_icon() {
-            Ok(_tray) => {
+            Ok((_tray, toggle)) => {
                 controller.set_tray_ready();
+                let pump = controller.clone();
                 // Menu callbacks are delivered by the GTK loop on this thread.
-                // The tray icon lives until the process exits.
+                // Poll them here so the Show/Hide label always matches the
+                // panel, and keep the tray icon alive until the process exits.
+                gtk::glib::timeout_add_local(Duration::from_millis(80), move || {
+                    if !pump.running() {
+                        gtk::main_quit();
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                    poll_tray_events(&pump);
+                    let label = toggle_label(pump.is_visible());
+                    if toggle.text() != label {
+                        toggle.set_text(label);
+                    }
+                    gtk::glib::ControlFlow::Continue
+                });
                 gtk::main();
             }
             Err(error) => controller.set_tray_error(error),
