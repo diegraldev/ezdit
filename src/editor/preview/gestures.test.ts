@@ -15,6 +15,7 @@ import {
   polygonsIntersect,
   readZooms,
   rectFromPoints,
+  resizeBubble,
   resizeTransform,
   rotateTransform,
   snapBounds,
@@ -351,5 +352,15 @@ describe('webcam bubble presets', () => {
     expect(rect.height).toBeCloseTo(360);
     expect(placed.width).toBe(240);
     expect(placed.scale).toBe(2);
+  });
+
+  it('quick-resizes around the centre', () => {
+    const resized = resizeBubble(make({ scale: 2 }), 0.5);
+    const rect = effectiveRect(resized);
+    expect(rect.width).toBeCloseTo(400);
+    expect(rect.height).toBeCloseTo(200);
+    expect(rect.x + rect.width / 2).toBeCloseTo(300);
+    expect(rect.y + rect.height / 2).toBeCloseTo(200);
+    expect(resized.width).toBeCloseTo(200);
   });
 });

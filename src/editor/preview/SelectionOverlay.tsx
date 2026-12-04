@@ -21,6 +21,7 @@ import {
   type ResizeHandle,
   readZooms,
   rectFromPoints,
+  resizeBubble,
   resizeTransform,
   rotateTransform,
   type Size,
@@ -401,8 +402,27 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
   const writeZoom = (next: ZoomSegment) => {
     const store = useProjectStore.getState();
     const current = readZooms(store.project);
+    const previous = current.find((candidate) => candidate.id === next.id);
+    if (
+      previous &&
+      Math.abs(previous.scale - next.scale) < 1e-4 &&
+      Math.abs(previous.focusX - next.focusX) < 1e-6 &&
+      Math.abs(previous.focusY - next.focusY) < 1e-6 &&
+      Math.abs(previous.start - next.start) < 1e-6 &&
+      Math.abs(previous.end - next.end) < 1e-6
+    ) {
+      return;
+    }
     const nextZooms = current.map((candidate) => (candidate.id === next.id ? next : candidate));
     useProjectStore.setState({ project: withZooms(store.project, nextZooms) });
+  };
+
+  const resizeSelectedBubble = (factor: number) => {
+    if (!primaryClip) return;
+    const store = useProjectStore.getState();
+    store.beginTransaction();
+    store.setClipTransform(primaryClip.id, resizeBubble(primaryClip.transform, factor));
+    store.commitTransaction();
   };
 
   const applyBubblePreset = (corner: BubbleCorner) => {
@@ -648,12 +668,18 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
   };
 
   const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!zoom) return;
-    const scale = zoomScaleFromWheel(zoom.scale, event.deltaY);
-    if (scale === zoom.scale) return;
-    const focus = clampZoomFocus({ x: zoom.focusX, y: zoom.focusY }, scale, project.canvas);
-    const next: ZoomSegment = { ...zoom, scale, focusX: focus.x, focusY: focus.y };
+    if (!zoomId) return;
     const store = useProjectStore.getState();
+    const current = readZooms(store.project).find((candidate) => candidate.id === zoomId);
+    if (!current) return;
+    const scale = zoomScaleFromWheel(current.scale, event.deltaY);
+    if (scale === current.scale) return;
+    const focus = clampZoomFocus(
+      { x: current.focusX, y: current.focusY },
+      scale,
+      store.project.canvas,
+    );
+    const next: ZoomSegment = { ...current, scale, focusX: focus.x, focusY: focus.y };
     if (!wheelOpenRef.current) {
       store.beginTransaction();
       wheelOpenRef.current = true;
@@ -837,6 +863,25 @@ export function SelectionOverlay({ viewport }: SelectionOverlayProps) {
           <span className="text-[10px] font-medium tracking-[0.14em] text-zinc-500 uppercase">
             Bubble
           </span>
+          <button
+            type="button"
+            title="Make the webcam bubble smaller"
+            aria-label="Make the webcam bubble smaller"
+            onClick={() => resizeSelectedBubble(0.82)}
+            className="grid size-6 place-items-center rounded-full text-sm text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            title="Make the webcam bubble larger"
+            aria-label="Make the webcam bubble larger"
+            onClick={() => resizeSelectedBubble(1.22)}
+            className="grid size-6 place-items-center rounded-full text-sm text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            +
+          </button>
+          <span className="mx-0.5 h-4 w-px bg-white/10" />
           {BUBBLE_CORNERS.map((corner) => (
             <button
               key={corner}

@@ -545,3 +545,19 @@ export function placeBubble(
     y: preset.y + preset.height / 2 - transform.height / 2,
   };
 }
+
+/** Quick-resize a bubble around its centre (webcam size presets). */
+export function resizeBubble(transform: Transform, factor: number): Transform {
+  const scale = safeScale(transform);
+  const center = clipCenter(transform);
+  const rect = effectiveRect(transform);
+  const width = Math.max(MIN_SIZE, rect.width * factor);
+  const height = Math.max(MIN_SIZE, rect.height * factor);
+  return {
+    ...transform,
+    x: center.x - width / 2 / scale,
+    y: center.y - height / 2 / scale,
+    width: width / scale,
+    height: height / scale,
+  };
+}
