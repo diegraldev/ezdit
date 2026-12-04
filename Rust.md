@@ -915,7 +915,7 @@ PR: <URL>
 | T2.5W | todo  |                 |                                                                                     |
 | T2.6a | todo  |                 |                                                                                     |
 | T2.6b | todo  |                 |                                                                                     |
-| T3.1  | todo  |                 |                                                                                     |
+| T3.1  | done  | #71 (`f82d7aa`) | Rune shell, 12 ui/ primitives, Geist+Lucide, Cmd+K, headless 1440/1280, <500ms      |
 | T3.2  | todo  |                 |                                                                                     |
 | T3.3  | todo  |                 |                                                                                     |
 | T3.4  | todo  |                 |                                                                                     |
