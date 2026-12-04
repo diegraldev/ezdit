@@ -1,0 +1,54 @@
+[package]
+name = "spike-s2-capture-macos"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+description = "S2-M spike: ScreenCaptureKit screen + system audio + mic to fragmented MP4"
+license = "MIT"
+
+# Standalone workspace on purpose: spike code is throwaway and must never leak
+# into the shipped workspace (root Cargo.toml / Cargo.lock stay untouched).
+[workspace]
+
+[dependencies]
+thiserror = "2.0.21"
+
+# objc2 only exists on Apple targets. On Linux the crate compiles and tests the
+# pure modules; every ScreenCaptureKit / AVFoundation call is cfg-gated behind
+# `target_os = "macos"` in src/macos/.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3", features = [
+  "AVAssetWriter",
+  "AVAssetWriterInput",
+  "AVMediaFormat",
+  "AVVideoSettings",
+  "objc2-core-media",
+] }
+objc2-avf-audio = { version = "0.3", features = ["AVAudioSettings"] }
+objc2-core-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-foundation = { version = "0.3", features = [
+  "NSArray",
+  "NSDictionary",
+  "NSError",
+  "NSString",
+  "NSURL",
+  "NSValue",
+] }
+objc2-screen-capture-kit = { version = "0.3", features = [
+  "SCShareableContent",
+  "SCStream",
+] }
+
+[lints.rust]
+unsafe_code = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
