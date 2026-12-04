@@ -1,7 +1,8 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { publicAsset } from '@/app/assetUrl';
 
-const WASM_PATH = '/models/mediapipe/wasm';
-const MODEL_PATH = '/models/mediapipe/selfie_multiclass_256x256.tflite';
+const WASM_PATH = publicAsset('models/mediapipe/wasm');
+const MODEL_PATH = publicAsset('models/mediapipe/selfie_multiclass_256x256.tflite');
 
 export interface WebcamMatte {
   width: number;

@@ -1,10 +1,11 @@
+import { publicAsset } from '@/app/assetUrl';
 import type { Caption } from '@/state/schema';
 import { type CaptionLayoutOptions, layoutCaptions } from './captionLayout';
 import type { TranscribeWorkerRequest, TranscribeWorkerResponse } from './messages';
 import type { TranscribeOptions, Transcript } from './types';
 
 export const DEFAULT_WHISPER_MODEL = 'onnx-community/whisper-base_timestamped';
-export const DEFAULT_LOCAL_MODEL_PATH = '/models/transformers/';
+export const DEFAULT_LOCAL_MODEL_PATH = publicAsset('models/transformers/');
 
 /** Common Whisper language codes. Any ISO code the model supports is accepted. */
 export const WHISPER_LANGUAGES: ReadonlyArray<{ code: string; name: string }> = [

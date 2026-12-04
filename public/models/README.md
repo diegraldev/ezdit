@@ -54,8 +54,9 @@ curl -L -o public/models/mediapipe/selfie_multiclass_256x256.tflite \
   https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite
 ```
 
-The default paths are `/models/mediapipe/wasm` and
-`/models/mediapipe/selfie_multiclass_256x256.tflite`; override them with
+The editor is served from `/editor/`, so the default URLs are
+`/editor/models/mediapipe/wasm` and
+`/editor/models/mediapipe/selfie_multiclass_256x256.tflite`; override them with
 `createMatteProcessor({ wasmPath, modelPath })`.
 
 ## Whisper (transformers.js)
@@ -76,7 +77,7 @@ above and call:
 ```ts
 await transcribeAudio(audio, sampleRate, {
   allowRemoteModels: false,
-  localModelPath: '/models/transformers/',
+  localModelPath: '/editor/models/transformers/',
   language: 'en', // or omit / 'auto'
 });
 ```

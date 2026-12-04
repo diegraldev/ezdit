@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test('autosaved edits survive a reload', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
 
   await page.getByRole('button', { name: 'Background', exact: true }).click();
   const midnight = page.getByRole('button', { name: 'Midnight background' });
@@ -22,7 +22,7 @@ test('autosaved edits survive a reload', async ({ page }) => {
 });
 
 test('restores the last project after reload and creates fresh documents', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
 
   const trigger = page.getByRole('button', { name: 'Project: Demo — Ship faster' });
   await expect(trigger).toBeVisible();
@@ -49,7 +49,7 @@ test('restores the last project after reload and creates fresh documents', async
 });
 
 test('project menu lists recent documents and switches between them', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
   await page.getByRole('button', { name: 'Project: Demo — Ship faster' }).click();
 
   const current = page.getByRole('button', { name: 'Open Demo — Ship faster' });

@@ -9,7 +9,7 @@ const PNG = Buffer.from(
 test('imports media, inserts it on the timeline and restores the bin after reload', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect(page.getByTestId('media-bin')).toBeVisible();
 
   await page.locator('input[type="file"]').setInputFiles({

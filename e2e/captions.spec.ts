@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('caption generator opens from the lane and explains a silent timeline', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect(page.getByTestId('timeline')).toBeVisible();
 
   await page.getByRole('button', { name: 'Generate captions from audio' }).first().click();
@@ -17,6 +17,6 @@ test('caption generator opens from the lane and explains a silent timeline', asy
 });
 
 test('the sample project is labelled and explains how to start', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor/');
   await expect(page.getByTestId('media-bin')).toContainText('The sample is built in');
 });

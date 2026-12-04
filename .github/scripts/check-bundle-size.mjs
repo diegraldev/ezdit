@@ -41,7 +41,7 @@ rows.sort((a, b) => b.gzip - a.gzip);
 
 const indexHtml = rows.find((row) => row.file === 'index.html');
 const html = indexHtml ? await readFile(path.join(distDir, indexHtml.file), 'utf8') : '';
-const entryMatch = html.match(/<script[^>]+src="\/?(assets\/[^"]+\.js)"[^>]*>/);
+const entryMatch = html.match(/<script[^>]+src="[^"]*?(assets\/[^"]+\.js)"[^>]*>/);
 const entryFile = entryMatch?.[1];
 
 const jsRows = rows.filter((row) => row.file.endsWith('.js'));

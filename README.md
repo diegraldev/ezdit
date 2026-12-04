@@ -27,21 +27,27 @@
 
 ```bash
 pnpm install
-pnpm dev          # http://localhost:5173
+pnpm dev          # editor at http://localhost:5173/editor/
+pnpm dev:landing  # landing at http://localhost:5173/
+pnpm preview      # both at http://localhost:4173/
 ```
 
-Requires Node 22.12+ and pnpm 11.
+Requires Node 22.12+ and pnpm 11. The marketing page lives at `/`; the editor lives at
+`/editor/`. See [docs/LANDING.md](docs/LANDING.md) for the routing contract and design notes.
 
-| Command          | What it does                           |
-| ---------------- | -------------------------------------- |
-| `pnpm dev`       | Vite dev server with COOP/COEP headers |
-| `pnpm build`     | Typecheck, then production build + PWA |
-| `pnpm preview`   | Serve the production build             |
-| `pnpm typecheck` | `tsc --noEmit`                         |
-| `pnpm lint`      | Biome lint + format check              |
-| `pnpm format`    | Biome auto-format                      |
-| `pnpm test`      | Vitest unit tests                      |
-| `pnpm test:e2e`  | Playwright smoke tests                 |
+| Command              | What it does                                  |
+| -------------------- | --------------------------------------------- |
+| `pnpm dev`           | Editor dev server with COOP/COEP headers      |
+| `pnpm dev:landing`   | Landing dev server (no editor)                |
+| `pnpm build`         | Typecheck, build the editor, then the landing |
+| `pnpm build:editor`  | Typecheck + editor build only                 |
+| `pnpm build:landing` | Landing build only                            |
+| `pnpm preview`       | Serve the combined production build           |
+| `pnpm typecheck`     | `tsc --noEmit`                                |
+| `pnpm lint`          | Biome lint + format check                     |
+| `pnpm format`        | Biome auto-format                             |
+| `pnpm test`          | Vitest unit tests                             |
+| `pnpm test:e2e`      | Playwright smoke tests                        |
 
 ## Desktop mouse companion
 
