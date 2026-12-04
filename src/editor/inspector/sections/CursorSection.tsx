@@ -86,7 +86,7 @@ export function CursorSection({ clip, defaultOpen = true }: { clip: Clip; defaul
 
   return (
     <InspectorSection
-      title="Cursor & clicks"
+      title="Cursor"
       icon={MousePointer2}
       defaultOpen={defaultOpen}
       dirty={effects.motionBlur !== 0}

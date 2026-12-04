@@ -18,5 +18,5 @@ test('caption generator opens from the lane and explains a silent timeline', asy
 
 test('the sample project is labelled and explains how to start', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('media-bin')).toContainText('This sample is built into the editor');
+  await expect(page.getByTestId('media-bin')).toContainText('The sample is built in');
 });

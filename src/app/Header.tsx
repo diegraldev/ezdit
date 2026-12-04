@@ -62,6 +62,7 @@ export function Header({
   const redo = useProjectStore((state) => state.redo);
   const saveStatus = useProjectStore((state) => state.saveStatus);
   const saveError = useProjectStore((state) => state.saveError);
+  const isSample = useProjectStore((state) => state.project.id === DEMO_PROJECT_ID);
   const platform = detectPlatform();
 
   const save = saveStatusCopy(saveStatus);
@@ -77,9 +78,7 @@ export function Header({
         </span>
         <ChevronRight className="hidden size-3 shrink-0 text-ghost sm:block" aria-hidden />
         <ProjectMenu />
-        {project.id === DEMO_PROJECT_ID ? (
-          <Badge className="hidden shrink-0 md:inline-flex">Sample</Badge>
-        ) : null}
+        {isSample ? <Badge className="hidden shrink-0 md:inline-flex">Sample</Badge> : null}
       </div>
 
       {saveStatus !== 'idle' ? (

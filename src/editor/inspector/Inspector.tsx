@@ -324,21 +324,31 @@ export function Inspector({
             {segment ? <ZoomSegmentSection project={project} segment={segment} /> : null}
             <ProjectSection project={project} />
             <BackgroundSection project={project} defaultOpen={false} />
-            <AdvancedGroup key="project-advanced" count={2}>
+            <AdvancedGroup key="project-advanced" count={captionId ? 1 : 2}>
               <BlurSection
                 project={project}
                 selectedId={selectedBlurId}
                 onSelect={onSelectBlur}
                 defaultOpen={false}
               />
+              {captionId ? null : (
+                <CaptionsSection
+                  project={project}
+                  selectedCaptionId={captionId}
+                  onSelectCaption={selectCaption}
+                  onGenerateCaptions={onGenerateCaptions}
+                  defaultOpen={false}
+                />
+              )}
+            </AdvancedGroup>
+            {captionId ? (
               <CaptionsSection
                 project={project}
                 selectedCaptionId={captionId}
                 onSelectCaption={selectCaption}
                 onGenerateCaptions={onGenerateCaptions}
-                defaultOpen={false}
               />
-            </AdvancedGroup>
+            ) : null}
           </>
         )}
       </div>
