@@ -9,18 +9,18 @@ import { cn } from '@/ui/cn';
 import { EmptyHint, InspectorLabel, InspectorSection, SectionNote } from '../InspectorSection';
 import { createZoomSegment } from '../zoomSegments';
 
-function PlayheadTime() {
+function PlayheadTime({ fps }: { fps: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const update = () => {
-      if (ref.current) ref.current.textContent = formatTimecode(transport.time, true);
+      if (ref.current) ref.current.textContent = formatTimecode(transport.time, fps);
     };
     update();
     return transport.subscribe(update);
-  }, []);
+  }, [fps]);
   return (
     <span ref={ref} className="font-mono text-[10.5px] tabular-nums text-faint">
-      00:00.00
+      00:00:00:00
     </span>
   );
 }
@@ -90,7 +90,7 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
     >
       <div className="flex h-7 items-center justify-between text-[10.5px] text-faint">
         <span>Playhead</span>
-        <PlayheadTime />
+        <PlayheadTime fps={project.canvas.fps} />
       </div>
 
       <div className="space-y-1.5">
@@ -119,7 +119,7 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
                 )}
               >
                 <span className="font-mono text-[10px] tabular-nums text-faint">
-                  {formatTimecode(segment.start, true)}
+                  {formatTimecode(segment.start, project.canvas.fps)}
                 </span>
                 <span className="ml-auto font-mono text-[10.5px] text-accent">
                   ×{segment.scale.toFixed(2)}
@@ -159,7 +159,7 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
                   className="shrink-0 rounded-xs font-mono text-[10px] tabular-nums text-muted outline-none transition-colors hover:text-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-sunken"
                   title="Seek to keyframe"
                 >
-                  {formatTimecode(frame.time, true)}
+                  {formatTimecode(frame.time, project.canvas.fps)}
                 </button>
                 <div className="ml-auto w-[64px] shrink-0">
                   <NumberScrub
@@ -168,7 +168,7 @@ export function ZoomSection({ clip, project, selectedZoomId, onSelectZoom }: Zoo
                     max={500}
                     step={5}
                     suffix="%"
-                    aria-label={`Zoom at ${formatTimecode(frame.time, true)}`}
+                    aria-label={`Zoom at ${formatTimecode(frame.time, project.canvas.fps)}`}
                     onValueChange={(value) => updateValue(frame.time, value / 100)}
                   />
                 </div>

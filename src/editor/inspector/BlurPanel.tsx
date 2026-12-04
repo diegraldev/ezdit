@@ -22,6 +22,8 @@ export interface BlurPanelProps {
   onGestureEnd?: () => void;
   /** Canvas aspect used by the positioning pad (defaults to 16:9). */
   aspect?: number;
+  /** Project frame rate for timecode; defaults to 60. */
+  fps?: number;
   /** Controlled selection; falls back to local state and the first block. */
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
@@ -50,6 +52,7 @@ export function BlurPanel({
   onGestureStart,
   onGestureEnd,
   aspect = 16 / 9,
+  fps = 60,
   selectedId,
   onSelect,
 }: BlurPanelProps) {
@@ -197,7 +200,7 @@ export function BlurPanel({
                       Blur {index + 1}
                     </span>
                     <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-faint">
-                      {formatTimecode(block.start, true)} · {block.duration.toFixed(1)}s
+                      {formatTimecode(block.start, fps)} · {block.duration.toFixed(1)}s
                     </span>
                   </button>
                   <IconButton
@@ -349,8 +352,8 @@ export function BlurPanel({
               <div className="mb-1.5 flex h-7 items-center justify-between">
                 <InspectorLabel>Timing</InspectorLabel>
                 <span className="font-mono text-[10px] tabular-nums text-faint">
-                  {formatTimecode(selected.start, true)} →{' '}
-                  {formatTimecode(selected.start + selected.duration, true)}
+                  {formatTimecode(selected.start, fps)} →{' '}
+                  {formatTimecode(selected.start + selected.duration, fps)}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">

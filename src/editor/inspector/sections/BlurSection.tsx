@@ -24,6 +24,7 @@ export function BlurSection({
       blocks={project.blurs ?? []}
       duration={projectDuration(project)}
       aspect={project.canvas.width / project.canvas.height}
+      fps={project.canvas.fps}
       selectedId={selectedId}
       onSelect={onSelect}
       onChange={setProjectBlurs}

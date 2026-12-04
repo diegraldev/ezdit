@@ -21,10 +21,12 @@ interface CaptionsSectionProps {
 function CaptionRow({
   caption,
   selected,
+  fps,
   onSelect,
 }: {
   caption: Caption;
   selected: boolean;
+  fps: number;
   onSelect: () => void;
 }) {
   return (
@@ -40,7 +42,7 @@ function CaptionRow({
       )}
     >
       <span className="shrink-0 font-mono text-[10px] tabular-nums text-faint">
-        {formatTimecode(caption.start)}
+        {formatTimecode(caption.start, fps)}
       </span>
       <span className="min-w-0 flex-1 truncate text-[11px] leading-4 text-ink">{caption.text}</span>
     </button>
@@ -127,6 +129,7 @@ export function CaptionsSection({
                 key={caption.id}
                 caption={caption}
                 selected={caption.id === active?.id}
+                fps={project.canvas.fps}
                 onSelect={() => {
                   onSelectCaption?.(caption.id);
                   transport.seek(caption.start);
@@ -140,7 +143,8 @@ export function CaptionsSection({
               <div className="flex h-7 items-center justify-between text-[10.5px] text-faint">
                 <span>Selected caption</span>
                 <span className="font-mono tabular-nums">
-                  {formatTimecode(active.start, true)} → {formatTimecode(active.end, true)}
+                  {formatTimecode(active.start, project.canvas.fps)} →{' '}
+                  {formatTimecode(active.end, project.canvas.fps)}
                 </span>
               </div>
 
