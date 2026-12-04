@@ -18,6 +18,7 @@ import { cn } from '@/ui/cn';
 import { AppearanceSection } from './sections/AppearanceSection';
 import { AudioSection } from './sections/AudioSection';
 import { BackgroundSection } from './sections/BackgroundSection';
+import { BlurSection } from './sections/BlurSection';
 import { CaptionsSection } from './sections/CaptionsSection';
 import { CursorSection } from './sections/CursorSection';
 import { ProjectSection } from './sections/ProjectSection';
@@ -45,6 +46,9 @@ export interface InspectorProps {
   selectedCaptionId?: string | null;
   onSelectCaption?: (id: string | null) => void;
   onGenerateCaptions?: () => void;
+  /** Selected blur/redaction block in the Inspector section. */
+  selectedBlurId?: string | null;
+  onSelectBlur?: (id: string | null) => void;
   /** WS-6 hooks the preview reticle picker into this callback. */
   onRequestFocusPoint?: (request: FocusPointRequest) => void;
 }
@@ -57,6 +61,8 @@ export function Inspector({
   selectedCaptionId,
   onSelectCaption,
   onGenerateCaptions,
+  selectedBlurId,
+  onSelectBlur,
   onRequestFocusPoint,
 }: InspectorProps) {
   const project = useProjectStore((state) => state.project);
@@ -197,6 +203,7 @@ export function Inspector({
             ) : null}
             <ProjectSection project={project} />
             <BackgroundSection project={project} />
+            <BlurSection project={project} selectedId={selectedBlurId} onSelect={onSelectBlur} />
             <CaptionsSection
               project={project}
               selectedCaptionId={captionId}

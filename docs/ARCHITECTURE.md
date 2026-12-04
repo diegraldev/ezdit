@@ -49,6 +49,7 @@ Project {
   tracks: Track[]
   captions: Caption[]
   zooms?: ZoomSegment[]          // Effects lane; additive
+  blurs?: BlurBlock[]            // Timeline redaction blocks; additive
 }
 
 Track { id, kind: 'video' | 'audio', name, muted, locked, clips: Clip[] }
@@ -251,6 +252,12 @@ place, so steady-state frames allocate nothing. The stable math lives in `math.t
    motion blur along the camera velocity (gated below 0.5 px/frame, capped at 16 px). When a
    spotlight is active, the same pass samples 8 taps outside the focus SDF, blurs and dims that
    region, and keeps the focus area sharp. A still camera with no spotlight skips both tap loops.
+5. **Redaction blocks**: each active `Project.blurs` entry captures only its rotated AABB into a
+   512 px scratch target at a strength-derived resolution, runs one horizontal and one vertical
+   9-tap Gaussian, then composites through the rounded, feathered SDF mask. Up to 8 blocks per
+   frame, two scratch textures total, zero per-frame allocations. The same pass runs in preview and
+   export. Follow modes (`fixed`, `cursor`, `zoom`) only move the centre; `cursor` uses
+   `RenderOptions.cursor`, an already-smoothed normalized pointer.
 
 Textures live in a per-asset cache (`texture.ts`). A texture is uploaded only when the frame source
 reports a new frame identity; one upload per changed frame, no intermediate canvas. Targets are
@@ -265,6 +272,11 @@ steady-state loop.
   `Clip.frame?: DeviceFrame`.
 - `Project.zooms` uses the canonical `ZoomSegment` type from `engine/autoedit/types`; there is no
   second renderer-only zoom type.
+- `Project.blurs?: BlurBlock[]` stores timeline redaction blocks. A block carries `start`,
+  `duration`, a normalized centre/size, rotation, strength, feather, corner radius, `follow`
+  (`fixed | cursor | zoom`) and an optional entry/exit `fade`. `engine/effects/blur.ts` resolves a
+  block to pixels deterministically; `engine/effects/blurOps.ts` has pure add/update/remove helpers
+  for the store.
 
 They are all optional; existing projects render unchanged with linear gradients, no crop, no mask or
 frame, and a size-derived soft shadow.

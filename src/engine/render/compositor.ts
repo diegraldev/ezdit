@@ -1,4 +1,13 @@
+import {
+  type BlurBounds,
+  type BlurContext,
+  type BlurSample,
+  MAX_BLUR_BLOCKS,
+  writeBlurBounds,
+  writeBlurSample,
+} from '@/engine/effects/blur';
 import type { Project } from '@/state/schema';
+import { BlurPass, type BlurPassInput } from './blurPass';
 import { hexToRgb } from './color';
 import {
   bindTarget,
@@ -135,6 +144,28 @@ export class Compositor {
   private readonly cropScratch = { x: 0, y: 0, width: 1, height: 1 };
   private readonly uvScratch: UvRect = { x: 0, y: 0, width: 1, height: 1 };
   private readonly blurScratch = { u: 0, v: 0, strength: 0 };
+  private readonly blurSample: BlurSample = {
+    active: false,
+    opacity: 0,
+    centerX: 0,
+    centerY: 0,
+    halfWidth: 0,
+    halfHeight: 0,
+    rotation: 0,
+    radius: 0,
+    feather: 0,
+    strength: 0,
+  };
+  private readonly blurBounds: BlurBounds = { x: 0, y: 0, width: 0, height: 0 };
+  private readonly blurClip: BlurBounds = { x: 0, y: 0, width: 0, height: 0 };
+  private blurInput: BlurPassInput | null = null;
+  private readonly blurContext: BlurContext = {
+    width: 1,
+    height: 1,
+    cursor: null,
+    zoomFocus: { x: 0.5, y: 0.5 },
+  };
+  private blurPass: BlurPass | null = null;
   private sceneTarget: RenderTarget | null = null;
   private blurTargets: RenderTarget[] = [];
   private width = 1;
@@ -489,6 +520,104 @@ export class Compositor {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
+  /**
+   * Composite timeline blur / redaction blocks over the presented frame. Each
+   * block captures only its AABB at a strength-derived resolution, runs a
+   * separable two-pass Gaussian, then blends back through the rounded mask.
+   */
+  private drawBlurBlocks(
+    scene: Scene,
+    project: Project,
+    time: number,
+    viewport: Viewport,
+    cursor: RenderOptions['cursor'],
+  ): void {
+    const blocks = Array.isArray(project.blurs) ? project.blurs : null;
+    if (!blocks || blocks.length === 0 || !this.sceneTarget) return;
+
+    const scale = viewport.scale * this.dpr;
+    const offsetX = viewport.offsetX * this.dpr;
+    const offsetY = viewport.offsetY * this.dpr;
+    const canvasWidth = Math.max(1, project.canvas.width);
+    const canvasHeight = Math.max(1, project.canvas.height);
+    const context = this.blurContext;
+    context.width = canvasWidth;
+    context.height = canvasHeight;
+    context.cursor = cursor ?? null;
+    const zoomFocus = context.zoomFocus;
+    if (zoomFocus) {
+      zoomFocus.x = scene.camera.centerX / canvasWidth;
+      zoomFocus.y = scene.camera.centerY / canvasHeight;
+    }
+
+    let drawn = 0;
+    for (const block of blocks) {
+      if (drawn >= MAX_BLUR_BLOCKS) break;
+      if (!block) continue;
+      const sample = writeBlurSample(this.blurSample, block, time, context);
+      if (!sample.active || sample.opacity <= 0.001) continue;
+
+      const centerX = offsetX + sample.centerX * scale;
+      const centerY = offsetY + sample.centerY * scale;
+      const halfWidth = sample.halfWidth * scale;
+      const halfHeight = sample.halfHeight * scale;
+      const feather = sample.feather * scale;
+      const radius = sample.radius * scale;
+      if (halfWidth < 1 || halfHeight < 1) continue;
+
+      const bounds = writeBlurBounds(
+        this.blurBounds,
+        centerX,
+        centerY,
+        halfWidth,
+        halfHeight,
+        sample.rotation,
+        feather + 2,
+      );
+      const clip = this.blurClip;
+      clip.x = Math.max(0, bounds.x);
+      clip.y = Math.max(0, bounds.y);
+      clip.width = Math.min(this.width, bounds.x + bounds.width) - clip.x;
+      clip.height = Math.min(this.height, bounds.y + bounds.height) - clip.y;
+      if (clip.width < 2 || clip.height < 2) continue;
+
+      if (!this.blurPass) this.blurPass = new BlurPass(this.gl);
+      if (!this.blurInput) {
+        this.blurInput = {
+          source: this.sceneTarget.texture,
+          bounds,
+          clip,
+          centerX: 0,
+          centerY: 0,
+          halfWidth: 0,
+          halfHeight: 0,
+          rotation: 0,
+          feather: 0,
+          radius: 0,
+          strength: 0,
+          opacity: 0,
+          width: this.width,
+          height: this.height,
+        };
+      }
+      const input = this.blurInput;
+      input.source = this.sceneTarget.texture;
+      input.centerX = centerX;
+      input.centerY = centerY;
+      input.halfWidth = halfWidth;
+      input.halfHeight = halfHeight;
+      input.rotation = sample.rotation;
+      input.feather = feather;
+      input.radius = radius;
+      input.strength = sample.strength;
+      input.opacity = sample.opacity;
+      input.width = this.width;
+      input.height = this.height;
+      this.blurPass.draw(input);
+      drawn += 1;
+    }
+  }
+
   private present(scene: Scene, viewport: Viewport, project: Project): void {
     const gl = this.gl;
     if (!this.sceneTarget) return;
@@ -550,6 +679,7 @@ export class Compositor {
 
     bindTarget(gl, null, this.width, this.height);
     this.present(scene, viewport, project);
+    this.drawBlurBlocks(scene, project, time, viewport, options?.cursor);
   }
 
   dispose(): void {
@@ -558,6 +688,8 @@ export class Compositor {
     const gl = this.gl;
     this.textures.dispose();
     this.disposeTargets();
+    this.blurPass?.dispose();
+    this.blurPass = null;
     gl.deleteBuffer(this.quadBuffer);
     for (const vao of Object.values(this.vaos)) gl.deleteVertexArray(vao);
     for (const program of Object.values(this.programs)) gl.deleteProgram(program.program);

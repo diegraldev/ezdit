@@ -149,6 +149,11 @@ export interface BuildSceneOptions {
 export interface RenderOptions extends BuildSceneOptions {
   /** Project → canvas mapping in CSS pixels; defaults to 1:1. */
   viewport?: Viewport;
+  /**
+   * Already-smoothed pointer in normalized canvas coordinates (0..1), used by
+   * blur blocks with `follow: 'cursor'`. The renderer never smooths it again.
+   */
+  cursor?: { x: number; y: number };
 }
 
 export function identityCamera(defaultCenterX = 0, defaultCenterY = 0): Camera {

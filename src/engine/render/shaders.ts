@@ -425,6 +425,83 @@ void main() {
 }
 `;
 
+/** Copy a sub-rect of the scene into the block blur scratch target. */
+export const BLUR_CAPTURE_FRAGMENT = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+uniform sampler2D u_texture;
+uniform vec4 u_uvRect;  // x, y, width, height in source UV
+out vec4 out_color;
+
+void main() {
+  out_color = texture(u_texture, u_uvRect.xy + v_uv * u_uvRect.zw);
+}
+`;
+
+/** One separable Gaussian axis; run twice (horizontal, then vertical). */
+export const SEPARABLE_BLUR_FRAGMENT = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+uniform sampler2D u_texture;
+uniform vec2 u_step;     // full-texture UV per tap
+uniform vec2 u_uvScale;  // active sub-rect of the fixed scratch target
+uniform vec2 u_uvMax;    // last valid texel centre inside that sub-rect
+out vec4 out_color;
+
+vec4 tap(vec2 uv) {
+  return texture(u_texture, clamp(uv, vec2(0.0), u_uvMax));
+}
+
+void main() {
+  vec2 uv = v_uv * u_uvScale;
+  vec4 sum = tap(uv) * 0.2042;
+  sum += (tap(uv + u_step) + tap(uv - u_step)) * 0.1802;
+  sum += (tap(uv + u_step * 2.0) + tap(uv - u_step * 2.0)) * 0.1238;
+  sum += (tap(uv + u_step * 3.0) + tap(uv - u_step * 3.0)) * 0.0663;
+  sum += (tap(uv + u_step * 4.0) + tap(uv - u_step * 4.0)) * 0.0276;
+  out_color = sum;
+}
+`;
+
+/** Composite the blurred region back through the rounded, feathered SDF mask. */
+export const BLUR_COMPOSITE_FRAGMENT = `#version 300 es
+precision highp float;
+
+uniform sampler2D u_texture;
+uniform vec2 u_resolution;
+uniform vec4 u_aabb;      // capture rect: x, y (top-left px), width, height
+uniform vec2 u_uvScale;   // active sub-rect of the scratch texture
+uniform vec2 u_uvMax;     // last valid texel centre inside that sub-rect
+uniform vec4 u_block;     // centre x, y (top-left px), half width, half height
+uniform vec4 u_block2;    // rotation radians, feather px, radius px, opacity
+out vec4 out_color;
+
+float roundedBox(vec2 p, vec2 halfSize, float radius) {
+  vec2 q = abs(p) - halfSize + radius;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+void main() {
+  vec2 screen = vec2(gl_FragCoord.x, u_resolution.y - gl_FragCoord.y);
+  vec2 offset = screen - u_block.xy;
+  float c = cos(-u_block2.x);
+  float s = sin(-u_block2.x);
+  vec2 local = vec2(offset.x * c - offset.y * s, offset.x * s + offset.y * c);
+  float edge = roundedBox(local, u_block.zw, u_block2.z);
+  float feather = max(u_block2.y, 0.75);
+  float mask = 1.0 - smoothstep(-feather, 0.0, edge);
+  if (mask <= 0.002) discard;
+
+  vec2 bottomLeft = vec2(u_aabb.x, u_resolution.y - u_aabb.y - u_aabb.w);
+  vec2 uv = (gl_FragCoord.xy - bottomLeft) / u_aabb.zw * u_uvScale;
+  vec4 blurred = texture(u_texture, clamp(uv, vec2(0.0), u_uvMax));
+  float alpha = mask * clamp(u_block2.w, 0.0, 1.0);
+  out_color = vec4(blurred.rgb * alpha, alpha);
+}
+`;
+
 export const DOWNSAMPLE_FRAGMENT = `#version 300 es
 precision highp float;
 
