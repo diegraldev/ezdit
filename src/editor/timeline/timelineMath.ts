@@ -1,14 +1,22 @@
 import type { Clip, Project, Track } from '@/state/schema';
 import { formatRulerTime } from './timecode';
 
-export const RULER_HEIGHT = 32;
-export const TRACK_HEIGHT = { video: 78, audio: 58 } as const;
-export const LABEL_WIDTH = 196;
-export const EFFECTS_LANE_HEIGHT = 34;
-export const TOP_STRIP_HEIGHT = 28;
-export const DIVIDER_HEIGHT = 30;
-export const BOTTOM_STRIP_HEIGHT = 28;
-export const CAPTIONS_LANE_HEIGHT = 36;
+export const TIMELINE_TOOLBAR_HEIGHT = 36;
+/** The shell's default timeline panel height (phase 3 owns the panel). */
+export const DEFAULT_TIMELINE_HEIGHT = 304;
+export const RULER_HEIGHT = 28;
+export const TRACK_HEIGHT = { video: 48, audio: 38 } as const;
+export const LABEL_WIDTH = 176;
+export const EFFECTS_LANE_HEIGHT = 28;
+export const TOP_STRIP_HEIGHT = 20;
+export const DIVIDER_HEIGHT = 18;
+export const BOTTOM_STRIP_HEIGHT = 18;
+export const CAPTIONS_LANE_HEIGHT = 30;
+/** Collapsed effects/captions lanes keep a 24px add affordance. */
+export const ADD_STRIP_HEIGHT = 24;
+
+/** Below this viewport height the timeline drops to compact density. */
+export const COMPACT_VIEWPORT_HEIGHT = 860;
 
 export const MIN_CLIP_DURATION = 0.1;
 export const MIN_PIXELS_PER_SECOND = 8;
@@ -125,6 +133,57 @@ export function clipIntersectsRange(start: number, duration: number, range: Time
   return start + duration >= range.start && start <= range.end;
 }
 
+export type TimelineDensityName = 'normal' | 'compact';
+
+export interface TimelineDensity {
+  name: TimelineDensityName;
+  trackHeight: { readonly video: number; readonly audio: number };
+  effectsLane: number;
+  topStrip: number;
+  divider: number;
+  bottomStrip: number;
+  captionsLane: number;
+  addStrip: number;
+}
+
+export const TIMELINE_DENSITY: Record<TimelineDensityName, TimelineDensity> = {
+  normal: {
+    name: 'normal',
+    trackHeight: TRACK_HEIGHT,
+    effectsLane: EFFECTS_LANE_HEIGHT,
+    topStrip: TOP_STRIP_HEIGHT,
+    divider: DIVIDER_HEIGHT,
+    bottomStrip: BOTTOM_STRIP_HEIGHT,
+    captionsLane: CAPTIONS_LANE_HEIGHT,
+    addStrip: ADD_STRIP_HEIGHT,
+  },
+  compact: {
+    name: 'compact',
+    trackHeight: { video: 42, audio: 34 },
+    effectsLane: EFFECTS_LANE_HEIGHT,
+    topStrip: 18,
+    divider: DIVIDER_HEIGHT,
+    bottomStrip: 16,
+    captionsLane: CAPTIONS_LANE_HEIGHT,
+    addStrip: ADD_STRIP_HEIGHT,
+  },
+};
+
+/** Normal above 860px of viewport height, compact below it. */
+export function timelineDensity(viewportHeight: number): TimelineDensityName {
+  if (!Number.isFinite(viewportHeight)) return 'normal';
+  return viewportHeight < COMPACT_VIEWPORT_HEIGHT ? 'compact' : 'normal';
+}
+
+export function densityMetrics(name: TimelineDensityName = 'normal'): TimelineDensity {
+  return TIMELINE_DENSITY[name];
+}
+
+/** Sequence height left after the toolbar and ruler for a timeline panel. */
+export function timelineVisibleSequenceHeight(panelHeight: number): number {
+  return Math.max(0, panelHeight - TIMELINE_TOOLBAR_HEIGHT - RULER_HEIGHT);
+}
+
 export interface TrackLayoutRow {
   trackId: string;
   kind: Track['kind'];
@@ -136,6 +195,7 @@ export interface TrackLayout {
   rows: TrackLayoutRow[];
   effectsTop: number;
   effectsHeight: number;
+  effectsCollapsed: boolean;
   videoStripTop: number;
   videoTop: number;
   videoHeight: number;
@@ -145,45 +205,63 @@ export interface TrackLayout {
   bottomTop: number;
   captionsTop: number;
   captionsHeight: number;
+  captionsCollapsed: boolean;
   totalHeight: number;
+}
+
+/** Empty lanes collapse to their add strip instead of disappearing. */
+export interface TimelineLaneVisibility {
+  effects?: boolean;
+  captions?: boolean;
 }
 
 /**
  * Stack the timeline: effects lane on top, an add-video strip, video tracks
  * growing upward from the divider, the audio divider, audio tracks growing
- * downward, an add-audio strip, then the captions lane.
+ * downward, an add-audio strip, then the captions lane. Empty effects and
+ * captions lanes collapse to a 24px add strip so the default project fits.
  */
-export function layoutTracks(tracks: Track[]): TrackLayout {
+export function layoutTracks(
+  tracks: Track[],
+  density: TimelineDensityName = 'normal',
+  visibility: TimelineLaneVisibility = {},
+): TrackLayout {
+  const metrics = densityMetrics(density);
   const rows: TrackLayoutRow[] = [];
   let y = 0;
   const effectsTop = y;
-  y += EFFECTS_LANE_HEIGHT;
+  const effectsCollapsed = visibility.effects === false;
+  const effectsHeight = effectsCollapsed ? metrics.addStrip : metrics.effectsLane;
+  y += effectsHeight;
   const videoStripTop = y;
-  y += TOP_STRIP_HEIGHT;
+  y += metrics.topStrip;
   const videoTop = y;
   for (const track of tracks) {
     if (track.kind !== 'video') continue;
-    rows.push({ trackId: track.id, kind: track.kind, top: y, height: TRACK_HEIGHT.video });
-    y += TRACK_HEIGHT.video;
+    rows.push({ trackId: track.id, kind: track.kind, top: y, height: metrics.trackHeight.video });
+    y += metrics.trackHeight.video;
   }
   const videoHeight = y - videoTop;
   const dividerTop = y;
-  y += DIVIDER_HEIGHT;
+  y += metrics.divider;
   const audioTop = y;
   for (const track of tracks) {
     if (track.kind !== 'audio') continue;
-    rows.push({ trackId: track.id, kind: track.kind, top: y, height: TRACK_HEIGHT.audio });
-    y += TRACK_HEIGHT.audio;
+    rows.push({ trackId: track.id, kind: track.kind, top: y, height: metrics.trackHeight.audio });
+    y += metrics.trackHeight.audio;
   }
   const audioHeight = y - audioTop;
   const bottomTop = y;
-  y += BOTTOM_STRIP_HEIGHT;
+  y += metrics.bottomStrip;
   const captionsTop = y;
-  y += CAPTIONS_LANE_HEIGHT;
+  const captionsCollapsed = visibility.captions === false;
+  const captionsHeight = captionsCollapsed ? metrics.addStrip : metrics.captionsLane;
+  y += captionsHeight;
   return {
     rows,
     effectsTop,
-    effectsHeight: EFFECTS_LANE_HEIGHT,
+    effectsHeight,
+    effectsCollapsed,
     videoStripTop,
     videoTop,
     videoHeight,
@@ -192,7 +270,8 @@ export function layoutTracks(tracks: Track[]): TrackLayout {
     audioHeight,
     bottomTop,
     captionsTop,
-    captionsHeight: CAPTIONS_LANE_HEIGHT,
+    captionsHeight,
+    captionsCollapsed,
     totalHeight: y,
   };
 }

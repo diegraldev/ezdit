@@ -1,5 +1,9 @@
 import { Image as ImageIcon, Mic, Monitor, UserRound, Video, VolumeX } from 'lucide-react';
-import { type PointerEvent as ReactPointerEvent, useRef } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useRef,
+} from 'react';
 import { useProjectStore } from '@/state/projectStore';
 import type { Clip, ClipKind, Track } from '@/state/schema';
 import { transport } from '@/state/transport';
@@ -19,39 +23,31 @@ import {
 } from './timelineMath';
 import type { TimelineInteractions } from './types';
 
-const CLIP_STYLES: Record<
-  ClipKind,
-  { shell: string; badge: string; icon: typeof Monitor; glow: string }
-> = {
+const CLIP_STYLES: Record<ClipKind, { shell: string; stripe: string; icon: typeof Monitor }> = {
   screen: {
-    shell: 'border-emerald-300/35 bg-emerald-500/12',
-    badge: 'bg-emerald-300',
+    shell: 'border-edge-screen bg-lane-screen text-ink-screen',
+    stripe: 'bg-accent',
     icon: Monitor,
-    glow: 'shadow-[0_0_0_1px_rgba(110,231,183,0.08),0_6px_18px_-6px_rgba(16,185,129,0.45)]',
   },
   webcam: {
-    shell: 'border-sky-300/35 bg-sky-500/12',
-    badge: 'bg-sky-300',
+    shell: 'border-edge-webcam bg-lane-webcam text-ink-webcam',
+    stripe: 'bg-warning',
     icon: UserRound,
-    glow: 'shadow-[0_0_0_1px_rgba(125,211,252,0.08),0_6px_18px_-6px_rgba(14,165,233,0.45)]',
   },
   video: {
-    shell: 'border-indigo-300/35 bg-indigo-500/12',
-    badge: 'bg-indigo-300',
+    shell: 'border-edge-video bg-lane-video text-ink-video',
+    stripe: 'bg-success',
     icon: Video,
-    glow: 'shadow-[0_6px_18px_-6px_rgba(99,102,241,0.45)]',
   },
   image: {
-    shell: 'border-fuchsia-300/35 bg-fuchsia-500/12',
-    badge: 'bg-fuchsia-300',
+    shell: 'border-edge-image bg-lane-image text-ink-image',
+    stripe: 'bg-ink-image',
     icon: ImageIcon,
-    glow: 'shadow-[0_6px_18px_-6px_rgba(217,70,239,0.45)]',
   },
   audio: {
-    shell: 'border-violet-300/35 bg-violet-500/12',
-    badge: 'bg-violet-300',
+    shell: 'border-edge-audio bg-lane-audio text-ink-audio',
+    stripe: 'bg-accent-dim',
     icon: Mic,
-    glow: 'shadow-[0_6px_18px_-6px_rgba(139,92,246,0.5)]',
   },
 };
 
@@ -110,6 +106,7 @@ export function ClipView({
   const fadeOutRef = useRef<HTMLDivElement>(null);
   const fadeLabelRef = useRef<HTMLSpanElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
+  const fps = useProjectStore((state) => state.project.canvas.fps);
 
   const style = CLIP_STYLES[clip.kind];
   const Icon = style.icon;
@@ -348,19 +345,71 @@ export function ClipView({
     }
   };
 
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.metaKey || event.ctrlKey) return;
+    const key = event.key;
+    if (key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      interactions.selectOnly(clip.id);
+      return;
+    }
+    if (locked) return;
+    if (key === 'Delete' || key === 'Backspace') {
+      event.preventDefault();
+      event.stopPropagation();
+      interactions.deleteClip(clip.id);
+      return;
+    }
+    if (key.toLowerCase() === 'b') {
+      const time = transport.time;
+      if (time > clip.start && time < clip.start + clip.duration) {
+        event.preventDefault();
+        event.stopPropagation();
+        interactions.splitClip(clip.id, time);
+      }
+      return;
+    }
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    const frame = 1 / Math.max(1, Math.round(fps));
+    const step = frame * (event.shiftKey ? 10 : 1);
+    const direction = key === 'ArrowRight' ? 1 : -1;
+    if (event.altKey) {
+      if (direction < 0) {
+        const nextStart = Math.max(0, clip.start - step);
+        if (nextStart < clip.start + clip.duration - MIN_CLIP_DURATION) {
+          interactions.trimClip(clip.id, 'start', nextStart);
+        }
+      } else {
+        interactions.trimClip(clip.id, 'end', clip.start + clip.duration + step);
+      }
+      return;
+    }
+    interactions.moveClips([
+      { clipId: clip.id, trackId: track.id, start: Math.max(0, clip.start + direction * step) },
+    ]);
+  };
+
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a clip owns drag gestures and nests trim/fade buttons, so it cannot be a <button>.
     <div
       ref={rootRef}
       data-clip-id={clip.id}
       data-testid={`clip-${clip.id}`}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      aria-label={`${clip.name}, ${Math.round(clip.duration)} seconds, track ${track.name}`}
       className={cn(
-        'group pointer-events-auto absolute top-1 bottom-1 select-none overflow-hidden rounded-lg border transition-[background-color,box-shadow] duration-100',
+        'group pointer-events-auto absolute top-1 bottom-1 select-none overflow-hidden rounded-sm border text-left transition-[background-color,border-color,box-shadow] duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
         style.shell,
-        style.glow,
-        selected && 'z-10 ring-2 ring-accent-bright/90 ring-offset-1 ring-offset-surface',
+        selected && 'z-10 ring-1 ring-accent ring-offset-1 ring-offset-canvas',
         bladeMode && !locked && 'cursor-crosshair',
         !bladeMode && !locked && 'cursor-grab active:cursor-grabbing',
-        locked && 'cursor-default opacity-80',
+        locked && 'cursor-default opacity-70',
       )}
       style={{
         left: clip.start * pixelsPerSecond,
@@ -371,29 +420,35 @@ export function ClipView({
       onPointerMove={onPointerMove}
       onPointerUp={finish}
       onPointerCancel={finish}
+      onKeyDown={onKeyDown}
     >
+      <span
+        aria-hidden="true"
+        className={cn('pointer-events-none absolute inset-y-0 left-0 z-[7] w-0.5', style.stripe)}
+      />
+
       {isAudio ? (
-        <div className="pointer-events-none absolute inset-0 px-1 pb-1 pt-6">
+        <div className="pointer-events-none absolute inset-0 px-1 py-1">
           <WaveformCanvas
             clipId={clip.id}
             peaks={media?.waveform?.(clip)?.peaks}
             width={clipWidth}
-            height={Math.max(20, 40)}
-            className="opacity-90"
+            height={34}
           />
         </div>
       ) : (
         <Filmstrip clipId={clip.id} data={media?.filmstrip?.(clip)} />
       )}
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-black/55 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-canvas/55" />
 
       <div
         ref={fadeInRef}
         className="pointer-events-none absolute inset-y-0 left-0 z-[5]"
         style={{
           width: fades.in * pixelsPerSecond,
-          background: 'linear-gradient(to right, rgba(2,6,23,0.78), rgba(2,6,23,0.02))',
+          background:
+            'linear-gradient(to right, color-mix(in srgb, var(--color-canvas) 82%, transparent), transparent)',
         }}
       />
       <div
@@ -401,60 +456,81 @@ export function ClipView({
         className="pointer-events-none absolute inset-y-0 right-0 z-[5]"
         style={{
           width: fades.out * pixelsPerSecond,
-          background: 'linear-gradient(to left, rgba(2,6,23,0.78), rgba(2,6,23,0.02))',
+          background:
+            'linear-gradient(to left, color-mix(in srgb, var(--color-canvas) 82%, transparent), transparent)',
         }}
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-1 z-[6] flex min-w-0 items-center gap-1.5 px-2">
-        <span className={cn('grid size-4 shrink-0 place-items-center rounded-sm', style.badge)}>
-          <Icon className="size-2.5 text-[#05070a]" strokeWidth={2.5} />
-        </span>
-        <span className="truncate text-[11px] font-medium text-ink drop-shadow">{clip.name}</span>
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-[6] flex min-w-0 items-center gap-1.5 px-2 py-1">
+        <Icon className="size-3 shrink-0 text-muted" />
+        <span className="truncate text-[11px] font-medium leading-none">{clip.name}</span>
         {clip.muted ? <VolumeX className="size-3 shrink-0 text-muted" /> : null}
-        <span className="ml-auto shrink-0 font-mono text-[9px] tabular-nums text-muted">
+        <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-muted">
           {formatDuration(clip.duration)}
         </span>
       </div>
 
       <span
         ref={fadeLabelRef}
-        className="pointer-events-none absolute bottom-1.5 left-1/2 z-30 -translate-x-1/2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[9px] text-ink opacity-0 transition-opacity"
+        className="pointer-events-none absolute bottom-1.5 left-1/2 z-30 -translate-x-1/2 rounded-xs bg-panel/90 px-1.5 py-0.5 font-mono text-[10px] text-ink opacity-0 transition-opacity"
       />
 
       {!locked && !bladeMode ? (
         <>
           <button
             type="button"
+            tabIndex={-1}
             aria-label="Trim clip start"
-            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize bg-white/0 transition-colors hover:bg-white/25"
+            className="absolute inset-y-0 left-0 z-10 w-2 cursor-ew-resize focus-visible:outline-none"
             onPointerDown={begin('trim-start')}
-          />
+          >
+            <span
+              className={cn(
+                'absolute inset-y-1 left-0 w-0.5 bg-bone/70 transition-opacity',
+                selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+              )}
+            />
+          </button>
           <button
             type="button"
+            tabIndex={-1}
             aria-label="Trim clip end"
-            className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize bg-white/0 transition-colors hover:bg-white/25"
+            className="absolute inset-y-0 right-0 z-10 w-2 cursor-ew-resize focus-visible:outline-none"
             onPointerDown={begin('trim-end')}
-          />
+          >
+            <span
+              className={cn(
+                'absolute inset-y-1 right-0 w-0.5 bg-bone/70 transition-opacity',
+                selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+              )}
+            />
+          </button>
           <button
             type="button"
+            tabIndex={-1}
             aria-label="Fade in"
             title="Drag to set fade in"
             className={cn(
-              'absolute bottom-1 left-1 z-20 size-2.5 rounded-full border border-black/50 bg-white/80 shadow transition-opacity hover:scale-125',
+              'absolute bottom-1 left-1 z-20 grid size-3.5 cursor-ew-resize place-items-center transition-opacity',
               selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
             onPointerDown={begin('fade-in')}
-          />
+          >
+            <span className="size-2 rotate-45 border border-bone-ink/40 bg-bone/85" />
+          </button>
           <button
             type="button"
+            tabIndex={-1}
             aria-label="Fade out"
             title="Drag to set fade out"
             className={cn(
-              'absolute bottom-1 right-1 z-20 size-2.5 rounded-full border border-black/50 bg-white/80 shadow transition-opacity hover:scale-125',
+              'absolute bottom-1 right-1 z-20 grid size-3.5 cursor-ew-resize place-items-center transition-opacity',
               selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
             onPointerDown={begin('fade-out')}
-          />
+          >
+            <span className="size-2 rotate-45 border border-bone-ink/40 bg-bone/85" />
+          </button>
         </>
       ) : null}
     </div>
