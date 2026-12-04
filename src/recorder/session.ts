@@ -157,7 +157,7 @@ function resolveOptions(options: RecordingOptions): ResolvedOptions {
 
 function makeSessionId(prefix: string): string {
   const stamp = Date.now().toString(36);
-  const random = Math.random().toString(36).slice(2, 7);
+  const random = crypto.randomUUID().replace(/-/g, '').slice(0, 8);
   return `${prefix}-${stamp}-${random}`;
 }
 
