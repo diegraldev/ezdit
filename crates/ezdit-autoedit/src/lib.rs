@@ -10,14 +10,16 @@
 //! `ezdit-model` because they are persisted in the project; this crate re-exports them and adds
 //! the runtime sampling types.
 
-use ezdit_core::TelemetryTrack;
-use ezdit_model::{KeystrokeChip, Project};
 use serde::{Deserialize, Serialize};
 
 mod auto_zoom;
 mod camera;
 mod click_effects;
 mod cursor;
+mod idle_speedup;
+mod keystrokes;
+mod reframe;
+mod sfx;
 pub mod types;
 
 pub use auto_zoom::{
@@ -33,6 +35,25 @@ pub use cursor::{
     CursorBlurOptions, CursorOptions, CursorOverlay, CursorOverlayOptions, build_cursor_path,
     cursor_appearance, cursor_appearance_size, cursor_motion_blur, cursor_motion_blur_into,
     cursor_shape_at, sample_cursor, sample_cursor_value,
+};
+pub use idle_speedup::{
+    SpeechRange, SpeedupOptions, VadOptions, create_speed_map, detect_speech_ranges,
+    plan_speed_map, plan_speed_segments,
+};
+pub use keystrokes::{
+    KeystrokeGenerateOptions, KeystrokeGenerateResult, KeystrokeOptions, MIN_KEYSTROKE_DURATION,
+    apply_keystrokes_from_telemetry, build_keystroke_chips, clear_keystrokes_for_clip,
+    describe_modifiers, normalize_chip, plan_keystroke_blocks,
+};
+pub use reframe::{
+    REFRAME_DAMPING, REFRAME_MASS, REFRAME_STIFFNESS, ReframeOptions, plan_reframe, reframe_rect,
+    reframe_size, sample_reframe,
+};
+pub use sfx::{
+    ClickSfxHit, SFX_CLICK_ASSET_ID, SFX_CLICK_SECONDS, SFX_KEYS_TRACK_ID, SFX_KEYS_TRACK_NAME,
+    SFX_TRACK_ID, SFX_TRACK_NAME, SFX_TYPING_ASSET_ID, SFX_TYPING_BED_SECONDS, SfxGenerateResult,
+    SfxPlan, SfxPlanOptions, TypingSfxBurst, apply_sfx_from_telemetry, clear_sfx_for_clip,
+    is_typing_sound_key, plan_sfx, source_interval_visible, source_time_to_timeline,
 };
 pub use types::{
     Bounds, CAMERA_SPRING, CameraKeyframe, CameraPose, CameraSpotlightState, CameraState,
@@ -98,26 +119,7 @@ pub struct SpeedMap {
 }
 
 impl SpeedMap {
-    /// Playback rate at a source time.
-    #[must_use]
-    pub fn speed_at(&self, time: f64) -> f64 {
-        let _ = time;
-        unimplemented!("T1.2b implements the speed map")
-    }
-
-    /// Maps source seconds to output seconds.
-    #[must_use]
-    pub fn source_to_output(&self, time: f64) -> f64 {
-        let _ = time;
-        unimplemented!("T1.2b implements the speed map")
-    }
-
-    /// Maps output seconds back to source seconds.
-    #[must_use]
-    pub fn output_to_source(&self, time: f64) -> f64 {
-        let _ = time;
-        unimplemented!("T1.2b implements the speed map")
-    }
+    // The query methods live in `idle_speedup`, next to the integrator they use.
 }
 
 /// A reframe crop keyframe.
@@ -134,32 +136,4 @@ pub struct ReframeKeyframe {
     pub w: f64,
     /// Crop size, normalized.
     pub h: f64,
-}
-
-/// Plans speed segments from detected speech spans.
-#[must_use]
-pub fn plan_speed_map(spans: &[SpeechSpan], duration: f64) -> SpeedMap {
-    let _ = (spans, duration);
-    unimplemented!("T1.2b implements idle speed-up")
-}
-
-/// Generates keystroke chips from a telemetry track.
-#[must_use]
-pub fn generate_keystrokes(track: &TelemetryTrack) -> Vec<KeystrokeChip> {
-    let _ = track;
-    unimplemented!("T1.2b implements keystroke generation")
-}
-
-/// Plans click and typing SFX cues from a telemetry track.
-#[must_use]
-pub fn plan_sfx(track: &TelemetryTrack) -> Vec<f64> {
-    let _ = track;
-    unimplemented!("T1.2b implements SFX planning")
-}
-
-/// Builds reframe keyframes for a 9:16 or 1:1 crop.
-#[must_use]
-pub fn reframe_keyframes(project: &Project, aspect: f64, duration: f64) -> Vec<ReframeKeyframe> {
-    let _ = (project, aspect, duration);
-    unimplemented!("T1.2b implements reframe planning")
 }
