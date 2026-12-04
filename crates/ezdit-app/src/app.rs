@@ -965,6 +965,19 @@ pub fn on_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(action) = shortcuts::action_for(event) else {
         return false;
     };
+    // Overlays own the keyboard: typing a space in the palette must not start playback, and
+    // Escape must still close the topmost one.
+    let overlay = app.palette.open
+        || app.export_open
+        || app.cheatsheet_open
+        || app.project_menu_open
+        || app.open_select.is_some();
+    if overlay && !matches!(action, Action::Dismiss | Action::Palette) {
+        return false;
+    }
+    if action == Action::Palette && overlay && !app.palette.open {
+        return false;
+    }
     match action {
         Action::Palette => {
             if app.palette.open {
@@ -1144,6 +1157,34 @@ mod tests {
         rt.frame(0.2);
         assert!(rt.find("media-panel").is_none(), "panel unmounts");
         assert!(rt.find("media-rail").is_some(), "rail replaces it");
+    }
+
+    #[test]
+    fn overlays_own_the_keyboard() {
+        let mut rt = runtime(1440.0, 900.0);
+        rt.update(|s, _| s.palette.open());
+        rt.frame(0.05);
+        rt.key(KeyEvent {
+            key: rune::Key::Text(" ".into()),
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.06);
+        assert!(
+            !rt.state.transport.is_playing(),
+            "space stays in the search field"
+        );
+
+        rt.update(|s, _| {
+            s.palette.close();
+            s.export_open = true;
+        });
+        rt.frame(0.1);
+        rt.key(KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.12);
+        assert!(!rt.state.export_open, "Escape closes the dialog");
     }
 
     #[test]
