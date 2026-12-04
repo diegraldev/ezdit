@@ -28,14 +28,25 @@ pub(crate) fn build(
     let mut images = Vec::with_capacity(times.len());
     if metadata.kind == MediaKind::Image {
         let pixels = image_source::decode_rgba(path)?;
-        images.push((0.0, rgba_of(pixels)?, metadata.width, metadata.height));
+        images.push((
+            0.0,
+            rgba_of(pixels, ColorInfo::default())?,
+            metadata.width,
+            metadata.height,
+        ));
     } else {
         let fps = metadata.fps.unwrap_or(30.0);
         let worker = DecodeWorker::spawn(path.to_path_buf(), metadata.duration, fps)?;
         for time in times {
             let frame = worker.frame(time, SeekMode::Exact)?;
+            let color = frame.color;
             let (frame_width, frame_height) = frame.pixels.size();
-            images.push((time, rgba_of(frame.pixels)?, frame_width, frame_height));
+            images.push((
+                time,
+                rgba_of(frame.pixels, color)?,
+                frame_width,
+                frame_height,
+            ));
         }
     }
 
@@ -93,7 +104,7 @@ pub(crate) fn build(
     })
 }
 
-fn rgba_of(pixels: FramePixels) -> Result<image::RgbaImage, MediaError> {
+fn rgba_of(pixels: FramePixels, color: ColorInfo) -> Result<image::RgbaImage, MediaError> {
     match pixels {
         FramePixels::Rgba8 {
             width,
@@ -108,11 +119,9 @@ fn rgba_of(pixels: FramePixels) -> Result<image::RgbaImage, MediaError> {
             height,
             y,
             uv,
-        } => nv12_to_rgba(width, height, &y, &uv, ColorInfo::default()).ok_or_else(|| {
-            MediaError::Decode {
-                time: 0.0,
-                message: "The decoded video frame size did not match its planes.".to_owned(),
-            }
+        } => nv12_to_rgba(width, height, &y, &uv, color).ok_or_else(|| MediaError::Decode {
+            time: 0.0,
+            message: "The decoded video frame size did not match its planes.".to_owned(),
         }),
     }
 }

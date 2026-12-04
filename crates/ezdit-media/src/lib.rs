@@ -98,7 +98,7 @@ pub enum MediaError {
 }
 
 impl MediaError {
-    /// Builds an [`MediaError::Open`] from a path and any error display.
+    /// Builds a [`MediaError::Open`] from a path and any error display.
     pub(crate) fn open(path: &Path, error: impl std::fmt::Display) -> Self {
         Self::Open {
             path: path.display().to_string(),

@@ -12,7 +12,7 @@ use crate::{
 };
 use ezdit_core::AssetId;
 use parking_lot::{Mutex, RwLock};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,6 +33,9 @@ pub struct MediaEngine {
     assets: RwLock<HashMap<AssetId, Arc<AssetEntry>>>,
     cache: Arc<Mutex<FrameCache>>,
     workers: Mutex<HashMap<AssetId, Arc<DecodeWorker>>>,
+    /// Assets with a background exact-frame warm in flight, so a scrub drag cannot spawn one
+    /// thread per pointer move.
+    warming: Arc<Mutex<HashSet<AssetId>>>,
 }
 
 impl MediaEngine {
@@ -45,6 +48,7 @@ impl MediaEngine {
             cache_dir: None,
             assets: RwLock::new(HashMap::new()),
             workers: Mutex::new(HashMap::new()),
+            warming: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -109,6 +113,7 @@ impl MediaEngine {
     /// Forgets an asset and drops its decoders and cached frames.
     pub fn remove_asset(&self, asset: &AssetId) {
         self.assets.write().remove(asset);
+        self.warming.lock().remove(asset);
         if let Some(worker) = self.workers.lock().remove(asset) {
             drop(worker);
         }
@@ -167,14 +172,21 @@ impl MediaEngine {
         Ok(lease)
     }
 
+    /// Warms the exact frame in the background. At most one warm runs per asset; while it is in
+    /// flight further scrub requests reuse the keyframe result instead of queueing more decodes.
     fn warm_exact(&self, asset: AssetId, target: f64, worker: Arc<DecodeWorker>) {
+        if !self.warming.lock().insert(asset.clone()) {
+            return;
+        }
         let cache = Arc::clone(&self.cache);
-        thread::Builder::new()
+        let warming = Arc::clone(&self.warming);
+        let scheduled = asset.clone();
+        let spawned = thread::Builder::new()
             .name("ezdit-warm-frame".to_owned())
             .spawn(move || {
                 if let Ok(decoded) = worker.frame(target, SeekMode::Exact) {
                     let frame = CachedFrame::new(
-                        asset,
+                        asset.clone(),
                         decoded.timestamp,
                         decoded.duration,
                         decoded.width,
@@ -183,10 +195,19 @@ impl MediaEngine {
                         decoded.pixels,
                         decoded.color,
                     );
-                    let _ = cache.lock().insert(frame);
+                    if cache.lock().insert(frame).is_none() {
+                        tracing::debug!(
+                            asset = %asset.as_str(),
+                            "the warmed frame was too large for the media cache"
+                        );
+                    }
                 }
-            })
-            .ok();
+                warming.lock().remove(&asset);
+            });
+        if let Err(error) = spawned {
+            self.warming.lock().remove(&scheduled);
+            tracing::debug!(error = %error, "could not start the frame warming thread");
+        }
     }
 
     fn image_lease(&self, asset: &AssetId, entry: &AssetEntry) -> Result<FrameLease, MediaError> {
@@ -346,6 +367,7 @@ impl MediaProvider for MediaEngine {
         let worker = self.worker(asset, &entry)?;
         let decoded = worker.prefetch(from.max(0.0), frames)?;
         let mut cache = self.cache.lock();
+        let mut skipped = 0_usize;
         for frame in decoded {
             let frame = CachedFrame::new(
                 asset.clone(),
@@ -357,7 +379,16 @@ impl MediaProvider for MediaEngine {
                 frame.pixels,
                 frame.color,
             );
-            let _ = cache.insert(frame);
+            if cache.insert(frame).is_none() {
+                skipped += 1;
+            }
+        }
+        if skipped > 0 {
+            tracing::debug!(
+                asset = %asset.as_str(),
+                skipped,
+                "some prefetched frames were too large for the media cache"
+            );
         }
         Ok(())
     }

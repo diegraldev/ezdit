@@ -739,6 +739,9 @@ prepared frames.
   fallback only when the stream says `unspecified`; never assume BT.709.
 - `filmstrip` writes PNG thumbnails under the configured bundle `cache/` directory, `waveform`
   returns interleaved min/max peaks and `decode_audio` returns interleaved f32 PCM for a range.
+- Decode work runs on the asset's worker thread, but `get_frame`, `scrub_frame`, `prefetch`,
+  `filmstrip` and `decode_audio` wait for the answer on the calling thread. Call them from a
+  decode/render worker, never the UI thread; cache hits stay synchronous and cheap.
 - Software decode is the default. `decode::try_hardware_decoder` is the single hwaccel seam;
   FFmpeg 9.1 in this workspace exposes no hardware API yet, so every file takes the software path.
 

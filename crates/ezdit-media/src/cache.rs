@@ -105,11 +105,12 @@ impl FrameCache {
     }
 
     /// Looks up the frame that covers `time` for an asset.
+    ///
+    /// This runs on the frame path, so it borrows the asset's key set instead of cloning it.
     pub(crate) fn find(&mut self, asset: &AssetId, time: f64) -> Option<Arc<CachedFrame>> {
-        let keys = self.by_asset.get(asset)?.clone();
-        let mut best: Option<(String, f64)> = None;
-        for key in keys {
-            let Some(entry) = self.entries.get(&key) else {
+        let mut best: Option<(&str, f64)> = None;
+        for key in self.by_asset.get(asset)? {
+            let Some(entry) = self.entries.get(key) else {
                 continue;
             };
             let frame = &entry.frame;
@@ -124,13 +125,16 @@ impl FrameCache {
                     (frame.timestamp - time).abs()
                 };
                 if best.as_ref().is_none_or(|(_, current)| distance < *current) {
-                    best = Some((key.clone(), distance));
+                    best = Some((key.as_str(), distance));
                 }
             }
         }
         let (key, _) = best?;
-        self.touch(&key);
-        self.entries.get(&key).map(|entry| Arc::clone(&entry.frame))
+        self.tick += 1;
+        let tick = self.tick;
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = tick;
+        Some(Arc::clone(&entry.frame))
     }
 
     /// Inserts a frame, evicting least-recently-used entries to stay inside the budget.
@@ -180,14 +184,6 @@ impl FrameCache {
         self.entries.clear();
         self.by_asset.clear();
         self.bytes = 0;
-    }
-
-    fn touch(&mut self, key: &str) {
-        self.tick += 1;
-        let tick = self.tick;
-        if let Some(entry) = self.entries.get_mut(key) {
-            entry.last_used = tick;
-        }
     }
 
     fn trim(&mut self) {
