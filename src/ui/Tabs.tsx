@@ -63,8 +63,8 @@ export function Tabs({
       className={cn(
         'flex min-w-0 items-center',
         variant === 'segmented'
-          ? 'gap-0.5 rounded-lg border border-line bg-black/25 p-0.5'
-          : 'gap-1 border-b border-line',
+          ? 'h-7 gap-0.5 rounded-sm border border-line bg-sunken p-0.5'
+          : 'h-[26px] gap-1 border-b border-line',
         className,
       )}
     >
@@ -84,21 +84,19 @@ export function Tabs({
             disabled={item.disabled}
             onClick={() => onValueChange(item.value)}
             className={cn(
-              'inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-[background-color,color,box-shadow] duration-150 disabled:opacity-40',
+              'inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none transition-[background-color,color,border-color] duration-[140ms] ease-[var(--ease-out)] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:shrink-0',
               variant === 'segmented'
-                ? size === 'sm'
-                  ? 'h-6 flex-1 rounded-md px-2 text-[10.5px]'
-                  : 'h-7 flex-1 rounded-md px-2.5 text-[11px]'
-                : size === 'sm'
-                  ? '-mb-px border-b-2 px-2 pb-2 pt-1 text-[11px]'
-                  : '-mb-px border-b-2 px-3 pb-2.5 pt-1 text-xs',
+                ? 'h-full flex-1 rounded-xs px-2 text-[11px]'
+                : '-mb-px h-full border-b border-transparent px-2 text-[11px]',
+              variant === 'segmented' && size === 'md' && 'text-xs',
+              variant === 'underline' && size === 'md' && 'px-2.5 text-xs',
               selected
                 ? variant === 'segmented'
-                  ? 'bg-raised text-ink shadow-[0_1px_0_rgba(255,255,255,0.05)_inset]'
+                  ? 'bg-raised text-ink shadow-highlight'
                   : 'border-accent text-ink'
                 : variant === 'segmented'
-                  ? 'text-muted hover:text-ink'
-                  : 'border-transparent text-muted hover:text-ink',
+                  ? 'text-muted hover:bg-white/[0.035] hover:text-ink'
+                  : 'text-muted hover:text-ink',
             )}
           >
             {item.icon}

@@ -156,6 +156,7 @@ export function ResizablePanel({
         aria-valuenow={Math.round(size)}
         aria-valuemin={min}
         aria-valuemax={max}
+        aria-valuetext={`${Math.round(size)} pixels`}
         tabIndex={0}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -164,11 +165,13 @@ export function ResizablePanel({
         onKeyDown={onKeyDown}
         onDoubleClick={() => applySize(defaultSize, true)}
         className={cn(
-          'group/separator absolute z-40 m-0 touch-none border-0 bg-transparent transition-colors duration-150 hover:bg-accent/35 focus-visible:bg-accent/50 focus-visible:outline-none',
-          horizontal ? 'inset-y-0 w-2 cursor-col-resize' : 'inset-x-0 h-2 cursor-row-resize',
-          side === 'left' && '-right-1',
-          side === 'right' && '-left-1',
-          side === 'bottom' && '-top-1',
+          "group/separator absolute z-40 m-0 touch-none border-0 bg-transparent outline-none before:absolute before:bg-line-strong before:content-[''] before:transition-colors before:duration-[140ms] before:ease-[var(--ease-out)] hover:before:bg-accent/60 focus-visible:before:bg-accent",
+          horizontal
+            ? 'inset-y-0 w-1.5 cursor-col-resize before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2'
+            : 'inset-x-0 h-1.5 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2',
+          side === 'left' && '-right-[3px]',
+          side === 'right' && '-left-[3px]',
+          side === 'bottom' && '-top-[3px]',
         )}
         title={`Drag to resize ${label}. Double-click to reset.`}
       />

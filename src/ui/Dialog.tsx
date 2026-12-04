@@ -17,6 +17,8 @@ export interface DialogProps {
   className?: string;
   /** Prevent closing while a job is running. */
   dismissible?: boolean;
+  /** Sets aria-busy and blocks Escape/backdrop dismissal. */
+  busy?: boolean;
 }
 
 const sizes = {
@@ -26,7 +28,10 @@ const sizes = {
   xl: 'w-[min(96vw,900px)]',
 };
 
-/** Native modal dialog: focus containment, Escape handling and a blurred backdrop for free. */
+/**
+ * Native modal dialog: focus containment, Escape handling and a blurred scrim
+ * for free. The panel itself is opaque `panel-raised` with a 12px radius.
+ */
 export function Dialog({
   open,
   onOpenChange,
@@ -39,10 +44,12 @@ export function Dialog({
   padded = true,
   className,
   dismissible = true,
+  busy = false,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+  const canDismiss = dismissible && !busy;
 
   useEffect(() => {
     const dialog = ref.current;
@@ -60,34 +67,38 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
+      aria-busy={busy || undefined}
       className={cn(
-        'm-auto max-h-[86dvh] overflow-hidden rounded-2xl border border-line-strong bg-panel-raised p-0 text-ink shadow-[0_40px_120px_-30px_rgba(0,0,0,0.95)] outline-none',
+        'm-auto max-h-[86dvh] overflow-hidden rounded-xl border border-line-strong bg-panel-raised p-0 text-ink shadow-dialog outline-none',
         sizes[size],
         className,
       )}
       onCancel={(event) => {
         event.preventDefault();
-        if (dismissible) onOpenChange(false);
+        if (canDismiss) onOpenChange(false);
       }}
       onPointerDown={(event) => {
-        if (!dismissible) return;
+        if (!canDismiss) return;
         if (event.target === ref.current) onOpenChange(false);
       }}
     >
       {open ? (
         <div className="flex max-h-[86dvh] flex-col">
-          <header className="flex items-start gap-3 border-b border-line px-5 py-4">
+          <header className="flex min-h-[52px] items-center gap-3 border-b border-line px-5 py-3">
             {icon ? (
-              <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg border border-line-accent bg-accent-soft text-accent">
+              <div className="grid size-8 shrink-0 place-items-center rounded-sm border border-line-strong bg-raised text-muted">
                 {icon}
               </div>
             ) : null}
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="text-[14px] font-semibold tracking-tight text-ink">
+              <h2
+                id={titleId}
+                className="text-base font-[560] leading-6 tracking-[-0.01em] text-ink"
+              >
                 {title}
               </h2>
               {description ? (
-                <p id={descriptionId} className="mt-1 text-[11.5px] leading-relaxed text-muted">
+                <p id={descriptionId} className="mt-1 text-xs leading-5 text-muted">
                   {description}
                 </p>
               ) : null}
@@ -97,19 +108,19 @@ export function Dialog({
               tooltip={false}
               size="sm"
               onClick={() => onOpenChange(false)}
-              disabled={!dismissible}
-              className="-mr-1 -mt-0.5"
+              disabled={!canDismiss}
+              className="-mr-1"
             >
               <X />
             </IconButton>
           </header>
 
-          <div className={cn('min-h-0 flex-1 overflow-y-auto', padded ? 'px-5 py-5' : '')}>
+          <div className={cn('min-h-0 flex-1 overflow-y-auto', padded ? 'p-5' : '')}>
             {children}
           </div>
 
           {footer ? (
-            <footer className="flex items-center gap-2 border-t border-line bg-black/15 px-5 py-3">
+            <footer className="flex min-h-14 items-center gap-2 border-t border-line bg-canvas/30 px-5 py-2.5">
               {footer}
             </footer>
           ) : null}

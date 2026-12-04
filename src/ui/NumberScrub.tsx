@@ -133,44 +133,49 @@ export function NumberScrub({
   return (
     <label className={cn('group block min-w-0', className)}>
       {label ? (
-        <span className="mb-1 block truncate text-[10px] font-medium uppercase tracking-[0.08em] text-faint">
-          {label}
-        </span>
+        <span className="mb-1 block truncate text-[11px] leading-4 text-muted">{label}</span>
       ) : null}
-      <input
-        ref={inputRef}
-        type="text"
-        inputMode="decimal"
-        role="spinbutton"
-        aria-label={ariaLabel ?? label ?? 'Numeric value'}
-        aria-valuenow={value}
-        aria-valuemin={min}
-        aria-valuemax={max}
-        aria-valuetext={format(value)}
-        disabled={disabled}
-        value={editing ? draft : format(value)}
-        onFocus={() => {
-          if (disabled) return;
-          setEditing(true);
-          setDraft(plain(value));
-          requestAnimationFrame(() => inputRef.current?.select());
-        }}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          if (editing) commit(draft);
-          setEditing(false);
-        }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endGesture}
-        onPointerCancel={endGesture}
-        onKeyDown={onKeyDown}
-        className={cn(
-          'h-7 w-full cursor-ew-resize rounded-md border border-line bg-black/25 px-2 text-right font-mono text-[11px] tabular-nums text-ink outline-none transition-colors',
-          'hover:border-line-strong hover:bg-black/35 focus:cursor-text focus:border-accent/50 focus:bg-black/45 focus:ring-2 focus:ring-accent/15',
-          disabled && 'cursor-not-allowed opacity-40',
-        )}
-      />
+      <span className="relative block">
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="decimal"
+          role="spinbutton"
+          aria-label={ariaLabel ?? label ?? 'Numeric value'}
+          aria-valuenow={value}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuetext={format(value)}
+          disabled={disabled}
+          value={editing ? draft : plain(value)}
+          onFocus={() => {
+            if (disabled) return;
+            setEditing(true);
+            setDraft(plain(value));
+            requestAnimationFrame(() => inputRef.current?.select());
+          }}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => {
+            if (editing) commit(draft);
+            setEditing(false);
+          }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endGesture}
+          onPointerCancel={endGesture}
+          onKeyDown={onKeyDown}
+          className={cn(
+            'h-[30px] w-full cursor-ew-resize rounded-sm border border-line-control bg-field px-2 text-right font-mono text-[12px] tabular-nums text-ink shadow-control outline-none transition-[border-color,background-color,box-shadow] duration-[140ms] hover:border-faint focus:cursor-text focus-visible:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+            suffix ? 'pr-7' : '',
+            disabled && 'cursor-not-allowed opacity-40',
+          )}
+        />
+        {suffix ? (
+          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-faint">
+            {suffix}
+          </span>
+        ) : null}
+      </span>
     </label>
   );
 }

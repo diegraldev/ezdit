@@ -27,8 +27,8 @@ describe('hexToRgb', () => {
 
 describe('contrast', () => {
   it('picks dark ink on light swatches and light ink on dark ones', () => {
-    expect(contrastingInk('#ffffff')).toBe('#05070a');
-    expect(contrastingInk('#05070a')).toBe('#f8fafc');
+    expect(contrastingInk('#ffffff')).toBe('#080807');
+    expect(contrastingInk('#05070a')).toBe('#f2efe9');
     expect(luminance('#ffffff')).toBeCloseTo(1, 5);
   });
 });

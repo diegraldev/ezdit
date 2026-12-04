@@ -40,8 +40,8 @@ export function luminance(value: string): number {
 }
 
 /** Ink colour that stays readable on top of the given swatch. */
-export function contrastingInk(value: string): '#05070a' | '#f8fafc' {
-  return luminance(value) > 0.45 ? '#05070a' : '#f8fafc';
+export function contrastingInk(value: string): '#080807' | '#f2efe9' {
+  return luminance(value) > 0.45 ? '#080807' : '#f2efe9';
 }
 
 /** `#aabbcc` → `rgb(170 187 204)`, used for soft accent tints. */
