@@ -1,0 +1,109 @@
+name: Companion release
+
+on:
+  push:
+    tags: ["companion-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: companion-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev libxi-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: companion
+      - run: cargo test --manifest-path companion/Cargo.toml
+      - run: cargo clippy --manifest-path companion/Cargo.toml --all-targets -- -D warnings
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux-x86_64
+            artifact: ezdit-companion-linux-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+            artifact: ezdit-companion-windows-x86_64.exe
+          - os: macos-latest
+            name: macos-universal
+            artifact: ezdit-companion-macos-universal
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev libxi-dev
+      - uses: dtolnay/rust-toolchain@stable
+        if: runner.os != 'macOS'
+      - uses: dtolnay/rust-toolchain@stable
+        if: runner.os == 'macOS'
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: companion
+          key: ${{ matrix.name }}
+      - name: Build (Linux / Windows)
+        if: runner.os != 'macOS'
+        run: cargo build --release --manifest-path companion/Cargo.toml
+      - name: Build universal (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --manifest-path companion/Cargo.toml --target aarch64-apple-darwin
+          cargo build --release --manifest-path companion/Cargo.toml --target x86_64-apple-darwin
+          mkdir -p dist
+          lipo -create \
+            companion/target/aarch64-apple-darwin/release/ezdit-companion \
+            companion/target/x86_64-apple-darwin/release/ezdit-companion \
+            -output dist/ezdit-companion
+      - name: Stage binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            cp dist/ezdit-companion "dist/${{ matrix.artifact }}"
+          elif [ "${{ runner.os }}" = "Windows" ]; then
+            cp companion/target/release/ezdit-companion.exe "dist/${{ matrix.artifact }}"
+          else
+            cp companion/target/release/ezdit-companion "dist/${{ matrix.artifact }}"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/companion-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            ezdit desktop companion ${{ github.ref_name }}.
+
+            Loopback-only input telemetry bridge for global auto-zoom.
+            Install and permission notes: `docs/COMPANION.md`.
