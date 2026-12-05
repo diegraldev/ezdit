@@ -337,7 +337,7 @@ pub fn source_grid<S: 'static>(recorder: &Recorder, on: impl Fn(&mut S, Msg) + '
                     .color(p.muted),
                 )
                 .child(
-                    text("Allow screen access once, then refresh.")
+                    text("Pick a source, then start.")
                         .font(TextStyle::new(10.0, 420.0))
                         .color(p.faint),
                 ),
@@ -476,22 +476,7 @@ pub fn setup<S: 'static>(
     } else {
         start.key("recorder/start").opacity(0.45)
     };
-    body = body.child(
-        row()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(10.0)
-            .child(
-                text(
-                    recorder.platform.modifier_label().to_owned()
-                        + " shortcuts pause and stop a take.",
-                )
-                .font(TextStyle::new(10.0, 420.0))
-                .color(p.faint),
-            )
-            .child(start),
-    );
+    body = body.child(row().w_full().justify_end().child(start));
     col()
         .key("recorder/setup")
         .role("dialog")

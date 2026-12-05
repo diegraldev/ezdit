@@ -23,6 +23,10 @@ env:
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
   FFMPEG_CHANNEL: n8.1
+  # sccache caches every Rust/C++ crate individually across releases, so
+  # whisper.cpp, wgpu and Rune are not rebuilt from scratch on each tag.
+  SCCACHE_GHA_ENABLED: "true"
+  RUSTC_WRAPPER: sccache
 
 jobs:
   build:
@@ -55,16 +59,20 @@ jobs:
             os: windows-latest
             artifact: screenfast-windows
           # macos-14 was retired by GitHub on 2026-11-02 (jobs cancelled with
-          # no runner). Use arm64 macos-15 (the standard label now); the
-          # per-slice -arch/--enable-cross-compile flags in
-          # packaging/ffmpeg/build-lgpl-macos.sh make both FFmpeg slices
-          # build correctly from an ARM host.
+          # no runner). Use arm64 macos-15 (the standard label now); macOS
+          # releases are Apple Silicon only, so FFmpeg builds a single arm64
+          # slice (see packaging/ffmpeg/build-lgpl-macos.sh).
           - name: macos-aarch64
             os: macos-15
             artifact: screenfast-macos
 
     steps:
       - uses: actions/checkout@v7
+
+      # Install sccache before any cargo invocation. With RUSTC_WRAPPER set above,
+      # each dependency (including the C++ parts of whisper.cpp, wgpu and Rune)
+      # is cached separately and reused by later release builds.
+      - uses: mozilla-actions/sccache-action@v0.0.9
 
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         if: runner.os != 'macOS'
@@ -83,13 +91,28 @@ jobs:
 
       - name: Linux build dependencies
         if: runner.os == 'Linux'
+        shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libasound2-dev libdbus-1-dev libfontconfig1-dev libfreetype6-dev \
             libpipewire-0.3-dev libspa-0.2-dev \
             libssl-dev libvulkan1 mesa-vulkan-drivers pkg-config \
-            libxkbcommon-dev libwayland-dev libx11-dev libxtst-dev
+            libxkbcommon-dev libwayland-dev libx11-dev libxtst-dev \
+            mold
+          # mold links release binaries in a fraction of the time of lld/bfd.
+          echo "RUSTFLAGS=-D warnings -C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+
+      - name: Windows fast linker (lld-link, when available)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Get-Command lld-link -ErrorAction SilentlyContinue) {
+            "RUSTFLAGS=-D warnings -C linker=lld-link" >> $env:GITHUB_ENV
+          } else {
+            Write-Host "lld-link not found; using the default MSVC linker."
+          }
 
       - name: macOS build dependencies
         if: runner.os == 'macOS'
@@ -102,7 +125,6 @@ jobs:
           path: |
             target/ffmpeg-src
             target/ffmpeg-build-arm64
-            target/ffmpeg-build-x86_64
             target/ffmpeg-prefix
           key: ffmpeg-lgpl-macos-${{ runner.os }}-${{ env.FFMPEG_CHANNEL }}-${{ hashFiles('packaging/ffmpeg/build-lgpl-macos.sh') }}
           restore-keys: |
@@ -136,7 +158,7 @@ jobs:
           "FFMPEG_LIB_DIR=$($root.FullName)\bin" >> $env:GITHUB_ENV
           "$($root.FullName)\bin" >> $env:GITHUB_PATH
 
-      - name: Build universal LGPL FFmpeg (macOS)
+      - name: Build arm64 LGPL FFmpeg (macOS)
         if: runner.os == 'macOS'
         run: |
           bash packaging/ffmpeg/build-lgpl-macos.sh
