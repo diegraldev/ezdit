@@ -37,14 +37,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # ubuntu-24.04 (not 22.04): libspa/pipewire 0.10.1 needs SPA headers
+          # newer than Ubuntu 22.04's PipeWire 0.3.48 (spa_video_info_raw.flags
+          # et al. do not exist there). Trade-off: the Linux binary needs
+          # glibc >= 2.39, so Fedora 40+ / Ubuntu 24.04+; Fedora is the target.
           - name: linux-x86_64
-            os: ubuntu-22.04
+            os: ubuntu-24.04
             artifact: ezdit-linux
           - name: windows-x86_64
             os: windows-latest
             artifact: ezdit-windows
+          # macos-14 was retired by GitHub on 2026-11-02 (jobs cancelled with
+          # no runner); macos-15 is the closest supported arm64 image.
           - name: macos-universal
-            os: macos-14
+            os: macos-15
             artifact: ezdit-macos
 
     steps:
