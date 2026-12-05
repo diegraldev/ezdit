@@ -18,8 +18,8 @@ fi
 
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,@executable_path/../Resources/lib"
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-cargo build --release --locked -p ezdit --target aarch64-apple-darwin
-cargo build --release --locked -p ezdit --target x86_64-apple-darwin
+cargo build --release --locked -p ezdit-app --target aarch64-apple-darwin
+cargo build --release --locked -p ezdit-app --target x86_64-apple-darwin
 
 out="target/universal-apple-darwin/release"
 mkdir -p "$out"

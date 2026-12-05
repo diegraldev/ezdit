@@ -20,7 +20,7 @@ binariesDir = "../target/release"
 outDir = "../target/release"
 binaries = [{ path = "ezdit", main = true }]
 icons = ["../assets/screenfast.png"]
-beforePackagingCommand = "cargo build --release --locked -p ezdit"
+beforePackagingCommand = "cargo build --release --locked -p ezdit-app"
 formats = ["nsis", "wix"]
 
 # DLLs go next to ezdit.exe so the Windows loader finds them without PATH changes.

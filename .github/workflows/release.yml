@@ -126,6 +126,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Stage bundled FFmpeg libraries
+        shell: bash
         run: cargo xtask bundle-ffmpeg --from "$FFMPEG_LIB_DIR"
 
       - name: Install cargo-packager
