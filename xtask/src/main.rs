@@ -8,12 +8,13 @@
 //! - `package` builds the platform installer (T5.1).
 //! - `bundle-ffmpeg` stages the LGPL FFmpeg dynamic libraries (T5.1).
 
+mod package;
+mod sfx;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-
-mod sfx;
 
 const USAGE: &str = "\
 usage: cargo xtask <task>
@@ -41,7 +42,9 @@ fn workspace_root() -> PathBuf {
 }
 
 fn run() -> Result<()> {
-    let task = std::env::args().nth(1);
+    let mut args = std::env::args().skip(1);
+    let task = args.next();
+    let rest: Vec<String> = args.collect();
 
     match task.as_deref() {
         Some("generate-sfx") => {
@@ -49,9 +52,8 @@ fn run() -> Result<()> {
             sfx::generate(&dir)
                 .with_context(|| format!("could not generate sounds in {}", dir.display()))
         }
-        Some(name @ ("package" | "bundle-ffmpeg")) => {
-            bail!("xtask task `{name}` is not implemented yet")
-        }
+        Some("package") => package::run(&rest),
+        Some("bundle-ffmpeg") => package::bundle_ffmpeg_from_args(&rest),
         Some("-h" | "--help" | "help") | None => {
             print!("{USAGE}");
             Ok(())

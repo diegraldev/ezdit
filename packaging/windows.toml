@@ -1,0 +1,38 @@
+# cargo-packager configuration for Windows (NSIS + MSI).
+# Paths are resolved from this file's directory (`packaging/`).
+name = "ezdit"
+productName = "ezdit"
+version = "0.1.0"
+identifier = "dev.gotors.ezdit"
+publisher = "ezdit contributors"
+authors = ["ezdit contributors"]
+homepage = "https://ezdit.gotors.dev"
+description = "Record, auto-zoom and export software demos."
+longDescription = """
+ezdit is a local-first desktop video editor for software demos. Record the screen,
+camera, microphone and system audio, then edit with auto-zoom, styled cursors,
+backgrounds, captions and webcam mattes, and export an MP4. Nothing is uploaded.
+"""
+category = "Video"
+licenseFile = "../LICENSE"
+
+binariesDir = "../target/release"
+outDir = "../target/release"
+binaries = [{ path = "ezdit", main = true }]
+icons = ["../assets/icon.png"]
+beforePackagingCommand = "cargo build --release --locked -p ezdit"
+formats = ["nsis", "wix"]
+
+# DLLs go next to ezdit.exe so the Windows loader finds them without PATH changes.
+resources = [
+  { src = "ffmpeg/stage/*", target = "." },
+  { src = "THIRD_PARTY_LICENSES.md", target = "THIRD_PARTY_LICENSES.md" },
+  { src = "../LICENSE", target = "LICENSE" },
+]
+
+[nsis]
+installMode = "currentUser"
+languages = ["English"]
+
+[wix]
+languages = ["en-US"]

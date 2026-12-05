@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- cargo-packager fills the bundle identity, executable and version fields. -->
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.video</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+
+  <key>NSMicrophoneUsageDescription</key>
+  <string>ezdit records narration and system audio for your demo.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>ezdit records your webcam as an overlay on the demo.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>ezdit records your screen so you can edit the demo.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>ezdit records system audio from the app or screen you capture.</string>
+
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>ezdit opens and saves project bundles in your Documents folder.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>ezdit opens recordings and project bundles from your Desktop.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>ezdit imports recordings and exports MP4 files to your Downloads folder.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>ezdit imports recordings from external drives.</string>
+</dict>
+</plist>

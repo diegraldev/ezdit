@@ -1,0 +1,37 @@
+# cargo-packager configuration for macOS (universal .app + .dmg).
+# Paths are resolved from this file's directory (`packaging/`).
+name = "ezdit"
+productName = "ezdit"
+version = "0.1.0"
+identifier = "dev.gotors.ezdit"
+publisher = "ezdit contributors"
+authors = ["ezdit contributors"]
+homepage = "https://ezdit.gotors.dev"
+description = "Record, auto-zoom and export software demos."
+longDescription = """
+ezdit is a local-first desktop video editor for software demos. Record the screen,
+camera, microphone and system audio, then edit with auto-zoom, styled cursors,
+backgrounds, captions and webcam mattes, and export an MP4. Nothing is uploaded.
+"""
+category = "Video"
+licenseFile = "../LICENSE"
+
+# The build script produces a lipo'd binary at this path, and the installer picks up
+# both architectures from it.
+targetTriple = "universal-apple-darwin"
+binariesDir = "../target/universal-apple-darwin/release"
+outDir = "../target/universal-apple-darwin/release"
+binaries = [{ path = "ezdit", main = true }]
+icons = ["../assets/icon.png"]
+beforePackagingCommand = "bash macos/build-universal.sh"
+formats = ["app", "dmg"]
+
+resources = [
+  { src = "ffmpeg/stage/*", target = "lib" },
+  { src = "THIRD_PARTY_LICENSES.md", target = "THIRD_PARTY_LICENSES.md" },
+  { src = "../LICENSE", target = "LICENSE" },
+]
+
+[macos]
+infoPlistPath = "macos/Info.plist"
+minimumSystemVersion = "13.0"
