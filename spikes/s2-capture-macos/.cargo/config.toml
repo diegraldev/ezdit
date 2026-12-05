@@ -1,4 +1,0 @@
-# ScreenCaptureKit only exists from macOS 12.3 on, and Rust's default x86_64
-# deployment target (10.12) makes the binary fail to load libswiftCore.dylib.
-[env]
-MACOSX_DEPLOYMENT_TARGET = "12.3"

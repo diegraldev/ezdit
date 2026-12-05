@@ -1,18 +1,11 @@
 version: 2
 
 updates:
-  - package-ecosystem: npm
+  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
-    groups:
-      npm-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
     labels:
       - dependencies
 
@@ -27,12 +20,4 @@ updates:
           - "*"
     labels:
       - ci
-      - dependencies
-
-  - package-ecosystem: cargo
-    directory: /companion
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    labels:
       - dependencies

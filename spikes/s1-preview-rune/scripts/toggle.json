@@ -1,6 +1,0 @@
-{
-  "events": [
-    { "t": 0.1, "type": "tap", "key": "toggle", "hold": 0.03 },
-    { "t": 0.4, "type": "tap", "key": "toggle", "hold": 0.03 }
-  ]
-}
