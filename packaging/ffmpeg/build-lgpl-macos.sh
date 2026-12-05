@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Builds a universal (arm64 + x86_64) LGPL shared FFmpeg on macOS and installs it into
+# `target/ffmpeg-prefix/`. No GPL or non-free component is enabled, so the resulting
+# dylibs can be bundled with ezdit. Used by the release workflow; run it manually with:
+#
+#   bash packaging/ffmpeg/build-lgpl-macos.sh
+#   cargo xtask bundle-ffmpeg --from target/ffmpeg-prefix/lib
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root"
+
+version="${FFMPEG_VERSION:-n8.1}"
+source_dir="target/ffmpeg-src/FFmpeg-${version#n}"
+prefix="target/ffmpeg-prefix"
+mkdir -p target/ffmpeg-src
+
+if [ ! -d "$source_dir" ]; then
+  echo "Downloading FFmpeg $version"
+  curl --fail --location --silent --show-error \
+    "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/${version}.tar.gz" |
+    tar -xz -C target/ffmpeg-src
+fi
+
+build_one() {
+  local arch="$1"
+  local build="target/ffmpeg-build-${arch}"
+  mkdir -p "$build"
+  (
+    cd "$build"
+    "$root/$source_dir/configure" \
+      --prefix="$root/$build/out" \
+      --target-os=darwin \
+      --arch="$arch" \
+      --cc=clang \
+      --enable-shared \
+      --disable-static \
+      --disable-programs \
+      --disable-doc \
+      --disable-debug \
+      --disable-gpl \
+      --disable-nonfree \
+      --enable-videotoolbox \
+      --enable-audiotoolbox \
+      --install-name-dir=@rpath
+    make -j"$(sysctl -n hw.ncpu)"
+    make install
+  )
+}
+
+build_one arm64
+build_one x86_64
+
+rm -rf "$prefix"
+mkdir -p "$prefix/lib" "$prefix/include"
+cp -R "target/ffmpeg-build-arm64/out/include/." "$prefix/include/"
+
+# lipo every versioned dylib (and its soname symlink) into one universal file.
+while IFS= read -r lib; do
+  name="$(basename "$lib")"
+  if [ -L "target/ffmpeg-build-arm64/out/lib/$name" ]; then
+    continue
+  fi
+  lipo -create \
+    "target/ffmpeg-build-arm64/out/lib/$name" \
+    "target/ffmpeg-build-x86_64/out/lib/$name" \
+    -output "$prefix/lib/$name"
+done < <(find target/ffmpeg-build-arm64/out/lib -maxdepth 1 -name '*.dylib' -type f)
+
+# Recreate the unversioned `libavcodec.dylib` style symlinks used by -lavcodec.
+for lib in "$prefix"/lib/*.dylib; do
+  base="$(basename "$lib")"
+  short="$(printf '%s' "$base" | sed -E 's/(\.[0-9]+)+\..*\.dylib$/.dylib/')"
+  if [ "$short" != "$base" ] && [ ! -e "$prefix/lib/$short" ]; then
+    ln -s "$base" "$prefix/lib/$short"
+  fi
+done
+
+echo "Universal LGPL FFmpeg installed in $prefix"
+echo "Next: cargo xtask bundle-ffmpeg --from $prefix/lib"

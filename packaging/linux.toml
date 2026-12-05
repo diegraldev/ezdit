@@ -1,0 +1,52 @@
+# cargo-packager configuration for Linux (AppImage + .deb).
+# Paths are resolved from this file's directory (`packaging/`) because cargo-packager
+# changes into it before running.
+name = "ezdit"
+productName = "ezdit"
+version = "0.1.0"
+identifier = "dev.gotors.ezdit"
+publisher = "ezdit contributors"
+authors = ["ezdit contributors"]
+homepage = "https://ezdit.gotors.dev"
+description = "Record, auto-zoom and export software demos."
+longDescription = """
+ezdit is a local-first desktop video editor for software demos. Record the screen,
+camera, microphone and system audio, then edit with auto-zoom, styled cursors,
+backgrounds, captions and webcam mattes, and export an MP4. Nothing is uploaded.
+"""
+category = "Video"
+licenseFile = "../LICENSE"
+
+# cargo-packager resolves `binariesDir`/`outDir` before it changes directory.
+binariesDir = "../target/release"
+outDir = "../target/release"
+binaries = [{ path = "ezdit", main = true }]
+icons = ["../assets/icon.png"]
+beforePackagingCommand = "bash linux/build.sh"
+formats = ["appimage", "deb"]
+
+# `cargo xtask bundle-ffmpeg` populates `ffmpeg/stage`. The binary carries an rpath of
+# `$ORIGIN/../lib/ezdit`, so the libraries must stay rooted in the package resource dir.
+resources = [
+  { src = "ffmpeg/stage/*", target = "." },
+  { src = "THIRD_PARTY_LICENSES.md", target = "THIRD_PARTY_LICENSES.md" },
+  { src = "../LICENSE", target = "LICENSE" },
+]
+
+[linux]
+generateDesktopEntry = true
+
+[deb]
+# Runtime libraries that are not bundled by linuxdeploy for the .deb.
+depends = [
+  "libasound2",
+  "libdbus-1-3",
+  "libfontconfig1",
+  "libfreetype6",
+  "libpipewire-0.3-0",
+  "libx11-6",
+  "libxkbcommon0",
+  "libxtst6",
+]
+section = "video"
+priority = "optional"

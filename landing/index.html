@@ -8,7 +8,7 @@
     <title>ezdit — The editor for software demos</title>
     <meta
       name="description"
-      content="Record your screen, auto-zoom the clicks and export a 60 fps MP4 in your browser. Local-first, no upload."
+      content="Record your screen, auto-zoom the clicks and export a 60 fps MP4. Native desktop app, local-first, no upload."
     />
     <link rel="canonical" href="https://ezdit.gotors.dev/" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -18,7 +18,7 @@
     <meta property="og:title" content="ezdit — The editor for software demos" />
     <meta
       property="og:description"
-      content="Record, auto-zoom and export a 60 fps demo. Local-first, in your browser."
+      content="Record, auto-zoom and export a 60 fps demo. Native desktop app, local-first, no upload."
     />
     <meta property="og:url" content="https://ezdit.gotors.dev/" />
     <meta property="og:image" content="https://ezdit.gotors.dev/og.png" />
@@ -28,7 +28,7 @@
     <meta name="twitter:title" content="ezdit — The editor for software demos" />
     <meta
       name="twitter:description"
-      content="Record, auto-zoom and export a 60 fps demo. Local-first, in your browser."
+      content="Record, auto-zoom and export a 60 fps demo. Native desktop app, local-first, no upload."
     />
     <meta name="twitter:image" content="https://ezdit.gotors.dev/og.png" />
     <link rel="preload" href="./fonts/geist-var-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -43,7 +43,7 @@
           <img src="/icon.svg" alt="" width="26" height="26" />
           <span>ezdit</span>
         </a>
-        <a class="head-link" href="/editor/">Open editor <span aria-hidden="true">→</span></a>
+        <a class="head-link" href="#download">Download <span aria-hidden="true">↓</span></a>
       </div>
     </header>
 
@@ -52,11 +52,11 @@
         <div class="shell">
           <h1 id="hero-title">The editor for <br />software demos.</h1>
           <p class="lede">
-            Record your screen, auto-zoom the clicks and export a 60 fps MP4 in your browser.
+            Record your screen, auto-zoom the clicks and export a 60 fps MP4. Native and local-first.
           </p>
           <div class="actions">
-            <a class="button button-primary" href="/editor/">
-              Open editor <span aria-hidden="true">→</span>
+            <a class="button button-primary" href="#download">
+              Download for desktop <span aria-hidden="true">↓</span>
             </a>
             <a
               class="button button-ghost"
@@ -64,7 +64,7 @@
               target="_blank"
               rel="noreferrer"
             >
-              Get the companion <span aria-hidden="true">↗</span>
+              Release notes <span aria-hidden="true">↗</span>
             </a>
           </div>
 
@@ -100,11 +100,74 @@
         </div>
       </section>
 
+      <section class="downloads" id="download" aria-labelledby="download-title">
+        <div class="shell">
+          <div class="downloads-head">
+            <h2 id="download-title">Download ezdit</h2>
+            <p>Native builds for macOS, Windows and Linux. Free and open source.</p>
+          </div>
+          <div class="download-grid">
+            <article class="download-card">
+              <h3>macOS</h3>
+              <p class="download-meta">Universal · macOS 13+ · .dmg</p>
+              <a
+                class="button button-primary"
+                href="https://github.com/diegraldev/ezdit/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download <span aria-hidden="true">↗</span>
+              </a>
+              <p class="install-tip">
+                Unsigned build: if Gatekeeper blocks the first launch, right-click the app →
+                <strong>Open</strong>, or run <code>xattr -cr /Applications/ezdit.app</code>.
+              </p>
+            </article>
+            <article class="download-card">
+              <h3>Windows</h3>
+              <p class="download-meta">Windows 10/11 · .exe or .msi</p>
+              <a
+                class="button button-primary"
+                href="https://github.com/diegraldev/ezdit/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download <span aria-hidden="true">↗</span>
+              </a>
+              <p class="install-tip">
+                Unsigned build: on the SmartScreen prompt, choose <strong>More info</strong> →
+                <strong>Run anyway</strong>.
+              </p>
+            </article>
+            <article class="download-card">
+              <h3>Linux</h3>
+              <p class="download-meta">x86_64 · AppImage, .deb, .rpm or Flatpak</p>
+              <a
+                class="button button-primary"
+                href="https://github.com/diegraldev/ezdit/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download <span aria-hidden="true">↗</span>
+              </a>
+              <p class="install-tip">
+                AppImage: <code>chmod +x ezdit-*.AppImage &amp;&amp; ./ezdit-*.AppImage</code>.
+                Debian/Ubuntu: <code>sudo apt install ./ezdit-*.deb</code>.
+              </p>
+            </article>
+          </div>
+          <p class="download-foot">
+            All builds are unsigned. <a href="https://github.com/diegraldev/ezdit/releases/latest">Release notes and SHA-256 checksums</a>
+            are on GitHub.
+          </p>
+        </div>
+      </section>
+
       <section class="privacy" aria-label="Privacy">
         <div class="shell">
           <p class="privacy-line">
             Nothing is uploaded.
-            <span>Recordings, projects and exports stay in your browser.</span>
+            <span>Recordings, projects and exports stay on your computer.</span>
           </p>
         </div>
       </section>

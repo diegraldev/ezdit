@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.gotors.ezdit</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ezdit</name>
+  <summary>Record, auto-zoom and export software demos</summary>
+  <developer id="dev.gotors">
+    <name>ezdit contributors</name>
+  </developer>
+  <description>
+    <p>
+      ezdit is a fast, local-first desktop video editor for software demos. Record the
+      screen, camera, microphone and system audio in one take, then edit with
+      auto-zoom, styled cursors, backgrounds, captions and webcam mattes.
+    </p>
+    <p>
+      Export an H.264 MP4 up to 60 fps. Recordings, projects and exports stay on your
+      computer; nothing is uploaded.
+    </p>
+    <p>Screencast and system audio use the XDG desktop portals on Wayland and X11.</p>
+  </description>
+  <launchable type="desktop-id">dev.gotors.ezdit.desktop</launchable>
+  <url type="homepage">https://ezdit.gotors.dev/</url>
+  <url type="bugtracker">https://github.com/diegraldev/ezdit/issues</url>
+  <url type="vcs-browser">https://github.com/diegraldev/ezdit</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Recorder</category>
+  </categories>
+  <keywords>
+    <keyword>screen recorder</keyword>
+    <keyword>demo</keyword>
+    <keyword>video editor</keyword>
+    <keyword>screencast</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-04">
+      <description>
+        <p>First native desktop release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ezdit
+GenericName=Video Editor
+Comment=Record and edit software demos
+Exec=ezdit %F
+Icon=dev.gotors.ezdit
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+StartupWMClass=dev.gotors.ezdit
+Keywords=video;editor;screen;record;demo;

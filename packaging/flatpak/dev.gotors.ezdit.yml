@@ -1,0 +1,82 @@
+# Flatpak manifest for ezdit.
+#
+# The manifest is kept alongside the AppImage/.deb/.rpm builds and uses only portal
+# APIs: screen capture and system audio go through PipeWire + xdg-desktop-portal, so
+# the app needs no direct device access. Global mouse/keyboard capture (the optional
+# companion) cannot work inside the sandbox; that is a documented limitation.
+#
+# Local build (from the repository root):
+#   flatpak-cargo-generator Cargo.lock -o packaging/flatpak/cargo-sources.json
+#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/dev.gotors.ezdit.yml
+#
+# `cargo-sources.json` is generated, never committed.
+app-id: dev.gotors.ezdit
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: ezdit
+separate-locales: false
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-videos
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  # Screen capture, screenshots, notifications and secrets all go through portals.
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.portal.ScreenCast
+  - --talk-name=org.freedesktop.portal.Screenshot
+  - --talk-name=org.freedesktop.portal.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --env=LD_LIBRARY_PATH=/app/lib
+
+modules:
+  # LGPL shared FFmpeg, built without GPL or non-free components, like the binaries
+  # bundled by the native installers. It is installed into /app so no extension is
+  # needed at runtime.
+  - name: ffmpeg
+    config-opts:
+      - --disable-static
+      - --enable-shared
+      - --disable-programs
+      - --disable-doc
+      - --disable-debug
+      - --disable-gpl
+      - --disable-nonfree
+      - --enable-vaapi
+    sources:
+      - type: git
+        url: https://github.com/FFmpeg/FFmpeg.git
+        tag: n8.1
+
+  - name: ezdit
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/ezdit/cargo
+        PKG_CONFIG_PATH: /app/lib/pkgconfig
+    build-commands:
+      - cargo build --release --offline --locked -p ezdit
+      - install -Dm755 target/release/ezdit /app/bin/ezdit
+      - install -Dm644 packaging/linux/dev.gotors.ezdit.desktop
+        /app/share/applications/dev.gotors.ezdit.desktop
+      - install -Dm644 assets/icon.png
+        /app/share/icons/hicolor/512x512/apps/dev.gotors.ezdit.png
+      - install -Dm644 packaging/flatpak/dev.gotors.ezdit.metainfo.xml
+        /app/share/metainfo/dev.gotors.ezdit.metainfo.xml
+      - install -Dm644 packaging/THIRD_PARTY_LICENSES.md
+        /app/share/doc/ezdit/THIRD_PARTY_LICENSES.md
+      - install -Dm644 LICENSE /app/share/doc/ezdit/LICENSE
+    sources:
+      - type: dir
+        path: ../..
+      - type: file
+        path: cargo-sources.json

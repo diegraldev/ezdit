@@ -1,0 +1,45 @@
+# nfpm configuration for the Linux .rpm. cargo-packager (T5.1) covers AppImage and
+# .deb; nfpm fills the RPM gap on the Ubuntu release runner.
+#
+# Build from the repository root:
+#   VERSION=0.1.0 nfpm package --config packaging/rpm/nfpm.yaml --packager rpm --target dist
+
+name: ezdit
+arch: amd64
+platform: linux
+version: "${VERSION}"
+section: video
+priority: optional
+maintainer: ezdit contributors <ezdit@gotors.dev>
+description: |
+  Local-first desktop video editor for software demos.
+  Record the screen, camera, microphone and system audio, then edit with
+  auto-zoom, styled cursors, backgrounds, captions and webcam mattes, and
+  export an MP4. Nothing is uploaded.
+vendor: ezdit
+homepage: https://ezdit.gotors.dev
+license: MIT
+
+depends:
+  - alsa-lib
+  - dbus-libs
+  - fontconfig
+  - freetype
+  - pipewire
+  - libX11
+  - libxkbcommon
+  - libXtst
+
+contents:
+  - src: target/release/ezdit
+    dst: /usr/bin/ezdit
+  - src: packaging/ffmpeg/stage
+    dst: /usr/lib/ezdit
+  - src: packaging/linux/dev.gotors.ezdit.desktop
+    dst: /usr/share/applications/dev.gotors.ezdit.desktop
+  - src: assets/icon.png
+    dst: /usr/share/icons/hicolor/512x512/apps/dev.gotors.ezdit.png
+  - src: packaging/THIRD_PARTY_LICENSES.md
+    dst: /usr/share/doc/ezdit/THIRD_PARTY_LICENSES.md
+  - src: LICENSE
+    dst: /usr/share/doc/ezdit/LICENSE
