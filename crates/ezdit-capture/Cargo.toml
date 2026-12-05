@@ -74,3 +74,10 @@ windows = { workspace = true, features = [
   "Win32_System_WinRT_Direct3D11",
   "Win32_UI_WindowsAndMessaging",
 ] }
+# xdg-desktop-portal + PipeWire. Target-gated so macOS and Windows builds stay free of
+# system PipeWire headers. Licences: ashpd/pipewire/tokio MIT, libc MIT OR Apache-2.0.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { workspace = true, features = ["screencast"] }
+libc = "0.2.191"
+pipewire.workspace = true
+tokio = { version = "1.49.0", features = ["rt-multi-thread", "time"] }

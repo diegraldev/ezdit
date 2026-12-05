@@ -19,6 +19,9 @@ mod writer;
 
 pub mod platform;
 
+#[cfg(target_os = "linux")]
+pub use platform::linux::{CursorMetadataMode, CursorSample, CursorTelemetry, LinuxCaptureBackend};
+
 #[cfg(target_os = "macos")]
 pub use platform::macos::{MacCaptureBackend, Permission};
 

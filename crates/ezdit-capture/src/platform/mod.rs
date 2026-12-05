@@ -8,4 +8,6 @@
 //! compiled on every platform so they stay unit-tested in Linux CI; only the FFI layer is gated by
 //! `target_os = "macos"`.
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod macos;
