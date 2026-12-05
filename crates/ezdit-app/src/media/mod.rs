@@ -31,7 +31,7 @@ pub use recording_import::{
 mod tests {
     use super::*;
     use ezdit_model::{AssetId, MediaKind};
-    use rune::{Cx, El, Env, Runtime};
+    use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
     struct Panel {
         media: MediaLibrary,
@@ -114,6 +114,37 @@ mod tests {
         rt.frame(0.1);
         let active = rt.state.media.preview.playing().cloned().expect("preview");
         assert!((active.progress() - 0.4).abs() < 0.01);
+    }
+
+    #[test]
+    fn delete_and_backspace_remove_the_selected_asset() {
+        for key in [Key::Delete, Key::Backspace] {
+            let label = format!("{key:?}");
+            let mut rt = runtime();
+            tap(&mut rt, "media/asset/audio-1");
+            rt.frame(0.05);
+            assert_eq!(
+                rt.state.media.selected,
+                Some(AssetId::from("audio-1")),
+                "the card is selected before deleting"
+            );
+
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            rt.frame(0.1);
+            assert_eq!(rt.state.media.selected, None, "selection clears");
+            assert!(
+                !rt.state
+                    .media
+                    .assets
+                    .iter()
+                    .any(|asset| asset.id == AssetId::from("audio-1")),
+                "{label} removes the media item"
+            );
+            assert!(rt.find("media/asset/audio-1").is_none());
+        }
     }
 
     #[test]

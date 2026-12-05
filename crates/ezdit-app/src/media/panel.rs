@@ -32,6 +32,16 @@ pub trait MediaHost: 'static {
     ///
     /// Default is a no-op for scratch hosts; the app overrides it.
     fn insert_selected_media(&mut self) {}
+
+    /// Deletes the selected asset, with any clips that referenced it.
+    ///
+    /// Scratch hosts only drop the card; the shell overrides this to remove the
+    /// project asset and its clips in one undo entry.
+    fn delete_selected_media(&mut self) {
+        if let Some(id) = self.media().selected.clone() {
+            self.media_mut().remove(&id);
+        }
+    }
 }
 
 /// A Rune element key safe for asset ids that may contain path separators.
@@ -119,12 +129,22 @@ pub fn view<S: MediaHost>(host: &S) -> El {
 
     let mut panel = col()
         .key("media-panel")
+        .role("region")
+        .label("Media")
         .w(metrics::MEDIA_W)
         .h_full()
         .min_w(0.0)
         .fill(p.panel)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.line)
         .clip_rounded(0.0)
+        .focusable(true)
+        .on_key(|s: &mut S, event, _| match &event.key {
+            rune::Key::Delete | rune::Key::Backspace if s.media().selected.is_some() => {
+                s.delete_selected_media();
+                true
+            }
+            _ => false,
+        })
         .child(header)
         .child(body);
     if media.dragging {
