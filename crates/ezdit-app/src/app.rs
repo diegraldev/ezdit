@@ -1066,7 +1066,7 @@ pub fn spec() -> AppSpec<App> {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("ezdit", (1440.0, 900.0), App::new, view)
+        ..AppSpec::new("ScreenFast", (1440.0, 900.0), App::new, view)
     }
 }
 

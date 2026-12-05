@@ -3,14 +3,14 @@
   <id>dev.gotors.ezdit</id>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
-  <name>ezdit</name>
+  <name>ScreenFast</name>
   <summary>Record, auto-zoom and export software demos</summary>
   <developer id="dev.gotors">
-    <name>ezdit contributors</name>
+    <name>ScreenFast contributors</name>
   </developer>
   <description>
     <p>
-      ezdit is a fast, local-first desktop video editor for software demos. Record the
+      ScreenFast is a fast, local-first desktop video editor for software demos. Record the
       screen, camera, microphone and system audio in one take, then edit with
       auto-zoom, styled cursors, backgrounds, captions and webcam mattes.
     </p>
@@ -21,7 +21,7 @@
     <p>Screencast and system audio use the XDG desktop portals on Wayland and X11.</p>
   </description>
   <launchable type="desktop-id">dev.gotors.ezdit.desktop</launchable>
-  <url type="homepage">https://ezdit.gotors.dev/</url>
+  <url type="homepage">https://screenfast.gotors.dev</url>
   <url type="bugtracker">https://github.com/diegraldev/ezdit/issues</url>
   <url type="vcs-browser">https://github.com/diegraldev/ezdit</url>
   <categories>

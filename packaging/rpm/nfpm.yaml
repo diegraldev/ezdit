@@ -17,7 +17,7 @@ description: |
   auto-zoom, styled cursors, backgrounds, captions and webcam mattes, and
   export an MP4. Nothing is uploaded.
 vendor: ezdit
-homepage: https://ezdit.gotors.dev
+homepage: https://screenfast.gotors.dev
 license: MIT
 
 depends:
@@ -37,7 +37,7 @@ contents:
     dst: /usr/lib/ezdit
   - src: packaging/linux/dev.gotors.ezdit.desktop
     dst: /usr/share/applications/dev.gotors.ezdit.desktop
-  - src: assets/icon.png
+  - src: assets/screenfast.png
     dst: /usr/share/icons/hicolor/512x512/apps/dev.gotors.ezdit.png
   - src: packaging/THIRD_PARTY_LICENSES.md
     dst: /usr/share/doc/ezdit/THIRD_PARTY_LICENSES.md

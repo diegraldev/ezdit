@@ -172,16 +172,16 @@ jobs:
             --sign "$APPLE_SIGNING_IDENTITY" "$app"
 
           if [ -n "${APPLE_ID:-}" ]; then
-            ditto -c -k --keepParent "$app" dist/ezdit-notarize.zip
-            xcrun notarytool submit dist/ezdit-notarize.zip \
+            ditto -c -k --keepParent "$app" dist/ScreenFast-notarize.zip
+            xcrun notarytool submit dist/ScreenFast-notarize.zip \
               --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
               --password "$APPLE_PASSWORD" --wait
             xcrun stapler staple "$app"
-            rm -f dist/ezdit-notarize.zip
+            rm -f dist/ScreenFast-notarize.zip
           fi
 
-          hdiutil create -volname ezdit -srcfolder "$app" -ov -format UDZO \
-            "dist/ezdit_${VERSION}_universal.dmg"
+          hdiutil create -volname ScreenFast -srcfolder "$app" -ov -format UDZO \
+            "dist/ScreenFast_${VERSION}_universal.dmg"
 
       - name: Sign (Windows, optional)
         if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE != ''

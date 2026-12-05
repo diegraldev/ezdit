@@ -1,12 +1,13 @@
 <p align="center">
-  <img src="assets/icon.svg?v=7" width="200" alt="ezdit" />
+  <img src="assets/screenfast.svg" width="200" alt="ScreenFast" />
 </p>
 
-<h1 align="center">ezdit</h1>
+<h1 align="center">ScreenFast</h1>
 
 <p align="center">
   <strong>Fast, local-first video editing for software demos.</strong><br />
-  Record, auto-zoom, caption, matte and export a hardware-encoded MP4. Nothing leaves your machine.
+  A native desktop app built in Rust and rendered with Rune. Record, auto-zoom, caption, matte and
+  export a hardware-encoded MP4. Nothing leaves your machine.
 </p>
 
 ## What it does

@@ -1,15 +1,15 @@
 # cargo-packager configuration for Windows (NSIS + MSI).
 # Paths are resolved from this file's directory (`packaging/`).
 name = "ezdit"
-productName = "ezdit"
+productName = "ScreenFast"
 version = "0.1.0"
 identifier = "dev.gotors.ezdit"
-publisher = "ezdit contributors"
-authors = ["ezdit contributors"]
-homepage = "https://ezdit.gotors.dev"
+publisher = "ScreenFast contributors"
+authors = ["ScreenFast contributors"]
+homepage = "https://screenfast.gotors.dev"
 description = "Record, auto-zoom and export software demos."
 longDescription = """
-ezdit is a local-first desktop video editor for software demos. Record the screen,
+ScreenFast is a local-first desktop video editor for software demos. Record the screen,
 camera, microphone and system audio, then edit with auto-zoom, styled cursors,
 backgrounds, captions and webcam mattes, and export an MP4. Nothing is uploaded.
 """
@@ -19,7 +19,7 @@ licenseFile = "../LICENSE"
 binariesDir = "../target/release"
 outDir = "../target/release"
 binaries = [{ path = "ezdit", main = true }]
-icons = ["../assets/icon.png"]
+icons = ["../assets/screenfast.png"]
 beforePackagingCommand = "cargo build --release --locked -p ezdit"
 formats = ["nsis", "wix"]
 

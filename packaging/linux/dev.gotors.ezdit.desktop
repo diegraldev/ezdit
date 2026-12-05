@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ezdit
+Name=ScreenFast
 GenericName=Video Editor
 Comment=Record and edit software demos
 Exec=ezdit %F
