@@ -925,7 +925,7 @@ PR: <URL>
 | T4.1  | done  | #90 (`a4c0190`) | Export pipeline: probe, plan, packed NV12 + 3x readback, audio mix, ffprobe ok      |
 | T4.2  | done  | #92 (`c648acf`) | Record→place→auto-zoom+keys+SFX (1 undo), regenerate, 682 tests                     |
 | T4.3  | done  | #91 (`bc7a4d7`) | Matte reconciliation/export & 16kHz Whisper captions (1 undo), 662 tests            |
-| T4.4  | todo  |                 |                                                                                     |
+| T4.4  | done  | #95 (`cf25c58`) | 1080p: 0.325ms CPU / 0.618ms GPU, 0 alloc/300f, idle~0, puffin, 721 tests           |
 | T4.5  | todo  |                 |                                                                                     |
 | T5.1  | todo  |                 |                                                                                     |
 | T5.2  | todo  |                 |                                                                                     |
