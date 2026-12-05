@@ -4,7 +4,7 @@
 //! and file writing are shared. The session never blocks the UI thread: encoders write fragmented
 //! MP4 files on worker threads.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 use ezdit_core::TelemetryTrack;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,11 @@ mod session;
 mod state;
 mod telemetry_recorder;
 mod writer;
+
+pub mod platform;
+
+#[cfg(target_os = "macos")]
+pub use platform::macos::{MacCaptureBackend, Permission};
 
 pub use devices::{
     AudioCapture, AudioDeviceRequest, CpalMicCapture, DeviceCatalog, DeviceInfo, DeviceKind,
