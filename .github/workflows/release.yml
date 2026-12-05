@@ -48,9 +48,12 @@ jobs:
             os: windows-latest
             artifact: ezdit-windows
           # macos-14 was retired by GitHub on 2026-11-02 (jobs cancelled with
-          # no runner); macos-15 is the closest supported arm64 image.
+          # no runner). That label was Intel x64; use its supported successor
+          # macos-15-intel, not arm64 macos-15: building FFmpeg's x86_64 slice
+          # on an ARM host fails in libavcodec/x86/mathops.h ("invalid input
+          # constraint 'c' in asm" with clang).
           - name: macos-universal
-            os: macos-15
+            os: macos-15-intel
             artifact: ezdit-macos
 
     steps:
@@ -149,10 +152,30 @@ jobs:
             rm -f "$file.bak"
           done
 
+      # cargo-packager downloads AppRun-x86_64 into
+      # ~/.cache/.cargo-packager/AppImage and chmods it 0o764 (no execute for
+      # others), then `cp` (no -p) applies the runner umask — appimagetool's
+      # permission check (new since late Oct 2026) then rejects the AppDir.
+      # Pre-seed the same cache file at 0755 (packager skips existing files)
+      # and package under umask 022 so the copied AppRun stays 0755.
+      - name: Seed AppRun for AppImage (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+          mkdir -p "$cache"
+          curl --fail --location --silent --show-error \
+            -o "$cache/AppRun-x86_64" \
+            "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64"
+          chmod 755 "$cache/AppRun-x86_64"
+
       - name: Package (Linux / Windows)
         if: runner.os != 'macOS'
         shell: bash
-        run: cargo xtask package --out-dir "$PWD/dist"
+        run: |
+          umask 022
+          cargo xtask package --out-dir "$PWD/dist"
 
       - name: Package (macOS, unsigned)
         if: runner.os == 'macOS' && env.APPLE_CERTIFICATE == ''
