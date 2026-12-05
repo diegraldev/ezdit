@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use ezdit_capture::{
-    CaptureBackend, CaptureError, CaptureSurface, CpalMicCapture, InputTelemetryProvider,
+    CaptureBackend, CaptureError, CaptureSurface, Clock, CpalMicCapture, InputTelemetryProvider,
     RecordingOptions, RecordingResult, RecordingSession, RecordingSnapshot, SessionConfig,
     SystemClock, list_devices,
 };
@@ -183,7 +183,7 @@ fn start_session(
     options: RecordingOptions,
     media_dir: PathBuf,
 ) -> Result<RecordingSession, CaptureError> {
-    let clock = Arc::new(SystemClock::new());
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let mut config = SessionConfig::new(media_dir)
         .with_encoder(Arc::new(FfmpegEncoderFactory))
         .with_clock(clock.clone());
@@ -198,9 +198,39 @@ fn start_session(
             clock.clone(),
         )));
     }
-    let mut session = RecordingSession::new(platform_backend(), config);
+    let backend = platform_backend_for(
+        Arc::clone(&clock),
+        options.cam_device_id.clone(),
+        options.system_audio_device_id.clone(),
+    );
+    let mut session = RecordingSession::new(backend, config);
     session.start(&options)?;
     Ok(session)
+}
+
+/// The platform capture backend, wired to the session's clock and device choices.
+///
+/// A backend that timestamps frames with a different clock than the session produces a small
+/// constant offset between input, audio and video. Handing it the session clock keeps PTS monotonic
+/// and aligned from the first frame.
+fn platform_backend_for(
+    clock: Arc<dyn Clock>,
+    camera: Option<String>,
+    system_audio: Option<String>,
+) -> Box<dyn CaptureBackend> {
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(
+            ezdit_capture::LinuxCaptureBackend::with_clock(clock)
+                .with_webcam_device(camera)
+                .with_system_audio_device(system_audio),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (clock, camera, system_audio);
+        platform_backend()
+    }
 }
 
 /// The platform capture backend for this build.

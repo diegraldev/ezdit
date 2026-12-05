@@ -202,6 +202,55 @@ pub fn is_loopback_label(label: &str) -> bool {
             && (value.contains("source") || value.contains("sink") || value.contains("cable")))
 }
 
+/// Picks the loopback input that carries desktop audio.
+///
+/// The order is what makes system audio work without hunting through dropdowns:
+///
+/// 1. An explicit request (by id, then by label) when the user picked one.
+/// 2. The monitor of `default_sink` when the platform knows the current output device, so
+///    PipeWire/PulseAudio systems record the speakers the user is actually listening to.
+/// 3. Any monitor/loopback input, preferring one whose label names a monitor.
+/// 4. The first loopback the platform listed.
+#[must_use]
+pub fn preferred_system_audio(
+    catalog: &DeviceCatalog,
+    requested: Option<&str>,
+    default_sink: Option<&str>,
+) -> Option<DeviceOption> {
+    let wanted = requested.map(str::trim).filter(|value| !value.is_empty());
+    if let Some(wanted) = wanted
+        && let Some(found) = catalog
+            .system_audio
+            .iter()
+            .find(|device| device.id == wanted || device.label.eq_ignore_ascii_case(wanted))
+    {
+        return Some(found.clone());
+    }
+
+    if let Some(sink) = default_sink
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let sink = sink.to_ascii_lowercase();
+        if let Some(found) = catalog.system_audio.iter().find(|device| {
+            device.label.to_ascii_lowercase().contains(&sink)
+                || device.id.to_ascii_lowercase().contains(&sink)
+        }) {
+            return Some(found.clone());
+        }
+    }
+
+    catalog
+        .system_audio
+        .iter()
+        .find(|device| {
+            let label = device.label.to_ascii_lowercase();
+            label.contains("monitor of") || label.contains(".monitor")
+        })
+        .or_else(|| catalog.system_audio.first())
+        .cloned()
+}
+
 /// Preferred camera shape.
 #[allow(missing_docs)]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -539,6 +588,65 @@ mod tests {
         for label in ["Built-in Microphone", "USB Audio", "AirPods Pro", ""] {
             assert!(!is_loopback_label(label), "{label} should be a microphone");
         }
+    }
+
+    fn audio(id: &str, label: &str) -> DeviceInfo {
+        info(DeviceKind::AudioInput, id, label)
+    }
+
+    #[test]
+    fn system_audio_auto_selects_the_default_sink_monitor() {
+        let catalog = to_device_catalog(&[
+            audio("mic-0", "Built-in Microphone"),
+            audio("mon-hdmi", "Monitor of HDMI Output"),
+            audio("mon-speakers", "Monitor of Built-in Speakers"),
+        ]);
+        assert_eq!(
+            preferred_system_audio(&catalog, None, Some("Built-in Speakers"))
+                .as_ref()
+                .map(|device| device.id.as_str()),
+            Some("mon-speakers"),
+            "the default sink's monitor wins"
+        );
+        assert_eq!(
+            preferred_system_audio(&catalog, None, None)
+                .as_ref()
+                .map(|device| device.id.as_str()),
+            Some("mon-hdmi"),
+            "without a sink hint any monitor is better than none"
+        );
+    }
+
+    #[test]
+    fn system_audio_honours_an_explicit_choice() {
+        let catalog = to_device_catalog(&[
+            audio("mon-speakers", "Monitor of Built-in Speakers"),
+            audio("mon-hdmi", "Monitor of HDMI Output"),
+        ]);
+        assert_eq!(
+            preferred_system_audio(&catalog, Some("mon-hdmi"), Some("Built-in Speakers"))
+                .as_ref()
+                .map(|device| device.id.as_str()),
+            Some("mon-hdmi"),
+            "an explicit id beats the default sink"
+        );
+        assert_eq!(
+            preferred_system_audio(&catalog, Some("Monitor of HDMI Output"), None)
+                .as_ref()
+                .map(|device| device.id.as_str()),
+            Some("mon-hdmi"),
+            "labels survive a catalog where ids changed"
+        );
+        assert!(
+            preferred_system_audio(&catalog, Some("missing"), None).is_some(),
+            "a stale request falls back to a usable monitor"
+        );
+    }
+
+    #[test]
+    fn system_audio_is_none_when_the_machine_has_no_loopback() {
+        let catalog = to_device_catalog(&[audio("mic-0", "Built-in Microphone")]);
+        assert!(preferred_system_audio(&catalog, None, Some("Speakers")).is_none());
     }
 
     #[test]

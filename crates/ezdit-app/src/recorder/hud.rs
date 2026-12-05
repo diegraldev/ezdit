@@ -15,7 +15,7 @@ use ezdit_capture::{
 use rune::tok::TextStyle;
 use rune::{
     ConfiguredWindowOptions, El, MacWindowOptions, Spring, WindowOptions, WindowsWindowOptions,
-    col, el, icon, row, text,
+    col, el, row, text,
 };
 
 use crate::icons;
@@ -225,6 +225,7 @@ pub fn view<S: 'static>(hud: &HudState, on: impl Fn(&mut S, HudMsg) + 'static) -
         let on = std::rc::Rc::clone(&on);
         move |s: &mut S| on(s, HudMsg::Stop)
     };
+    // The dot doubles as the collapse handle: a press target without adding another button.
     let collapse = move |s: &mut S| on(s, HudMsg::ToggleCollapsed);
     row()
         .key("hud/bar")
@@ -233,30 +234,28 @@ pub fn view<S: 'static>(hud: &HudState, on: impl Fn(&mut S, HudMsg) + 'static) -
         .w_full()
         .h_full()
         .padding(7.0)
-        .gap(8.0)
+        .gap(9.0)
         .items_center()
-        .radius(10.0)
+        .radius(22.0)
         .fill(p.panel_raised)
         .border(1.0, p.line_strong)
         .shadow(12.0, 30.0, p.scrim)
-        .child(el().size(7.0, 7.0).radius(4.0).fill(tone))
         .child(
-            text(hud.status())
-                .font(TextStyle::new(9.5, 620.0).tracking(0.8))
-                .color(tone),
+            el().key("hud/collapse")
+                .role("button")
+                .label("Collapse recording controls")
+                .focusable(true)
+                .size(22.0, 22.0)
+                .items_center()
+                .justify_center()
+                .radius(11.0)
+                .on_press(collapse)
+                .child(el().size(8.0, 8.0).radius(4.0).fill(tone)),
         )
         .child(
             text(hud.clock())
-                .font(TextStyle::new(12.0, 500.0).mono())
+                .font(TextStyle::new(13.0, 520.0).mono())
                 .color(p.ink),
-        )
-        .child(el().w(1.0).h(16.0).fill(p.line))
-        .child(
-            row()
-                .gap(5.0)
-                .items_center()
-                .child(icon(&icons::Mic, 12.0).color(if hud.mic { p.muted } else { p.ghost }))
-                .child(icon(&icons::Video, 12.0).color(if hud.camera { p.muted } else { p.ghost })),
         )
         .child(el().grow(1.0))
         .child(ui::icon_button(
@@ -278,12 +277,6 @@ pub fn view<S: 'static>(hud: &HudState, on: impl Fn(&mut S, HudMsg) + 'static) -
             "Stop recording",
             Size::Sm,
             stop,
-        ))
-        .child(ui::icon_button(
-            &icons::ChevronRight,
-            "Collapse recording controls",
-            Size::Sm,
-            collapse,
         ))
 }
 

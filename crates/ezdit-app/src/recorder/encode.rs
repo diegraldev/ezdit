@@ -55,7 +55,8 @@ impl FfmpegEncoder {
     fn new(width: u32, height: u32, frame_rate: f64) -> Result<Self, CaptureError> {
         let even_width = (width.max(2) / 2) * 2;
         let even_height = (height.max(2) / 2) * 2;
-        let extradata = probe_extradata(even_width, even_height, frame_rate)?;
+        let preset = preset_for(width, height, frame_rate);
+        let extradata = probe_extradata(even_width, even_height, frame_rate, preset)?;
         let spec = VideoSpec::new(even_width, even_height, frame_rate, extradata)?;
 
         let gop = frame_rate.ceil().max(1.0) as u32;
@@ -71,12 +72,15 @@ impl FfmpegEncoder {
                 "-c:v",
                 "libx264",
                 "-preset",
-                "veryfast",
+                preset,
                 "-tune",
                 "zerolatency",
+                "-crf",
+                "20",
             ])
             .args(["-pix_fmt", "yuv420p"])
             .args(["-g", &gop.to_string()])
+            .args(["-threads", "0"])
             .args(["-x264-params", "aud=1"])
             .args(["-f", "h264", "pipe:1"])
             .stdin(Stdio::piped())
@@ -129,27 +133,11 @@ impl FfmpegEncoder {
         })
     }
 
-    fn drain(&mut self, final_: bool) -> Vec<(Vec<u8>, f64, bool)> {
+    fn drain(&mut self) -> Vec<(Vec<u8>, f64, bool)> {
         let mut completed = Vec::new();
         while let Ok(chunk) = self.chunks.try_recv() {
             completed.extend(self.parser.push(&chunk));
         }
-        if final_ {
-            // Reader has hit EOF (or stdin is closed): take everything left.
-            while let Ok(chunk) = self
-                .chunks
-                .recv_timeout(std::time::Duration::from_millis(200))
-            {
-                completed.extend(self.parser.push(&chunk));
-            }
-            completed.extend(self.parser.finish());
-        }
-        let duration = if self.frame_rate > 0.0 {
-            1.0 / self.frame_rate
-        } else {
-            0.0
-        };
-        let _ = duration;
         completed
             .into_iter()
             .map(|(data, keyframe)| {
@@ -210,7 +198,7 @@ impl CaptureVideoEncoder for FfmpegEncoder {
                 message: format!("ffmpeg stopped reading recording frames: {error}"),
             })?;
         self.pending_pts.push_back(pts);
-        let frames = self.drain(false);
+        let frames = self.drain();
         Ok(self.to_samples(frames))
     }
 
@@ -219,11 +207,24 @@ impl CaptureVideoEncoder for FfmpegEncoder {
             return Ok(Vec::new());
         }
         self.finished = true;
+        // Closing stdin makes ffmpeg flush its delayed frames and exit. Wait for the reader to see
+        // EOF before draining so the final access units are never raced against a timeout.
         drop(self.stdin.take());
-        let frames = self.drain(true);
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
+        let mut frames = Vec::new();
+        while let Ok(chunk) = self.chunks.try_recv() {
+            frames.extend(self.parser.push(&chunk));
+        }
+        frames.extend(self.parser.finish());
+        let frames = frames
+            .into_iter()
+            .map(|(data, keyframe)| {
+                let pts = self.pending_pts.pop_front().unwrap_or(0.0);
+                (data, pts, keyframe)
+            })
+            .collect::<Vec<_>>();
         if let Some(mut child) = self.child.take()
             && let Err(error) = child.wait()
         {
@@ -245,9 +246,34 @@ impl Drop for FfmpegEncoder {
     }
 }
 
+/// Picks the x264 speed preset for a stream shape.
+///
+/// `veryfast` is the quality/perf sweet spot through 1080p60. Above that (4K, high-refresh
+/// displays) the encoder switches to `ultrafast` so real-time capture never queues frames; CRF 20
+/// keeps the larger bitrate honest instead of trading quality for speed twice.
+#[must_use]
+fn preset_for(width: u32, height: u32, frame_rate: f64) -> &'static str {
+    let rate = if frame_rate.is_finite() && frame_rate > 0.0 {
+        frame_rate
+    } else {
+        60.0
+    };
+    let pixels_per_second = f64::from(width.max(2)) * f64::from(height.max(2)) * rate;
+    if pixels_per_second > 160_000_000.0 {
+        "ultrafast"
+    } else {
+        "veryfast"
+    }
+}
+
 /// Encodes one black frame at the stream size and builds the `avcC` payload
 /// from the SPS/PPS it emits, using the same x264 parameters as the take.
-fn probe_extradata(width: u32, height: u32, frame_rate: f64) -> Result<Vec<u8>, CaptureError> {
+fn probe_extradata(
+    width: u32,
+    height: u32,
+    frame_rate: f64,
+    preset: &str,
+) -> Result<Vec<u8>, CaptureError> {
     let output = Command::new("ffmpeg")
         .args(["-y", "-hide_banner", "-loglevel", "error", "-nostats"])
         .args(["-f", "lavfi"])
@@ -261,9 +287,11 @@ fn probe_extradata(width: u32, height: u32, frame_rate: f64) -> Result<Vec<u8>, 
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            preset,
             "-tune",
             "zerolatency",
+            "-crf",
+            "20",
         ])
         .args(["-pix_fmt", "yuv420p", "-f", "h264", "pipe:1"])
         .stdin(Stdio::null())
@@ -469,6 +497,15 @@ mod tests {
         );
         let done = parser.finish();
         assert_eq!(done.len(), 1);
+    }
+
+    #[test]
+    fn preset_scales_with_the_frame_budget() {
+        assert_eq!(preset_for(1920, 1080, 60.0), "veryfast");
+        assert_eq!(preset_for(2560, 1440, 60.0), "ultrafast");
+        assert_eq!(preset_for(3840, 2160, 60.0), "ultrafast");
+        assert_eq!(preset_for(1920, 1080, 240.0), "ultrafast");
+        assert_eq!(preset_for(0, 0, f64::NAN), "veryfast");
     }
 
     #[test]
