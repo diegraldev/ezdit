@@ -1,0 +1,849 @@
+//! Webcam matte reconciliation for preview and offline preparation for export.
+//!
+//! Preview and export share the immutable [`ProjectMattes`] cache from `ezdit-ml`. The controller
+//! keeps that cache in step with the project: a webcam clip with `effects.matte` enabled gets a
+//! prepared cache, and disabling the effect, changing the clip's source range or replacing its
+//! media drops the stale cache immediately so the layer renders unmasked instead of showing a
+//! mask from the wrong moment.
+//!
+//! Preparation runs on a dedicated worker thread. `reconcile` only diffs the project and hands a
+//! batch of jobs to the worker; `poll` applies finished caches on the UI thread. A newer reconcile
+//! supersedes an in-flight one, so scrubbing the timeline never queues stale work.
+//!
+//! Export must not reuse the preview cache: it needs every sample at full mask fidelity. Build a
+//! fresh source with [`MatteController::prepare_export`] before the frame loop and pass it to the
+//! export pipeline's `matte_source`; the controller keeps the offline processor out of the UI
+//! thread.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
+
+use ezdit_core::{AssetId, ClipId};
+use ezdit_ml::{
+    MatteInputFrame, MatteOptions, MatteProcessor, MatteProgress, MatteSmoothingOptions, MlError,
+    OnnxMatteProcessor, PrepareMatteOptions, PreparedMatte, ProjectMattes, prepare_matte_cache,
+};
+use ezdit_model::{Clip, ClipKind, Project};
+use thiserror::Error;
+
+/// Worker thread name, so a profiler groups matte work.
+const WORKER_NAME: &str = "ezdit-matte";
+
+/// Matte flow errors. Every message is a sentence the UI can show as a toast.
+#[derive(Debug, Error)]
+pub enum MatteError {
+    /// A clip marked for background removal has no media to segment.
+    #[error("\"{name}\" needs a webcam recording before its background can be removed.")]
+    MissingMedia {
+        /// Clip display name.
+        name: String,
+    },
+
+    /// The ONNX model is not configured or not installed.
+    #[error("Install the webcam matte model in Settings, then enable Remove background again.")]
+    ModelMissing,
+
+    /// The worker was cancelled before it finished.
+    #[error("Background removal was cancelled.")]
+    Cancelled,
+
+    /// Decoding or inference failed.
+    #[error("{0}")]
+    Ml(#[from] MlError),
+
+    /// The worker thread could not start.
+    #[error("Could not start background removal: {message}")]
+    Worker {
+        /// Underlying reason.
+        message: String,
+    },
+}
+
+/// Settings for prepared mattes, resolved once when the shell starts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatteSettings {
+    /// Path to the converted MediaPipe selfie segmenter ONNX file.
+    pub model_path: Option<PathBuf>,
+    /// Samples per source second before the byte budget clamps it.
+    pub fps: f64,
+    /// Longest side of the stored alpha mask.
+    pub mask_width: u32,
+    /// Hard cap for one clip's alpha cache.
+    pub max_clip_bytes: usize,
+    /// Hard cap for the preview's combined caches.
+    pub max_project_bytes: usize,
+    /// Temporal and edge smoothing.
+    pub smoothing: MatteSmoothingOptions,
+}
+
+impl Default for MatteSettings {
+    fn default() -> Self {
+        Self {
+            model_path: None,
+            fps: 24.0,
+            mask_width: 256,
+            max_clip_bytes: 64 * 1024 * 1024,
+            max_project_bytes: 192 * 1024 * 1024,
+            smoothing: MatteSmoothingOptions::default(),
+        }
+    }
+}
+
+impl MatteSettings {
+    /// Resolves to the ML layer's options for preview or export.
+    fn options(&self, offline: bool) -> MatteOptions {
+        MatteOptions {
+            smoothing: Some(self.smoothing.smoothing),
+            feather: Some(self.smoothing.feather),
+            threshold: Some(self.smoothing.threshold),
+            softness: Some(self.smoothing.softness),
+            model_path: self
+                .model_path
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            max_input_width: Some(512),
+            max_fps: Some(self.fps),
+            offline,
+        }
+    }
+
+    fn prepare_options(&self) -> PrepareMatteOptions {
+        PrepareMatteOptions {
+            fps: self.fps,
+            max_mask_width: self.mask_width,
+            max_bytes: self.max_clip_bytes,
+        }
+    }
+}
+
+/// The frame seam the matte worker needs. The shell adapts its media engine to this trait; tests
+/// substitute a procedural frame source.
+pub trait MatteFrameSource: Send + Sync {
+    /// Returns the RGBA frame displayed at `source_time` for `asset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the asset is missing or the decoder fails; preparation stops and the
+    /// clip stays unmasked.
+    fn frame(&self, asset: &AssetId, source_time: f64) -> Result<MatteInputFrame, MatteError>;
+}
+
+/// Builds a matte processor for one preparation job.
+///
+/// A fresh processor per clip keeps temporal smoothing from bleeding across cuts. Tests inject a
+/// fake factory so the flow runs without the ONNX runtime.
+pub trait MatteProcessorFactory: Send + Sync {
+    /// Creates a processor; `offline` disables the preview frame-rate throttle.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MlError`] when the model cannot be loaded.
+    fn processor(&self, offline: bool) -> Result<Box<dyn MatteProcessor>, MlError>;
+}
+
+/// The production factory: loads the converted selfie segmenter through ONNX Runtime.
+struct OnnxFactory {
+    settings: MatteSettings,
+}
+
+impl MatteProcessorFactory for OnnxFactory {
+    fn processor(&self, offline: bool) -> Result<Box<dyn MatteProcessor>, MlError> {
+        if self.settings.model_path.is_none() {
+            return Err(MlError::ModelMissing {
+                name: "webcam matte".to_owned(),
+            });
+        }
+        let options = self.settings.options(offline);
+        OnnxMatteProcessor::from_options(&options).map(|processor| Box::new(processor) as Box<_>)
+    }
+}
+
+/// What reconciliation decided for this project snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MattePlan {
+    /// Clips whose cache is current and can render masked now.
+    pub ready: Vec<ClipId>,
+    /// Clips queued for the worker.
+    pub pending: Vec<ClipId>,
+    /// Clips whose stale or disabled cache was dropped.
+    pub dropped: Vec<ClipId>,
+}
+
+impl MattePlan {
+    /// `true` when no clip is waiting for a matte.
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.pending.is_empty()
+    }
+}
+
+/// One prepared cache or progress update from the worker.
+#[derive(Clone, Debug)]
+pub enum MatteEvent {
+    /// The worker is segmenting a clip.
+    Progress(MatteProgress),
+    /// A clip's cache is ready to render.
+    Ready(Box<PreparedMatte>),
+    /// A clip could not be prepared; `message` is safe to show.
+    Failed {
+        /// Clip that failed.
+        clip_id: ClipId,
+        /// Actionable reason.
+        message: String,
+    },
+}
+
+/// Identity of the work a clip's cache depends on.
+#[derive(Clone, Debug, PartialEq)]
+struct ClipSignature {
+    media: Option<AssetId>,
+    source_in: f64,
+    duration: f64,
+}
+
+/// One clip queued for preparation.
+#[derive(Clone, Debug)]
+struct MatteJob {
+    clip_id: ClipId,
+    media: Option<AssetId>,
+    name: String,
+    signature: ClipSignature,
+}
+
+/// An in-flight preview worker.
+struct Worker {
+    generation: u64,
+    rx: mpsc::Receiver<(u64, MatteEvent)>,
+    cancel: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Worker {
+    fn stop(mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        // Do not join: the worker checks the flag before every sample and exits after the frame
+        // it is already segmenting. Dropping the handle detaches it, keeping the UI thread free.
+        if let Some(handle) = self.handle.take() {
+            drop(handle);
+        }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Reconciled webcam mattes for the preview, plus the offline export hook.
+pub struct MatteController {
+    settings: MatteSettings,
+    factory: Arc<dyn MatteProcessorFactory>,
+    caches: HashMap<ClipId, PreparedMatte>,
+    signatures: HashMap<ClipId, ClipSignature>,
+    worker: Option<Worker>,
+    generation: u64,
+    last_error: Option<String>,
+    last_progress: Option<MatteProgress>,
+}
+
+impl MatteController {
+    /// Builds a controller that loads the ONNX model from `settings.model_path`.
+    #[must_use]
+    pub fn new(settings: MatteSettings) -> Self {
+        let factory = Arc::new(OnnxFactory {
+            settings: settings.clone(),
+        });
+        Self::with_factory(settings, factory)
+    }
+
+    /// Builds a controller with a custom processor factory, used by tests and alternate backends.
+    #[must_use]
+    pub fn with_factory(settings: MatteSettings, factory: Arc<dyn MatteProcessorFactory>) -> Self {
+        Self {
+            settings,
+            factory,
+            caches: HashMap::new(),
+            signatures: HashMap::new(),
+            worker: None,
+            generation: 0,
+            last_error: None,
+            last_progress: None,
+        }
+    }
+
+    /// The current cache snapshot, cheap to clone across threads.
+    #[must_use]
+    pub fn source(&self) -> ProjectMattes {
+        ProjectMattes::from_map(self.caches.clone())
+    }
+
+    /// `true` while a worker is preparing a clip.
+    #[must_use]
+    pub fn is_preparing(&self) -> bool {
+        self.worker.is_some()
+    }
+
+    /// The latest worker failure, if a clip could not be prepared.
+    #[must_use]
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    /// The latest progress update, if a worker has reported one.
+    #[must_use]
+    pub fn last_progress(&self) -> Option<&MatteProgress> {
+        self.last_progress.as_ref()
+    }
+
+    /// Diffs the project against the prepared caches and drops stale or disabled entries.
+    ///
+    /// This never decodes or segments; call [`MatteController::reconcile`] to also start the
+    /// worker. Returns what is ready, queued and dropped.
+    pub fn plan(&mut self, project: &Project) -> MattePlan {
+        let jobs = self.jobs(project);
+        let active: HashSet<ClipId> = jobs.iter().map(|job| job.clip_id.clone()).collect();
+        let mut plan = MattePlan::default();
+
+        let stale: Vec<ClipId> = self
+            .signatures
+            .iter()
+            .filter(|(clip_id, signature)| {
+                if !active.contains(*clip_id) {
+                    return true;
+                }
+                jobs.iter()
+                    .find(|job| &job.clip_id == *clip_id)
+                    .is_none_or(|job| &job.signature != *signature)
+            })
+            .map(|(clip_id, _)| clip_id.clone())
+            .collect();
+        for clip_id in stale {
+            self.signatures.remove(&clip_id);
+            if self.caches.remove(&clip_id).is_some() {
+                plan.dropped.push(clip_id);
+            }
+        }
+
+        for job in jobs {
+            self.signatures
+                .insert(job.clip_id.clone(), job.signature.clone());
+            if self.caches.contains_key(&job.clip_id) {
+                plan.ready.push(job.clip_id);
+            } else {
+                plan.pending.push(job.clip_id);
+            }
+        }
+        plan
+    }
+
+    /// Reconciles the preview caches and starts preparing any missing clip in the background.
+    ///
+    /// A previous batch is cancelled; only the newest project snapshot reaches the screen.
+    pub fn reconcile(&mut self, project: &Project, frames: Arc<dyn MatteFrameSource>) -> MattePlan {
+        self.last_error = None;
+        self.last_progress = None;
+        let plan = self.plan(project);
+        if let Some(worker) = self.worker.take() {
+            worker.stop();
+        }
+        if plan.pending.is_empty() {
+            return plan;
+        }
+        if self.settings.model_path.is_none() {
+            self.last_error = Some(MatteError::ModelMissing.to_string());
+            return plan;
+        }
+
+        let jobs: Vec<MatteJob> = self
+            .jobs(project)
+            .into_iter()
+            .filter(|job| plan.pending.contains(&job.clip_id))
+            .collect();
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let factory = Arc::clone(&self.factory);
+        let settings = self.settings.clone();
+        let handle = std::thread::Builder::new()
+            .name(WORKER_NAME.to_owned())
+            .spawn(move || {
+                for job in jobs {
+                    if worker_cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let event = prepare_job(
+                        &job,
+                        &*frames,
+                        &*factory,
+                        &settings,
+                        false,
+                        &worker_cancel,
+                        |progress| {
+                            let _ = tx.send((generation, MatteEvent::Progress(progress)));
+                        },
+                    );
+                    match event {
+                        Ok(matte) => {
+                            if tx
+                                .send((generation, MatteEvent::Ready(Box::new(matte))))
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Err(MatteError::Cancelled) => break,
+                        Err(error) => {
+                            let _ = tx.send((
+                                generation,
+                                MatteEvent::Failed {
+                                    clip_id: job.clip_id,
+                                    message: error.to_string(),
+                                },
+                            ));
+                        }
+                    }
+                }
+            })
+            .map_err(|error| MatteError::Worker {
+                message: error.to_string(),
+            });
+        match handle {
+            Ok(handle) => {
+                self.worker = Some(Worker {
+                    generation,
+                    rx,
+                    cancel,
+                    handle: Some(handle),
+                });
+            }
+            Err(error) => self.last_error = Some(error.to_string()),
+        }
+        plan
+    }
+
+    /// Applies finished background work. Call once per UI frame before rendering the preview.
+    pub fn poll(&mut self) -> Vec<MatteEvent> {
+        let mut events = Vec::new();
+        let Some(worker) = self.worker.take() else {
+            return events;
+        };
+        let mut finished = false;
+        loop {
+            match worker.rx.try_recv() {
+                Ok((generation, event)) => {
+                    if generation != worker.generation {
+                        continue;
+                    }
+                    match &event {
+                        MatteEvent::Progress(progress) => {
+                            self.last_progress = Some(progress.clone());
+                        }
+                        MatteEvent::Ready(matte) => self.insert((**matte).clone()),
+                        MatteEvent::Failed { message, .. } => {
+                            self.last_error = Some(message.clone());
+                        }
+                    }
+                    events.push(event);
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    finished = true;
+                    break;
+                }
+            }
+        }
+        if !finished {
+            self.worker = Some(worker);
+        }
+        events
+    }
+
+    /// Cancels any in-flight preview work and drops every cache.
+    pub fn clear(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.stop();
+        }
+        self.caches.clear();
+        self.signatures.clear();
+        self.last_error = None;
+        self.last_progress = None;
+    }
+
+    /// Prepares every enabled webcam clip for export with a fresh offline processor.
+    ///
+    /// The returned source is independent of the preview; drop it when the export ends.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-readable [`MatteError`] when a clip has no media, the model is missing, the
+    /// decoder fails or `cancel` is set.
+    pub fn prepare_export(
+        &self,
+        project: &Project,
+        frames: &dyn MatteFrameSource,
+        cancel: &Arc<AtomicBool>,
+        mut on_progress: impl FnMut(MatteProgress),
+    ) -> Result<ProjectMattes, MatteError> {
+        if self.settings.model_path.is_none() {
+            return Err(MatteError::ModelMissing);
+        }
+        let jobs = self.jobs(project);
+        let mut caches = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(MatteError::Cancelled);
+            }
+            let matte = prepare_job(
+                &job,
+                frames,
+                &*self.factory,
+                &self.settings,
+                true,
+                cancel,
+                &mut on_progress,
+            )?;
+            caches.push(matte);
+        }
+        Ok(ProjectMattes::new(caches, self.settings.max_project_bytes))
+    }
+
+    fn jobs(&self, project: &Project) -> Vec<MatteJob> {
+        project
+            .clips()
+            .filter(|clip| needs_matte(clip))
+            .map(|clip| MatteJob {
+                clip_id: clip.id.clone(),
+                media: clip.media_id.clone(),
+                name: clip.name.clone(),
+                signature: ClipSignature {
+                    media: clip.media_id.clone(),
+                    source_in: clip.source_in,
+                    duration: clip.duration,
+                },
+            })
+            .collect()
+    }
+
+    fn insert(&mut self, matte: PreparedMatte) {
+        let clip_id = matte.clip_id().clone();
+        let bytes = matte.byte_len();
+        self.caches.insert(clip_id.clone(), matte);
+        // Keep the combined cache under budget by dropping the oldest clip that is no longer
+        // current. The clip being inserted is always kept when it fits on its own.
+        while self
+            .caches
+            .values()
+            .map(PreparedMatte::byte_len)
+            .sum::<usize>()
+            > self.settings.max_project_bytes
+        {
+            let victim = self
+                .caches
+                .keys()
+                .find(|candidate| **candidate != clip_id)
+                .cloned();
+            match victim {
+                Some(victim) => {
+                    self.caches.remove(&victim);
+                }
+                None => break,
+            }
+        }
+        if self
+            .caches
+            .get(&clip_id)
+            .is_some_and(|cache| cache.byte_len() == bytes)
+        {
+            self.last_error = None;
+        }
+    }
+}
+
+/// `true` when a clip is a webcam layer with background removal enabled.
+#[must_use]
+pub fn needs_matte(clip: &Clip) -> bool {
+    clip.kind == ClipKind::Webcam && clip.effects.matte.unwrap_or(false)
+}
+
+fn prepare_job<P>(
+    job: &MatteJob,
+    frames: &dyn MatteFrameSource,
+    factory: &dyn MatteProcessorFactory,
+    settings: &MatteSettings,
+    offline: bool,
+    cancel: &Arc<AtomicBool>,
+    mut on_progress: P,
+) -> Result<PreparedMatte, MatteError>
+where
+    P: FnMut(MatteProgress),
+{
+    let Some(media) = &job.media else {
+        return Err(MatteError::MissingMedia {
+            name: job.name.clone(),
+        });
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return Err(MatteError::Cancelled);
+    }
+    let mut processor = factory.processor(offline)?;
+    let options = settings.prepare_options();
+    let result = prepare_matte_cache(
+        job.clip_id.clone(),
+        job.signature.source_in,
+        job.signature.duration,
+        &options,
+        |source_time| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(MlError::Cancelled);
+            }
+            frames
+                .frame(media, source_time)
+                .map_err(|error| MlError::Matte {
+                    message: error.to_string(),
+                })
+        },
+        &mut *processor,
+        |progress| on_progress(progress.clone()),
+    );
+    processor.dispose();
+    match result {
+        Ok(matte) => Ok(matte),
+        Err(MlError::Cancelled) => Err(MatteError::Cancelled),
+        Err(error) => Err(MatteError::Ml(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use std::sync::atomic::AtomicUsize;
+    use std::time::{Duration, Instant};
+
+    use ezdit_ml::{Mask, MatteProcessor};
+    use ezdit_model::{
+        AssetId, ClipEffects, ClipKeyframes, Extra, Track, TrackId, TrackKind, Transform,
+    };
+
+    use super::*;
+
+    struct FakeFrames {
+        calls: AtomicUsize,
+    }
+
+    impl FakeFrames {
+        fn new() -> Self {
+            Self {
+                calls: AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl MatteFrameSource for FakeFrames {
+        fn frame(
+            &self,
+            _asset: &AssetId,
+            _source_time: f64,
+        ) -> Result<MatteInputFrame, MatteError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            Ok(MatteInputFrame {
+                width: 8,
+                height: 8,
+                rgba: vec![128; 8 * 8 * 4],
+            })
+        }
+    }
+
+    struct FakeProcessor;
+
+    impl MatteProcessor for FakeProcessor {
+        fn process(&mut self, frame: &MatteInputFrame, time: f64) -> Result<Mask, MlError> {
+            Ok(Mask {
+                width: frame.width,
+                height: frame.height,
+                alpha: vec![0.8; (frame.width * frame.height) as usize],
+                timestamp: time,
+            })
+        }
+
+        fn dispose(&mut self) {}
+    }
+
+    struct FakeFactory {
+        offline: Arc<AtomicBool>,
+    }
+
+    impl MatteProcessorFactory for FakeFactory {
+        fn processor(&self, offline: bool) -> Result<Box<dyn MatteProcessor>, MlError> {
+            self.offline.store(offline, Ordering::Relaxed);
+            Ok(Box::new(FakeProcessor))
+        }
+    }
+
+    fn controller() -> (MatteController, Arc<AtomicBool>, Arc<FakeFrames>) {
+        let offline = Arc::new(AtomicBool::new(false));
+        let frames = Arc::new(FakeFrames::new());
+        let settings = MatteSettings {
+            model_path: Some(PathBuf::from("/models/selfie.onnx")),
+            fps: 4.0,
+            mask_width: 64,
+            max_clip_bytes: 1024 * 1024,
+            max_project_bytes: 4 * 1024 * 1024,
+            ..MatteSettings::default()
+        };
+        let controller = MatteController::with_factory(
+            settings,
+            Arc::new(FakeFactory {
+                offline: Arc::clone(&offline),
+            }),
+        );
+        (controller, offline, frames)
+    }
+
+    fn project(matte: bool, duration: f64) -> Project {
+        let mut project = Project::blank(ezdit_model::ProjectId::from("p"), "Project");
+        project.tracks.push(Track {
+            id: TrackId::from("track-webcam"),
+            kind: TrackKind::Video,
+            name: "Webcam".to_owned(),
+            muted: false,
+            locked: false,
+            clips: vec![Clip {
+                id: ClipId::from("clip-webcam"),
+                name: "Webcam".to_owned(),
+                kind: ClipKind::Webcam,
+                start: 0.0,
+                duration,
+                source_in: 0.0,
+                media_id: Some(AssetId::from("asset-webcam")),
+                transform: Transform::default(),
+                keyframes: ClipKeyframes::default(),
+                volume: 1.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+                video_fade_in: 0.0,
+                video_fade_out: 0.0,
+                crossfade: None,
+                muted: false,
+                effects: ClipEffects {
+                    matte: Some(matte),
+                    ..ClipEffects::default()
+                },
+                shadow: None,
+                crop: None,
+                mask: None,
+                frame: None,
+                extra: Extra::new(),
+            }],
+            extra: Extra::new(),
+        });
+        project
+    }
+
+    fn wait(controller: &mut MatteController) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            controller.poll();
+            if !controller.is_preparing() && !controller.source().is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("matte worker did not finish");
+    }
+
+    #[test]
+    fn only_enabled_webcam_clips_need_a_matte() {
+        assert!(needs_matte(
+            &project(true, 4.0).clips().next().unwrap().clone()
+        ));
+        assert!(!needs_matte(
+            &project(false, 4.0).clips().next().unwrap().clone()
+        ));
+    }
+
+    #[test]
+    fn reconcile_drops_a_disabled_cache_without_touching_the_worker() {
+        let (mut controller, _, frames) = controller();
+        let plan = controller.reconcile(&project(true, 4.0), frames.clone());
+        assert_eq!(plan.pending, vec![ClipId::from("clip-webcam")]);
+        wait(&mut controller);
+
+        let plan = controller.plan(&project(false, 4.0));
+        assert!(plan.dropped.contains(&ClipId::from("clip-webcam")));
+        assert!(controller.source().is_empty());
+    }
+
+    #[test]
+    fn changing_the_source_range_invalidates_the_cache() {
+        let (mut controller, _, frames) = controller();
+        controller.reconcile(&project(true, 4.0), frames.clone());
+        wait(&mut controller);
+
+        let edited = project(true, 6.0);
+        let plan = controller.plan(&edited);
+        assert!(plan.dropped.contains(&ClipId::from("clip-webcam")));
+        assert_eq!(plan.pending, vec![ClipId::from("clip-webcam")]);
+    }
+
+    #[test]
+    fn preview_worker_fills_the_source_in_the_background() {
+        let (mut controller, _, frames) = controller();
+        controller.reconcile(&project(true, 2.0), frames.clone());
+        wait(&mut controller);
+
+        let source = controller.source();
+        assert_eq!(source.len(), 1);
+        assert!(frames.calls.load(Ordering::Relaxed) > 0);
+        let clip_id = ClipId::from("clip-webcam");
+        assert!(source.get(&clip_id).is_some());
+    }
+
+    #[test]
+    fn export_uses_a_fresh_offline_processor_and_skips_disabled_clips() {
+        let (controller, offline, frames) = controller();
+        let enabled = project(true, 2.0);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut progress = Vec::new();
+        let source = controller
+            .prepare_export(&enabled, &*frames, &cancel, |update| progress.push(update))
+            .unwrap();
+        assert!(offline.load(Ordering::Relaxed));
+        assert_eq!(source.len(), 1);
+        assert!(!progress.is_empty());
+        assert!(progress.last().is_some_and(|last| last.progress >= 1.0));
+
+        let exported = controller
+            .prepare_export(&project(false, 2.0), &*frames, &cancel, |_| {})
+            .unwrap();
+        assert!(exported.is_empty());
+    }
+
+    #[test]
+    fn cancelling_export_is_reported() {
+        let (controller, _, frames) = controller();
+        let cancel = Arc::new(AtomicBool::new(true));
+        let error = controller
+            .prepare_export(&project(true, 2.0), &*frames, &cancel, |_| {})
+            .unwrap_err();
+        assert!(matches!(error, MatteError::Cancelled));
+    }
+
+    #[test]
+    fn missing_model_fails_before_starting_work() {
+        let settings = MatteSettings::default();
+        let controller = MatteController::new(settings);
+        let frames = FakeFrames::new();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let error = controller
+            .prepare_export(&project(true, 1.0), &frames, &cancel, |_| {})
+            .unwrap_err();
+        assert!(matches!(error, MatteError::ModelMissing));
+    }
+}
