@@ -1389,13 +1389,20 @@ dependencies = [
 name = "ezdit-export"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
+ "ezdit-audio",
  "ezdit-autoedit",
  "ezdit-core",
  "ezdit-media",
  "ezdit-model",
+ "ezdit-render",
  "ezdit-scene",
+ "pollster",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
 ]
 
 [[package]]

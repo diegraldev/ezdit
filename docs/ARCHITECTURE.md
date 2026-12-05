@@ -815,6 +815,35 @@ compositor.render(&scene, &frames, &options, &target)?; // preview texture or of
 - `next_render_scale` steps preview resolution through `1 / 0.85 / 0.7 / 0.55` from the measured
   compositor frame time; export always renders at project resolution.
 
+### Export (Rust)
+
+`ezdit-export` owns the offline pipeline: plan → capability probe → audio mixdown → offscreen
+render → NV12 → FFmpeg → container. It never reads transport state.
+
+```rust
+let plan = plan_export(&project, &settings)?;
+let caps = probe_capabilities(&capability_options(&plan, &settings));
+let result = export_project(&project, &options, &callbacks)?; // writes and atomically renames
+```
+
+- `plan_export` ports `plan.ts`: output size (multiples of four), fps, frame count
+  (`ceil(duration * fps)`), bitrate, audio settings, 9:16/1:1 crop path and filename. `ExportPlan`
+  is the single source of truth for the loop.
+- `probe_capabilities` parses `ffmpeg -encoders` and probes each candidate with a few black
+  frames: MP4 H.264/HEVC/AV1 and WebM VP9/AV1, hardware encoders owned by S3's platform order,
+  then LGPL/BSD software encoders (`libopenh264`, `libsvtav1`, `libaom-av1`, `libvpx-vp9`). Results
+  are cached per settings key; `ProbedCodecPlan::encoder` names the accepted FFmpeg encoder.
+- `ExportMedia` is the media seam; `ExportFrameSource` primes exactly the frames in the resolved
+  `Scene` and reuses its lease vectors. `CancelToken` makes both the audio mixdown and the frame
+  loop cooperative. `ExportTarget::File` is written through a `.part` sibling and renamed into
+  place; `Auto`/`Memory`/`Bundle` resolve to scratch files that `ExportResult::cleanup` may delete.
+- The GPU half reuses spike S3: `ezdit_render::Compositor` renders into an `Rgba8Unorm`
+  `OffscreenTarget`, `Nv12Pipeline` runs the packed BT.709 Y/UV compute passes into one storage
+  buffer, and three staging slots overlap mapping with rendering and encoding. Audio is streamed
+  from `render_mixdown_chunks` into a raw f32 scratch file and muxed by the same FFmpeg process.
+- Progress reports phase, frame, percent, ETA, encoded bytes and audio frames; `ExportTimings`
+  records render, decode, encode, audio and finalize time.
+
 Global input is session-scoped: `ezdit_input::InputSession::start_at(origin, sink)` installs the
 hooks and stamps every event's `t` in seconds from `origin`, which the recorder passes as the
 capture clock's instant. `stop()` drops the sink, so no events reach the app outside a take.

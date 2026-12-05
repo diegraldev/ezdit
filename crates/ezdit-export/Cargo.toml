@@ -18,5 +18,14 @@ ezdit-model.workspace = true
 ezdit-media.workspace = true
 ezdit-scene.workspace = true
 ezdit-autoedit.workspace = true
+ezdit-render.workspace = true
+ezdit-audio.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true
+pollster = "1.0.3"
+
+[dev-dependencies]
+serde_json.workspace = true

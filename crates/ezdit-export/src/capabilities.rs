@@ -1,0 +1,611 @@
+//! Encoder capability probing through the system FFmpeg build.
+//!
+//! Ported from `src/engine/export/capabilities.ts`. The browser asked WebCodecs which codecs it
+//! could encode; the native app asks FFmpeg the same question: list the encoders, probe the ones
+//! for the requested size and rate with a few black frames, and pick the first candidate whose
+//! video and audio encoder both accept the configuration.
+//!
+//! Probing shells out to `ffmpeg` (the spike's validated path). Results are cached per settings
+//! key so the dialog and [`crate::export_project`] never probe twice.
+
+use std::collections::{HashMap, HashSet};
+use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+
+use crate::{
+    CapabilityOptions, ExportCapabilities, ExportContainer, ExportError, ExportFormat,
+    ExportHardwarePreference, ProbedCodecPlan,
+};
+
+/// One candidate before probing.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CodecCandidateSpec {
+    pub container: ExportContainer,
+    pub video_codec: &'static str,
+    pub audio_codec: Option<&'static str>,
+    pub label: &'static str,
+}
+
+/// Ordered candidates. `auto` prefers MP4 H.264/AAC, then HEVC, then the WebM/AV1 fallbacks.
+const CANDIDATES: [CodecCandidateSpec; 5] = [
+    CodecCandidateSpec {
+        container: ExportContainer::Mp4,
+        video_codec: "h264",
+        audio_codec: Some("aac"),
+        label: "MP4 · H.264 + AAC",
+    },
+    CodecCandidateSpec {
+        container: ExportContainer::Mp4,
+        video_codec: "hevc",
+        audio_codec: Some("aac"),
+        label: "MP4 · HEVC + AAC",
+    },
+    CodecCandidateSpec {
+        container: ExportContainer::Webm,
+        video_codec: "vp9",
+        audio_codec: Some("opus"),
+        label: "WebM · VP9 + Opus",
+    },
+    CodecCandidateSpec {
+        container: ExportContainer::Webm,
+        video_codec: "av1",
+        audio_codec: Some("opus"),
+        label: "WebM · AV1 + Opus",
+    },
+    CodecCandidateSpec {
+        container: ExportContainer::Mp4,
+        video_codec: "av1",
+        audio_codec: Some("aac"),
+        label: "MP4 · AV1 + AAC",
+    },
+];
+
+const DEFAULT_WIDTH: u32 = 1920;
+const DEFAULT_HEIGHT: u32 = 1080;
+const DEFAULT_FPS: f64 = 60.0;
+
+fn cache() -> &'static Mutex<HashMap<String, ExportCapabilities>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, ExportCapabilities>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Clears cached probes. Call after a driver change or from tests.
+pub fn reset_capability_cache() {
+    if let Ok(mut cache) = cache().lock() {
+        cache.clear();
+    }
+}
+
+/// Ordered candidates for a container preference.
+#[must_use]
+pub fn plan_codec_candidates(format: Option<ExportFormat>, audio: bool) -> Vec<ProbedCodecPlan> {
+    let preferred = format.unwrap_or(ExportFormat::Auto);
+    CANDIDATES
+        .iter()
+        .filter(|candidate| match preferred {
+            ExportFormat::Auto => true,
+            ExportFormat::Mp4 => candidate.container == ExportContainer::Mp4,
+            ExportFormat::Webm => candidate.container == ExportContainer::Webm,
+        })
+        .map(|candidate| {
+            let audio_codec = if audio { candidate.audio_codec } else { None };
+            let label = if audio {
+                candidate.label.to_owned()
+            } else {
+                format!(
+                    "{} · {}",
+                    container_name(candidate.container),
+                    candidate.video_codec.to_ascii_uppercase()
+                )
+            };
+            ProbedCodecPlan {
+                container: candidate.container,
+                video_codec: candidate.video_codec.to_owned(),
+                encoder: String::new(),
+                audio_codec: audio_codec.map(str::to_owned),
+                label,
+                video_supported: false,
+                audio_supported: audio_codec.is_none(),
+                hardware_acceleration: "no-preference".to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// First candidate whose video and audio encoders both accepted the configuration.
+#[must_use]
+pub fn select_supported_plan(candidates: &[ProbedCodecPlan]) -> Option<ProbedCodecPlan> {
+    candidates
+        .iter()
+        .find(|candidate| {
+            candidate.video_supported
+                && (candidate.audio_codec.is_none() || candidate.audio_supported)
+        })
+        .cloned()
+}
+
+fn container_name(container: ExportContainer) -> &'static str {
+    match container {
+        ExportContainer::Mp4 => "MP4",
+        ExportContainer::Webm => "WEBM",
+    }
+}
+
+/// Parses `ffmpeg -encoders` into the set of available encoder names.
+#[must_use]
+pub fn parse_encoder_list(output: &str) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for line in output.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(flags) = fields.next() else {
+            continue;
+        };
+        if !(flags.starts_with('V') || flags.starts_with('A') || flags.starts_with('S')) {
+            continue;
+        }
+        if let Some(name) = fields.next() {
+            names.insert(name.to_owned());
+        }
+    }
+    names
+}
+
+fn ffmpeg_encoders() -> Option<HashSet<String>> {
+    let output = Command::new("ffmpeg")
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(parse_encoder_list(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn hardware_names(codec: &str) -> &'static [&'static str] {
+    match codec {
+        "h264" => {
+            if cfg!(target_os = "macos") {
+                &["h264_videotoolbox"]
+            } else if cfg!(target_os = "windows") {
+                &["h264_nvenc", "h264_qsv", "h264_amf"]
+            } else {
+                &["h264_nvenc", "h264_vaapi", "h264_vulkan", "h264_qsv"]
+            }
+        }
+        "hevc" => {
+            if cfg!(target_os = "macos") {
+                &["hevc_videotoolbox"]
+            } else if cfg!(target_os = "windows") {
+                &["hevc_nvenc", "hevc_qsv", "hevc_amf"]
+            } else {
+                &["hevc_nvenc", "hevc_vaapi", "hevc_vulkan", "hevc_qsv"]
+            }
+        }
+        "av1" => {
+            if cfg!(target_os = "windows") {
+                &["av1_nvenc", "av1_qsv", "av1_amf"]
+            } else {
+                &["av1_nvenc", "av1_vaapi", "av1_vulkan", "av1_qsv"]
+            }
+        }
+        _ => &[],
+    }
+}
+
+fn software_names(codec: &str) -> &'static [&'static str] {
+    match codec {
+        "h264" => &["libopenh264"],
+        // FFmpeg has no LGPL software HEVC encoder (libx265 is GPL).
+        "hevc" => &[],
+        "vp9" => &["libvpx-vp9"],
+        "av1" => &["libsvtav1", "libaom-av1"],
+        _ => &[],
+    }
+}
+
+fn hardware_preference(preference: Option<ExportHardwarePreference>) -> ExportHardwarePreference {
+    preference.unwrap_or(ExportHardwarePreference::Auto)
+}
+
+fn hardware_candidates(
+    codec: &str,
+    preference: ExportHardwarePreference,
+) -> Vec<(&'static str, bool)> {
+    let mut out = Vec::new();
+    if !matches!(preference, ExportHardwarePreference::PreferSoftware) {
+        out.extend(hardware_names(codec).iter().map(|name| (*name, true)));
+    }
+    if !matches!(preference, ExportHardwarePreference::PreferHardware) {
+        out.extend(software_names(codec).iter().map(|name| (*name, false)));
+    }
+    out
+}
+
+/// Encoder arguments shared by probing and the real encode.
+#[allow(missing_docs)]
+pub(crate) struct EncoderArgs {
+    pub pre_input: Vec<String>,
+    pub args: Vec<String>,
+}
+
+pub(crate) fn encoder_args(
+    name: &str,
+    bitrate: u64,
+    key_frame_interval: f64,
+    fps: f64,
+) -> EncoderArgs {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let gop = (key_frame_interval.max(0.25) * fps.max(1.0))
+        .round()
+        .max(1.0) as u64;
+    let bitrate = bitrate.max(100_000);
+    let maxrate = bitrate.saturating_mul(2);
+    let bufsize = bitrate.saturating_mul(3);
+    let args: Vec<String> = match name {
+        "h264_nvenc" | "hevc_nvenc" | "av1_nvenc" => vec![
+            "-c:v".into(),
+            name.into(),
+            "-preset".into(),
+            "p4".into(),
+            "-tune".into(),
+            "ll".into(),
+            "-rc".into(),
+            "vbr".into(),
+            "-cq".into(),
+            "23".into(),
+            "-b:v".into(),
+            bitrate.to_string(),
+            "-maxrate".into(),
+            maxrate.to_string(),
+            "-bufsize".into(),
+            bufsize.to_string(),
+            "-g".into(),
+            gop.to_string(),
+        ],
+        "h264_vaapi" | "hevc_vaapi" | "av1_vaapi" => vec![
+            "-vf".into(),
+            "format=nv12,hwupload".into(),
+            "-c:v".into(),
+            name.into(),
+            "-b:v".into(),
+            bitrate.to_string(),
+            "-g".into(),
+            gop.to_string(),
+        ],
+        "libopenh264" => vec![
+            "-c:v".into(),
+            "libopenh264".into(),
+            "-b:v".into(),
+            bitrate.to_string(),
+            "-g".into(),
+            gop.to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ],
+        "libvpx-vp9" => vec![
+            "-c:v".into(),
+            "libvpx-vp9".into(),
+            "-b:v".into(),
+            bitrate.to_string(),
+            "-row-mt".into(),
+            "1".into(),
+            "-deadline".into(),
+            "good".into(),
+            "-cpu-used".into(),
+            "4".into(),
+            "-g".into(),
+            gop.to_string(),
+        ],
+        "libsvtav1" => vec![
+            "-c:v".into(),
+            "libsvtav1".into(),
+            "-preset".into(),
+            "8".into(),
+            "-b:v".into(),
+            bitrate.to_string(),
+            "-g".into(),
+            gop.to_string(),
+        ],
+        "libaom-av1" => vec![
+            "-c:v".into(),
+            "libaom-av1".into(),
+            "-b:v".into(),
+            bitrate.to_string(),
+            "-cpu-used".into(),
+            "8".into(),
+            "-row-mt".into(),
+            "1".into(),
+            "-g".into(),
+            gop.to_string(),
+        ],
+        _ => vec![
+            "-c:v".into(),
+            name.into(),
+            "-b:v".into(),
+            bitrate.to_string(),
+            "-g".into(),
+            gop.to_string(),
+        ],
+    };
+    let pre_input = if name.ends_with("_vaapi") {
+        vec!["-vaapi_device".to_owned(), "/dev/dri/renderD128".to_owned()]
+    } else {
+        Vec::new()
+    };
+    EncoderArgs { pre_input, args }
+}
+
+fn probe_video(name: &str, width: u32, height: u32, fps: f64, bitrate: u64) -> bool {
+    let args = encoder_args(name, bitrate, 2.0, fps);
+    let rate = format!("{fps}");
+    let source = format!("color=c=black:s={width}x{height}:r={rate}:d=0.1");
+    let mut command = Command::new("ffmpeg");
+    command.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi"]);
+    command.args(["-i", &source]);
+    command.args(&args.pre_input);
+    command.args(&args.args);
+    command.args(["-frames:v", "3", "-f", "null", "-"]);
+    command
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn probe_audio(codec: &str, sample_rate: u32, channels: u16, bitrate: u64) -> bool {
+    let encoder = match codec {
+        "aac" => "aac",
+        "opus" => "libopus",
+        _ => return false,
+    };
+    let mut command = Command::new("ffmpeg");
+    command.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi"]);
+    command.args([
+        "-i",
+        &format!("anullsrc=r={sample_rate}:cl=stereo"),
+        "-t",
+        "0.1",
+        "-ac",
+        &channels.to_string(),
+        "-c:a",
+        encoder,
+        "-b:a",
+        &bitrate.to_string(),
+        "-f",
+        "null",
+        "-",
+    ]);
+    command
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn probe_key(options: &CapabilityOptions) -> String {
+    let quantize = |value: Option<f64>| value.map(|v| (v * 1000.0).round() / 1000.0);
+    format!(
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        options.width,
+        options.height,
+        quantize(options.fps),
+        options.bitrate,
+        options.format,
+        options.quality,
+        options.hardware_acceleration,
+        options.audio,
+        options.audio_bitrate,
+        options.audio_sample_rate,
+    )
+}
+
+fn notes_for(
+    options: &CapabilityOptions,
+    chosen: Option<&ProbedCodecPlan>,
+    candidates: &[ProbedCodecPlan],
+    ffmpeg_found: bool,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !ffmpeg_found {
+        notes.push("FFmpeg was not found on PATH. Install FFmpeg 7+ to export video.".to_owned());
+        return notes;
+    }
+    if chosen.is_none() {
+        notes.push(
+            "No encoder accepted these dimensions and bitrate. Try a smaller size or a different \
+             format."
+                .to_owned(),
+        );
+    }
+    if let Some(chosen) = chosen {
+        if chosen.hardware_acceleration != "prefer-hardware" {
+            notes.push(
+                "Hardware encoding is unavailable; this export will use software encoding."
+                    .to_owned(),
+            );
+        }
+        if chosen.container == ExportContainer::Webm {
+            notes.push("MP4 is unavailable; this export will be WebM.".to_owned());
+        }
+        if options.audio.unwrap_or(true) && chosen.audio_codec.is_none() {
+            notes.push("Audio was requested but no audio encoder is available.".to_owned());
+        }
+    }
+    if options.audio.unwrap_or(true)
+        && chosen.is_none()
+        && candidates.iter().any(|candidate| {
+            candidate.video_supported
+                && candidate.audio_codec.is_some()
+                && !candidate.audio_supported
+        })
+    {
+        notes.push(
+            "This resolution is encodable but the audio codec is not. Turn audio off to export."
+                .to_owned(),
+        );
+    }
+    notes
+}
+
+fn detect(options: &CapabilityOptions) -> ExportCapabilities {
+    let width = crate::plan::round_dimension(f64::from(options.width.unwrap_or(DEFAULT_WIDTH)));
+    let height = crate::plan::round_dimension(f64::from(options.height.unwrap_or(DEFAULT_HEIGHT)));
+    let fps = options.fps.filter(|fps| *fps >= 1.0).unwrap_or(DEFAULT_FPS);
+    let audio = options.audio.unwrap_or(true);
+    let format = options.format.unwrap_or(ExportFormat::Auto);
+    let quality = options.quality.unwrap_or_default();
+    let bitrate = crate::plan::resolve_video_bitrate(options.bitrate, width, height, fps, quality);
+    let sample_rate = options.audio_sample_rate.unwrap_or(48_000);
+    let channels = options.audio_channels.unwrap_or(2);
+    let audio_bitrate = options.audio_bitrate.unwrap_or(192_000);
+    let preference = hardware_preference(options.hardware_acceleration);
+
+    let Some(available) = ffmpeg_encoders() else {
+        let candidates = plan_codec_candidates(Some(format), audio);
+        return ExportCapabilities {
+            available: false,
+            chosen: None,
+            notes: notes_for(options, None, &candidates, false),
+            candidates,
+        };
+    };
+
+    let specs = plan_codec_candidates(Some(format), audio);
+    let mut candidates = Vec::with_capacity(specs.len());
+    for mut candidate in specs {
+        let probe_order = hardware_candidates(&candidate.video_codec, preference);
+        let mut video_supported = false;
+        let mut hardware = "no-preference".to_owned();
+        for (name, is_hardware) in probe_order {
+            if !available.contains(name) {
+                continue;
+            }
+            if probe_video(name, width, height, fps, bitrate) {
+                video_supported = true;
+                candidate.encoder = name.to_owned();
+                hardware = if is_hardware {
+                    "prefer-hardware".to_owned()
+                } else {
+                    "prefer-software".to_owned()
+                };
+                break;
+            }
+        }
+        let audio_supported = match candidate.audio_codec.as_deref() {
+            None => true,
+            Some(codec) => probe_audio(
+                codec,
+                if codec == "opus" { 48_000 } else { sample_rate },
+                channels,
+                audio_bitrate,
+            ),
+        };
+        candidate.video_supported = video_supported;
+        candidate.audio_supported = audio_supported;
+        candidate.hardware_acceleration = hardware;
+        candidates.push(candidate);
+    }
+    let chosen = select_supported_plan(&candidates);
+    let notes = notes_for(options, chosen.as_ref(), &candidates, true);
+    ExportCapabilities {
+        available: chosen.is_some(),
+        chosen,
+        candidates,
+        notes,
+    }
+}
+
+/// Probes available encoders for the requested settings.
+#[must_use]
+pub fn probe_capabilities(options: &CapabilityOptions) -> ExportCapabilities {
+    let key = probe_key(options);
+    if let Ok(cache) = cache().lock()
+        && let Some(hit) = cache.get(&key)
+    {
+        return hit.clone();
+    }
+    let result = detect(options);
+    if let Ok(mut cache) = cache().lock() {
+        cache.insert(key, result.clone());
+    }
+    result
+}
+
+/// Turns a failed probe into one readable error.
+pub(crate) fn unsupported_error(capabilities: &ExportCapabilities) -> ExportError {
+    let reason = capabilities
+        .notes
+        .first()
+        .map_or("No video encoder is available.", String::as_str);
+    ExportError::Unsupported {
+        message: reason.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    const ENCODERS: &str = "Encoders:\n V..... = Video\n ------\n \
+        V....D h264_nvenc           NVIDIA NVENC H.264 encoder (codec h264)\n \
+        V..... libsvtav1            SVT-AV1 encoder (codec av1)\n \
+        A....D aac                  AAC encoder\n \
+        S..... sdl                  SDL output device\n";
+
+    #[test]
+    fn encoder_list_skips_headers_and_descriptions() {
+        let names = parse_encoder_list(ENCODERS);
+        assert!(names.contains("h264_nvenc"));
+        assert!(names.contains("libsvtav1"));
+        assert!(names.contains("aac"));
+        assert!(!names.contains("Encoders:"));
+        assert!(!names.contains("NVIDIA"));
+    }
+
+    #[test]
+    fn auto_prefers_mp4_h264_first() {
+        let candidates = plan_codec_candidates(None, true);
+        assert_eq!(candidates[0].video_codec, "h264");
+        assert_eq!(candidates[0].container, ExportContainer::Mp4);
+    }
+
+    #[test]
+    fn webm_only_offers_webm_candidates() {
+        let candidates = plan_codec_candidates(Some(ExportFormat::Webm), true);
+        assert!(
+            candidates
+                .iter()
+                .all(|candidate| candidate.container == ExportContainer::Webm)
+        );
+        assert_eq!(candidates.len(), 2);
+    }
+
+    #[test]
+    fn audio_off_drops_audio_codecs() {
+        let candidates = plan_codec_candidates(None, false);
+        assert!(
+            candidates
+                .iter()
+                .all(|candidate| candidate.audio_codec.is_none())
+        );
+    }
+
+    #[test]
+    fn first_fully_supported_candidate_wins() {
+        let mut candidates = plan_codec_candidates(None, true);
+        candidates[0].video_supported = true;
+        candidates[0].audio_supported = false;
+        candidates[1].video_supported = true;
+        candidates[1].audio_supported = true;
+        let chosen = select_supported_plan(&candidates).expect("second candidate");
+        assert_eq!(chosen.video_codec, "hevc");
+    }
+
+    #[test]
+    fn software_preference_never_asks_for_hardware() {
+        let names = hardware_candidates("h264", ExportHardwarePreference::PreferSoftware);
+        assert!(names.iter().all(|(_, hardware)| !hardware));
+        assert!(names.iter().any(|(name, _)| *name == "libopenh264"));
+    }
+}
