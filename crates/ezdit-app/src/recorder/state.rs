@@ -111,6 +111,7 @@ impl SurfaceItem {
 }
 
 /// A camera, microphone or loopback choice.
+#[allow(missing_docs)]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceChoice {
     /// The source is off.
@@ -595,6 +596,7 @@ impl SurfaceThumb {
 }
 
 /// Messages the recorder UI sends to its owner.
+#[allow(missing_docs)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Msg {
     /// Switch the picker tab.
