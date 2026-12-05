@@ -926,12 +926,12 @@ PR: <URL>
 | T4.2  | done  | #92 (`c648acf`) | Record→place→auto-zoom+keys+SFX (1 undo), regenerate, 682 tests                     |
 | T4.3  | done  | #91 (`bc7a4d7`) | Matte reconciliation/export & 16kHz Whisper captions (1 undo), 662 tests            |
 | T4.4  | done  | #95 (`cf25c58`) | 1080p: 0.325ms CPU / 0.618ms GPU, 0 alloc/300f, idle~0, puffin, 721 tests           |
-| T4.5  | todo  |                 |                                                                                     |
+| T4.5  | done  | #96 (`20cca24`) | 29 headless PRODUCT.md parity tests; follow-up issues #93 (shell glue) & #94 (hw)   |
 | T5.1  | todo  |                 |                                                                                     |
 | T5.2  | todo  |                 |                                                                                     |
 | T5.3  | todo  |                 |                                                                                     |
 
-Gates: G0 ☑ · G1 ☐ · G2 ☐
+Gates: G0 ☑ · G1 ☑ · G2 ☐
 
 Amendments:
 
