@@ -112,6 +112,8 @@ pub struct App {
     pub settings: Settings,
     /// Frame timing.
     pub perf: Perf,
+    /// Timeline viewport and gesture state.
+    pub timeline: crate::timeline::TimelineState,
     /// The project dropdown is open.
     pub project_menu_open: bool,
     /// The export dialog is open.
@@ -156,6 +158,7 @@ impl App {
             timeline_h: metrics::TIMELINE_H,
             settings: Settings::default(),
             perf: Perf::default(),
+            timeline: crate::timeline::TimelineState::new(),
             project_menu_open: false,
             export_open: false,
             cheatsheet_open: false,
@@ -963,11 +966,17 @@ pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
         };
     }
     let mut changed = false;
-    if app.transport.is_playing() {
+    let playing = app.transport.is_playing();
+    if playing {
         let duration = app.project_duration();
         app.transport.set_duration(duration);
-        // The UI draws the playhead, so the change is visible whether or not the clock advanced.
         app.transport.advance(dt);
+        app.timeline.follow_playhead(app.transport.time());
+        // The playhead is a Live binding, so playback needs frame polls but no view rebuild.
+        tx.request_poll();
+    }
+    let duration = app.project_duration();
+    if app.timeline.poll(app.transport.time(), dt, duration) {
         changed = true;
     }
     if app.toasts.tick(clock) {
@@ -1118,7 +1127,7 @@ mod tests {
             "stage/preview",
             "inspector",
             "timeline",
-            "timeline-ruler",
+            "timeline/ruler",
             "statusbar",
         ] {
             assert!(rt.find(key).is_some(), "{key} is laid out");

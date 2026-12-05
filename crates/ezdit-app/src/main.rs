@@ -16,6 +16,7 @@ mod projects;
 mod shell;
 mod shortcuts;
 mod theme;
+mod timeline;
 mod toasts;
 mod ui;
 
