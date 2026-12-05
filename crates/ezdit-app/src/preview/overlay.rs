@@ -963,7 +963,8 @@ mod tests {
             .map(|pixel| [pixel[0], pixel[1], pixel[2]])
             .collect();
         assert!(distinct.len() > 24, "the stage and handles draw");
-        let path = std::env::temp_dir().join("ezdit-preview-selection.png");
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("snapshot.png");
         write_png(&path, w, h, &rgba).expect("png");
         let size = std::fs::metadata(&path).expect("png exists").len();
         assert!(size > 8192, "snapshot is a real image ({size} bytes)");

@@ -275,6 +275,7 @@ impl Compositor {
             });
         }
         ensure_supported_format(target.format)?;
+        profiling::scope!("ezdit.frame");
         self.ensure_targets(target.width, target.height)?;
         let Some(targets) = self.targets.as_ref() else {
             return Err(RenderError::Setup {
@@ -285,24 +286,27 @@ impl Compositor {
         let layers = scene.active_layers();
         self.layer_textures.clear();
         self.layer_mattes.clear();
-        for layer in layers {
-            let texture = self.textures.ensure(
-                &self.device,
-                &self.queue,
-                frames,
-                &layer.asset_id,
-                layer.source_time,
-            );
-            let matte = options
-                .matte_source
-                .filter(|_| layer.matte)
-                .and_then(|source| source.matte(&layer.id, layer.source_time))
-                .and_then(|frame| {
-                    self.mattes
-                        .ensure(&self.device, &self.queue, &layer.id, frame)
-                });
-            self.layer_textures.push(texture);
-            self.layer_mattes.push(matte);
+        {
+            profiling::scope!("ezdit.textures");
+            for layer in layers {
+                let texture = self.textures.ensure(
+                    &self.device,
+                    &self.queue,
+                    frames,
+                    &layer.asset_id,
+                    layer.source_time,
+                );
+                let matte = options
+                    .matte_source
+                    .filter(|_| layer.matte)
+                    .and_then(|source| source.matte(&layer.id, layer.source_time))
+                    .and_then(|frame| {
+                        self.mattes
+                            .ensure(&self.device, &self.queue, &layer.id, frame)
+                    });
+                self.layer_textures.push(texture);
+                self.layer_mattes.push(matte);
+            }
         }
 
         let background_texture = scene.background.asset_id.as_ref().and_then(|asset| {
@@ -338,6 +342,7 @@ impl Compositor {
             });
 
         if blur_levels > 0 {
+            profiling::scope!("ezdit.background");
             let Some(first) = targets.blur.first() else {
                 return Err(RenderError::Setup {
                     message: String::from("blur targets were not created"),
@@ -367,6 +372,7 @@ impl Compositor {
                 target.format,
             );
         } else {
+            profiling::scope!("ezdit.background");
             self.background.draw(
                 &self.device,
                 &self.queue,
@@ -378,6 +384,7 @@ impl Compositor {
             );
         }
 
+        profiling::scope!("ezdit.layers");
         self.layers.draw(
             &self.device,
             &self.queue,
@@ -421,6 +428,7 @@ impl Compositor {
             viewport.offset_y,
             viewport.scale,
         );
+        profiling::scope!("ezdit.post");
         self.post.draw(
             &self.device,
             &self.queue,
@@ -431,6 +439,7 @@ impl Compositor {
         );
 
         // The cursor sits above the post pass but below captions and redactions.
+        profiling::scope!("ezdit.cursor");
         if let Some(cursor) = options.cursor {
             self.cursor_input
                 .write(scene, viewport, cursor, target.width, target.height);
@@ -446,6 +455,7 @@ impl Compositor {
         }
 
         let resolution = [target.width as f32, target.height as f32];
+        profiling::scope!("ezdit.overlays");
         if let Some(overlays) = options.overlays {
             let canvas_width = overlays.canvas_width.max(1.0);
             let canvas_height = overlays.canvas_height.max(1.0);
@@ -555,6 +565,7 @@ impl Compositor {
         }
 
         // One final present pass converts the overlay target into the requested format.
+        profiling::scope!("ezdit.present");
         self.present.present(
             &self.device,
             &mut encoder,
@@ -564,6 +575,7 @@ impl Compositor {
         );
 
         self.queue.submit(Some(encoder.finish()));
+        profiling::finish_frame!();
         Ok(())
     }
 

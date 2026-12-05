@@ -149,6 +149,7 @@ impl PreviewRenderer {
         let Some(target) = self.target.as_ref() else {
             return Err("The preview target is not ready.".to_string());
         };
+        profiling::scope!("ezdit.scene_build");
         let scene = builder.build(project, time, &BuildSceneOptions::default());
         compositor
             .render(scene, demo, &options, &target.render_target())
