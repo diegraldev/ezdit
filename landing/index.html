@@ -5,30 +5,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#080807" />
-    <title>ezdit — The editor for software demos</title>
+    <title>ScreenFast — The editor for software demos</title>
     <meta
       name="description"
-      content="Record your screen, auto-zoom the clicks and export a 60 fps MP4. Native desktop app, local-first, no upload."
+      content="ScreenFast is a native desktop video editor built in Rust and Rune. Record your screen, auto-zoom the clicks and export a 60 fps MP4. Local-first, zero-copy GPU pipeline, nothing uploaded."
     />
     <link rel="canonical" href="https://ezdit.gotors.dev/" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="ezdit" />
-    <meta property="og:title" content="ezdit — The editor for software demos" />
+    <meta property="og:site_name" content="ScreenFast" />
+    <meta property="og:title" content="ScreenFast — The editor for software demos" />
     <meta
       property="og:description"
-      content="Record, auto-zoom and export a 60 fps demo. Native desktop app, local-first, no upload."
+      content="A native desktop video editor built in Rust and Rune. Record, auto-zoom and export a 60 fps demo. Local-first, nothing uploaded."
     />
     <meta property="og:url" content="https://ezdit.gotors.dev/" />
     <meta property="og:image" content="https://ezdit.gotors.dev/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ezdit — The editor for software demos" />
+    <meta name="twitter:title" content="ScreenFast — The editor for software demos" />
     <meta
       name="twitter:description"
-      content="Record, auto-zoom and export a 60 fps demo. Native desktop app, local-first, no upload."
+      content="A native desktop video editor built in Rust and Rune. Record, auto-zoom and export a 60 fps demo. Local-first, nothing uploaded."
     />
     <meta name="twitter:image" content="https://ezdit.gotors.dev/og.png" />
     <link rel="preload" href="./fonts/geist-var-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -39,9 +39,9 @@
 
     <header class="site-head">
       <div class="shell head-inner">
-        <a class="brand" href="/" aria-label="ezdit home">
+        <a class="brand" href="/" aria-label="ScreenFast home">
           <img src="/icon.svg" alt="" width="26" height="26" />
-          <span>ezdit</span>
+          <span>ScreenFast</span>
         </a>
         <a class="head-link" href="#download">Download <span aria-hidden="true">↓</span></a>
       </div>
@@ -50,9 +50,12 @@
     <main id="main">
       <section class="hero" aria-labelledby="hero-title">
         <div class="shell">
+          <p class="eyebrow">Native desktop · Rust + Rune · wgpu + WGSL</p>
           <h1 id="hero-title">The editor for <br />software demos.</h1>
           <p class="lede">
-            Record your screen, auto-zoom the clicks and export a 60 fps MP4. Native and local-first.
+            ScreenFast records your screen, auto-zooms the clicks and exports a 60 fps MP4. A native
+            desktop app for macOS, Windows and Linux, built in Rust and Rune — local-first, nothing
+            uploaded.
           </p>
           <div class="actions">
             <a class="button button-primary" href="#download">
@@ -76,7 +79,7 @@
               sizes="(max-width: 1200px) 100vw, 1200px"
               width="2200"
               height="1375"
-              alt="The ezdit editor showing the sample demo: a code walkthrough on the preview canvas, timeline tracks for webcam, screen, microphone and system audio, and the clip inspector."
+              alt="The ScreenFast editor showing the sample demo: a code walkthrough on the preview canvas, timeline tracks for webcam, screen, microphone and system audio, and the clip inspector."
               fetchpriority="high"
             />
           </figure>
@@ -100,10 +103,48 @@
         </div>
       </section>
 
+      <section class="engine" id="engine" aria-labelledby="engine-title">
+        <div class="shell">
+          <div class="engine-head">
+            <h2 id="engine-title">Fast by construction.</h2>
+            <p>
+              ScreenFast is not a browser page in a window. It is a native Rust application with a Rune
+              UI, a wgpu + WGSL compositor and one zero-copy GPU pipeline from decode to encode.
+            </p>
+          </div>
+          <dl class="stat-grid">
+            <div class="stat">
+              <dt>CPU per frame at 1080p60</dt>
+              <dd>0.325 ms</dd>
+            </div>
+            <div class="stat">
+              <dt>GPU per frame at 1080p60</dt>
+              <dd>0.618 ms</dd>
+            </div>
+            <div class="stat">
+              <dt>Cold start to an interactive window</dt>
+              <dd>&lt; 500 ms</dd>
+            </div>
+            <div class="stat">
+              <dt>Local — nothing is uploaded</dt>
+              <dd>100%</dd>
+            </div>
+          </dl>
+          <ul class="tech-list" aria-label="Technology">
+            <li><span>Language</span> Rust 2024</li>
+            <li><span>UI</span> Rune</li>
+            <li><span>Renderer</span> wgpu + WGSL</li>
+            <li><span>Media</span> LGPL FFmpeg 9</li>
+            <li><span>Pipeline</span> Zero-copy GPU</li>
+            <li><span>Platforms</span> macOS · Windows · Linux</li>
+          </ul>
+        </div>
+      </section>
+
       <section class="downloads" id="download" aria-labelledby="download-title">
         <div class="shell">
           <div class="downloads-head">
-            <h2 id="download-title">Download ezdit</h2>
+            <h2 id="download-title">Download ScreenFast</h2>
             <p>Native builds for macOS, Windows and Linux. Free and open source.</p>
           </div>
           <div class="download-grid">
@@ -116,7 +157,7 @@
                 target="_blank"
                 rel="noreferrer"
               >
-                Download <span aria-hidden="true">↗</span>
+                Download for macOS <span aria-hidden="true">↗</span>
               </a>
               <p class="install-tip">
                 Unsigned build: if Gatekeeper blocks the first launch, right-click the app →
@@ -132,7 +173,7 @@
                 target="_blank"
                 rel="noreferrer"
               >
-                Download <span aria-hidden="true">↗</span>
+                Download for Windows <span aria-hidden="true">↗</span>
               </a>
               <p class="install-tip">
                 Unsigned build: on the SmartScreen prompt, choose <strong>More info</strong> →
@@ -148,7 +189,7 @@
                 target="_blank"
                 rel="noreferrer"
               >
-                Download <span aria-hidden="true">↗</span>
+                Download for Linux <span aria-hidden="true">↗</span>
               </a>
               <p class="install-tip">
                 AppImage: <code>chmod +x ezdit-*.AppImage &amp;&amp; ./ezdit-*.AppImage</code>.
@@ -189,9 +230,9 @@
 
     <footer class="site-foot">
       <div class="shell foot-inner">
-        <a class="brand brand-small" href="/" aria-label="ezdit home">
+        <a class="brand brand-small" href="/" aria-label="ScreenFast home">
           <img src="/icon.svg" alt="" width="20" height="20" />
-          <span>ezdit</span>
+          <span>ScreenFast</span>
         </a>
         <nav class="foot-nav" aria-label="Project">
           <a href="https://github.com/diegraldev/ezdit" target="_blank" rel="noreferrer">GitHub</a>
@@ -206,7 +247,7 @@
             License
           </a>
         </nav>
-        <p class="copyright">© 2026 ezdit</p>
+        <p class="copyright">© 2026 ScreenFast</p>
       </div>
     </footer>
   </body>
