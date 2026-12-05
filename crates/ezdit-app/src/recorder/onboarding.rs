@@ -110,13 +110,13 @@ impl Permission {
                 "Pointer telemetry uses the desktop portal; no setup is needed."
             }
             (Self::SystemAudio, Platform::MacOs) => {
-                "Install a loopback driver such as BlackHole, then pick it as the audio input."
+                "ezdit records system audio natively on macOS 13 or newer; no extra driver is needed."
             }
             (Self::SystemAudio, Platform::Windows) => {
-                "WASAPI loopback works out of the box; pick the output device in the dropdown."
+                "WASAPI loopback is selected automatically; change it only to capture another output."
             }
             (Self::SystemAudio, Platform::LinuxX11 | Platform::LinuxWayland) => {
-                "Pick a monitor source in the System audio dropdown, or share it with the screen."
+                "The default output's monitor is selected automatically; change it only for another sink."
             }
         }
     }

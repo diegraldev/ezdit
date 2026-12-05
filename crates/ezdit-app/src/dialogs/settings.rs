@@ -119,9 +119,16 @@ pub fn view<S: 'static>(
     if !state.open {
         return None;
     }
+    // The card stays compact, but the body can scroll on short windows instead
+    // of pushing the footer off the dialog. `max_h` leaves room for the header
+    // and footer at the smallest supported window size.
     let body = col()
+        .key("settings/body")
         .w_full()
+        .min_h(0.0)
+        .max_h(420.0)
         .gap(12.0)
+        .scroll(rune::ScrollSpec::default())
         .child(common::section("Saving"))
         .child(toggle(
             "Autosave",
@@ -213,6 +220,7 @@ mod tests {
     fn opens_minimal_with_saving_and_preview_toggles() {
         let rt = runtime();
         assert!(rt.find("dialog/Settings").is_some());
+        assert!(rt.find("settings/body").is_some());
         assert!(rt.find("toggle/Autosave").is_some());
         assert!(rt.find("toggle/Safe margins").is_some());
         assert!(

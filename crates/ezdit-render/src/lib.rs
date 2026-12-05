@@ -33,6 +33,8 @@ mod fade;
 pub mod keystroke_pass;
 mod layers;
 pub mod post;
+#[cfg(test)]
+mod preview_effects;
 pub mod targets;
 mod text;
 pub mod texture;

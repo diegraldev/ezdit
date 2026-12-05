@@ -137,6 +137,36 @@ impl FrameCache {
         Some(Arc::clone(&entry.frame))
     }
 
+    /// Looks up the newest frame at or before `time`, whether or not it covers the instant.
+    ///
+    /// Preview playback uses this to keep the last good picture on screen while the exact frame
+    /// decodes on a worker thread, instead of flashing or blocking.
+    pub(crate) fn at_or_before(&mut self, asset: &AssetId, time: f64) -> Option<Arc<CachedFrame>> {
+        let mut best: Option<(&str, f64)> = None;
+        for key in self.by_asset.get(asset)? {
+            let Some(entry) = self.entries.get(key) else {
+                continue;
+            };
+            let frame = &entry.frame;
+            if frame.still {
+                return Some(Arc::clone(frame));
+            }
+            if frame.timestamp <= time + 1e-6
+                && best
+                    .as_ref()
+                    .is_none_or(|(_, latest)| frame.timestamp > *latest)
+            {
+                best = Some((key.as_str(), frame.timestamp));
+            }
+        }
+        let (key, _) = best?;
+        self.tick += 1;
+        let tick = self.tick;
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = tick;
+        Some(Arc::clone(&entry.frame))
+    }
+
     /// Inserts a frame, evicting least-recently-used entries to stay inside the budget.
     ///
     /// Returns `None` when a single frame is larger than the whole budget.
@@ -268,6 +298,22 @@ mod tests {
         let mut cache = FrameCache::new(&options);
         assert!(cache.insert(frame("a", 1.0, 100, 100)).is_none());
         assert_eq!(cache.len(), 0);
+    }
+
+    #[test]
+    fn at_or_before_keeps_the_newest_earlier_frame() {
+        let options = MediaEngineOptions::default();
+        let mut cache = FrameCache::new(&options);
+        cache.insert(frame("a", 1.0, 2, 2)).unwrap();
+        cache.insert(frame("a", 3.0, 2, 2)).unwrap();
+        let found = cache.at_or_before(&AssetId::from("a"), 3.5).unwrap();
+        assert_eq!(found.timestamp, 3.0);
+        let found = cache.at_or_before(&AssetId::from("a"), 2.0).unwrap();
+        assert_eq!(
+            found.timestamp, 1.0,
+            "frames after the playhead are ignored"
+        );
+        assert!(cache.at_or_before(&AssetId::from("a"), 0.5).is_none());
     }
 
     #[test]

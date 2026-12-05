@@ -15,14 +15,16 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
 
+use ezdit_autoedit::{CameraState, CursorPath, ZoomPlan, camera_at};
 use ezdit_core::{AssetId, Viewport};
-use ezdit_media::MediaEngine;
 use ezdit_media::demo::DemoFrameSource;
+use ezdit_media::{FramePixels, MediaEngine};
 use ezdit_model::Project;
 use ezdit_render::{
-    Compositor, FrameRef, FrameSource, GpuContext, OffscreenTarget, RenderError, RenderOptions,
+    CaptionTheme, Compositor, FrameRef, FrameSource, GpuContext, OffscreenTarget, Overlays,
+    RenderError, RenderOptions,
 };
-use ezdit_scene::{BuildSceneOptions, SceneBuilder};
+use ezdit_scene::{BuildSceneOptions, Camera, SceneBuilder, ZoomSpotlightSample};
 use rune::NativeSurface;
 
 /// A lazily created preview compositor.
@@ -34,6 +36,8 @@ pub struct PreviewRenderer {
     builder: Option<SceneBuilder>,
     source: CombinedSource,
     project_epoch: usize,
+    zoom_plan: ZoomPlan,
+    camera_state: CameraState,
     size: (u32, u32),
     frame_id: u64,
     /// Last render error, already phrased for a status line.
@@ -139,6 +143,14 @@ impl PreviewRenderer {
             }
             self.source.frames.clear();
         }
+        if self.project_epoch != epoch {
+            self.zoom_plan = ZoomPlan {
+                segments: project.zooms.clone().unwrap_or_default(),
+                keyframes: Vec::new(),
+                duration: project.duration(),
+                cursor: CursorPath::default(),
+            };
+        }
         self.project_epoch = epoch;
 
         if self.builder.is_none() {
@@ -155,10 +167,47 @@ impl PreviewRenderer {
             offset_y: 0.0,
             scale,
         });
+
+        let canvas_width = f64::from(project.canvas.width.max(1));
+        let canvas_height = f64::from(project.canvas.height.max(1));
+        // Same camera and spotlight resolution the exporter uses, so preview zooms match the
+        // final render frame for frame.
+        camera_at(&self.zoom_plan, time, &mut self.camera_state);
+        let zoomed = self.camera_state.scale > 1.0001;
+        let camera = zoomed.then_some(Camera {
+            scale: self.camera_state.scale,
+            center_x: self.camera_state.cx * canvas_width,
+            center_y: self.camera_state.cy * canvas_height,
+            velocity_x: 0.0,
+            velocity_y: 0.0,
+            velocity_scale: 0.0,
+        });
+        let spotlight =
+            (self.camera_state.spotlight.intensity > 0.0).then_some(ZoomSpotlightSample {
+                intensity: self.camera_state.spotlight.intensity,
+                radius: self.camera_state.spotlight.radius,
+                feather: self.camera_state.spotlight.feather,
+            });
+        let build_options = BuildSceneOptions {
+            camera,
+            use_keyframe_camera: !zoomed,
+            spotlight,
+        };
+        let overlays = Overlays {
+            captions: &project.captions,
+            caption_theme: CaptionTheme::default(),
+            keystrokes: project.keystrokes.as_deref().unwrap_or(&[]),
+            keystroke_style: project.keystroke_style.as_ref(),
+            blurs: project.blurs.as_deref().unwrap_or(&[]),
+            canvas_width,
+            canvas_height,
+        };
         let options = RenderOptions {
             viewport: Some(viewport),
-            captions: false,
-            keystrokes: false,
+            captions: true,
+            keystrokes: true,
+            overlays: Some(&overlays),
+            fps: project.canvas.fps.max(1.0),
             ..RenderOptions::default()
         };
 
@@ -169,7 +218,7 @@ impl PreviewRenderer {
             let Some(builder) = self.builder.as_mut() else {
                 return Err("The preview scene builder is not ready.".to_string());
             };
-            builder.build(project, time, &BuildSceneOptions::default())
+            builder.build(project, time, &build_options)
         };
         // Decode this frame's layers through the real engine first; demo
         // clips resolve to the procedural fixtures inside `prepare`.
@@ -219,44 +268,42 @@ fn rune_image_format() -> rune::wgpu::TextureFormat {
 }
 
 /// One prepared preview frame, owned by the renderer between prepare and draw.
+///
+/// Pixels are shared with the media engine's cache, so keeping a frame between ticks never
+/// copies a 1080p buffer or blocks on a decode.
 struct PreparedFrame {
     width: u32,
     height: u32,
-    rgba: Vec<u8>,
-}
-
-fn frame_cache_key(asset: &AssetId, source_time: f64) -> String {
-    #[allow(clippy::cast_possible_truncation)]
-    let micros = (source_time.max(0.0) * 1_000_000.0).round() as i64;
-    format!("{}@{micros}", asset.as_str())
+    timestamp: f64,
+    pixels: Arc<FramePixels>,
 }
 
 /// The preview's frame source: real media through the media engine, demo
 /// fixtures for resume-clip placeholders.
 ///
-/// [`CombinedSource::prepare_scene`] decodes (or copies) every frame the
-/// current scene needs into owned RGBA buffers before the compositor draws,
-/// so [`FrameSource::frame`] only ever hands out borrows of this cache.
+/// [`CombinedSource::prepare_scene`] asks the engine for the current frame without blocking. The
+/// engine returns the latest decoded RGBA frame (or `None` before the first one) and schedules
+/// decoding on its own pump, so the UI thread never waits on FFmpeg.
 #[derive(Default)]
 struct CombinedSource {
     engine: Option<Arc<MediaEngine>>,
     demo: Option<DemoFrameSource>,
     demo_ready: bool,
-    frames: HashMap<String, PreparedFrame>,
+    frames: HashMap<AssetId, PreparedFrame>,
 }
 
 impl CombinedSource {
     fn prepare_scene(&mut self, scene: &ezdit_scene::Scene) {
-        // Keep the cache to roughly the current frame's layers: a scrub
-        // session would otherwise grow it without bound.
+        // Keep the cache to the current frame's layers; a scrub session would otherwise grow it
+        // without bound.
         let mut wanted = std::collections::HashSet::new();
         if let Some(asset) = scene.background.asset_id.as_ref() {
-            wanted.insert(frame_cache_key(asset, scene.background.source_time));
+            wanted.insert(asset.clone());
         }
         for layer in scene.active_layers() {
-            wanted.insert(frame_cache_key(&layer.asset_id, layer.source_time));
+            wanted.insert(layer.asset_id.clone());
         }
-        self.frames.retain(|key, _| wanted.contains(key));
+        self.frames.retain(|asset, _| wanted.contains(asset));
 
         if let Some(asset) = scene.background.asset_id.as_ref() {
             self.prepare(asset, scene.background.source_time);
@@ -267,36 +314,49 @@ impl CombinedSource {
     }
 
     fn prepare(&mut self, asset: &AssetId, source_time: f64) {
-        let key = frame_cache_key(asset, source_time);
-        if self.frames.contains_key(&key) {
-            return;
-        }
-        // Real media first: anything the engine has registered decodes here.
+        // Real media first: anything the engine has registered decodes in the background.
         if let Some(engine) = self.engine.as_ref()
             && engine.asset_metadata(asset).is_some()
-            && let Ok(lease) = engine.scrub_frame(asset, source_time)
-            && let Some((width, height, rgba)) = crate::engines::frame_pixels_to_rgba(&lease)
         {
-            self.frames.insert(
-                key,
-                PreparedFrame {
-                    width,
-                    height,
-                    rgba,
-                },
-            );
+            if let Ok(Some(lease)) = engine.preview_frame(asset, source_time) {
+                let (width, height) = lease.size();
+                let replace = self.frames.get(asset).is_none_or(|existing| {
+                    (existing.timestamp - lease.timestamp).abs() > 1e-6
+                        || existing.width != width
+                        || existing.height != height
+                });
+                if replace {
+                    self.frames.insert(
+                        asset.clone(),
+                        PreparedFrame {
+                            width,
+                            height,
+                            timestamp: lease.timestamp,
+                            pixels: Arc::clone(&lease.pixels),
+                        },
+                    );
+                }
+            }
             return;
         }
         // Demo clips (no mediaId) keep their procedural fixtures.
+        if self.frames.contains_key(asset) {
+            return;
+        }
         if let Some(demo) = self.demo.as_ref()
             && let Some(frame) = demo.get_frame(asset)
         {
             self.frames.insert(
-                key,
+                asset.clone(),
                 PreparedFrame {
                     width: frame.width,
                     height: frame.height,
-                    rgba: frame.pixels.clone(),
+                    timestamp: 0.0,
+                    pixels: Arc::new(FramePixels::Rgba8 {
+                        width: frame.width,
+                        height: frame.height,
+                        pixels: frame.pixels.clone(),
+                    }),
                 },
             );
         }
@@ -305,19 +365,31 @@ impl CombinedSource {
 
 impl FrameSource for CombinedSource {
     fn frame<'a>(&'a self, asset: &AssetId, source_time: f64) -> Option<FrameRef<'a>> {
-        let prepared = self.frames.get(&frame_cache_key(asset, source_time))?;
-        Some(FrameRef::rgba(
-            &prepared.rgba,
-            prepared.width,
-            prepared.height,
-        ))
+        let _ = source_time;
+        let prepared = self.frames.get(asset)?;
+        match prepared.pixels.as_ref() {
+            FramePixels::Rgba8 {
+                width,
+                height,
+                pixels,
+            } => Some(FrameRef::rgba(pixels, *width, *height)),
+            FramePixels::Nv12 {
+                width,
+                height,
+                y,
+                uv,
+            } => Some(FrameRef::nv12(y, uv, *width, *height)),
+        }
     }
 
     fn frame_key(&self, asset: &AssetId, source_time: f64) -> Option<u64> {
-        let key = frame_cache_key(asset, source_time);
-        let prepared = self.frames.get(&key)?;
+        let _ = source_time;
+        let prepared = self.frames.get(asset)?;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        key.hash(&mut hasher);
+        asset.hash(&mut hasher);
+        #[allow(clippy::cast_possible_truncation)]
+        let micros = (prepared.timestamp.max(0.0) * 1_000_000.0).round() as i64;
+        micros.hash(&mut hasher);
         prepared.width.hash(&mut hasher);
         prepared.height.hash(&mut hasher);
         Some(hasher.finish())

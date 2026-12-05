@@ -307,21 +307,28 @@ pub fn select<S: 'static>(
         )
         .child(icon(&icons::ChevronDown, 13.0).color(p.faint));
 
-    let mut field = col().w_full().child(trigger);
+    let mut field = col().w_full().gap(4.0).child(trigger);
     if open {
         let on_select = std::rc::Rc::new(on_select);
+        // The list is in flow, right under its field. An anchored overlay would
+        // be clipped by the inspector's scroll viewport (and would paint behind
+        // sibling panels on some platforms); a real surface in the field stays
+        // visible and clickable everywhere, and the surrounding scroll view can
+        // reach it when the field sits near an edge.
         let mut menu = col()
             .key(format!("{id}/menu"))
             .role("listbox")
             .label(format!("{id} options"))
-            .anchored(id, Side::Bottom, rune::Align::Start, 4.0)
-            .w(180.0)
+            .w_full()
+            .min_w(0.0)
+            .max_h(240.0)
             .padding(4.0)
             .gap(1.0)
             .radius(8.0)
             .fill(p.overlay)
             .border(1.0, p.line_strong)
             .shadow(8.0, 24.0, p.scrim)
+            .scroll(rune::ScrollSpec::default())
             .modal(true, on_close);
         for (index, option) in options.iter().enumerate() {
             let select = std::rc::Rc::clone(&on_select);
@@ -641,7 +648,7 @@ pub fn popover<S: 'static>(
     Some(
         col()
             .key(format!("popover/{anchor}"))
-            .anchored(anchor, Side::Bottom, rune::Align::Start, 6.0)
+            .anchored_fit(anchor, Side::Bottom, rune::Align::Start, 6.0)
             .min_w(160.0)
             .padding(6.0)
             .gap(2.0)
@@ -654,6 +661,7 @@ pub fn popover<S: 'static>(
                 rune::Curve::tween(0.18, rune::Easing::EASE_OUT),
                 rune::Curve::tween(0.12, rune::Easing::EASE_IN),
             )
+            .instant_changes()
             .modal(true, on_close)
             .child(content),
     )
@@ -755,6 +763,51 @@ mod tests {
 
     fn centre(rt: &Runtime<Harness>, key: &str) -> (f32, f32) {
         rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"))
+    }
+
+    #[derive(Default)]
+    struct SelectHarness {
+        open: bool,
+        chosen: usize,
+    }
+
+    fn select_view(state: &SelectHarness, _: &mut Cx<SelectHarness>) -> El {
+        col()
+            .w_full()
+            .h(160.0)
+            .scroll(rune::ScrollSpec::default())
+            .child(select(
+                "ui/select",
+                "One",
+                &["One", "Two"],
+                state.open,
+                |s: &mut SelectHarness| s.open = !s.open,
+                |s: &mut SelectHarness, index| s.chosen = index,
+                |s: &mut SelectHarness| s.open = false,
+            ))
+    }
+
+    #[test]
+    fn select_menu_stays_visible_inside_a_scroll_viewport() {
+        let mut rt = Runtime::new(
+            SelectHarness {
+                open: true,
+                chosen: 0,
+            },
+            select_view,
+            (240.0, 160.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("ui/select/menu").is_some(), "the listbox mounts");
+        let (x, y) = rt
+            .find("ui/select/option/1")
+            .expect("the second option is laid out");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.05);
+        assert_eq!(rt.state.chosen, 1, "the option is clickable");
+        assert!(!rt.state.open, "picking closes the list");
     }
 
     #[test]

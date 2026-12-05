@@ -14,8 +14,8 @@ use ezdit_audio::{AudioError, AudioSource};
 use ezdit_core::AssetId;
 use ezdit_export::ExportMedia;
 use ezdit_media::{
-    AudioBuffer as MediaAudioBuffer, AudioDecodeOptions, ColorInfo, ColorMatrix, ColorRange,
-    FrameLease, FramePixels, MediaEngine, MediaProvider as MediaEngineProvider,
+    AudioBuffer as MediaAudioBuffer, AudioDecodeOptions, FrameLease, FramePixels, MediaEngine,
+    MediaProvider as MediaEngineProvider,
 };
 
 /// Decodes audio for playback, captions and export through the media engine.
@@ -103,72 +103,14 @@ impl ExportMedia for EngineExportMedia {
 /// plain borrowed slice from the renderer's own cache.
 #[must_use]
 pub fn frame_pixels_to_rgba(lease: &FrameLease) -> Option<(u32, u32, Vec<u8>)> {
-    match lease.pixels.as_ref() {
+    match lease.pixels.to_rgba8(&lease.color) {
         FramePixels::Rgba8 {
             width,
             height,
             pixels,
-        } => Some((*width, *height, pixels.clone())),
-        FramePixels::Nv12 {
-            width,
-            height,
-            y,
-            uv,
-        } => nv12_to_rgba(*width, *height, y, uv, &lease.color),
+        } => Some((width, height, pixels)),
+        FramePixels::Nv12 { .. } => None,
     }
-}
-
-fn nv12_to_rgba(
-    width: u32,
-    height: u32,
-    y_plane: &[u8],
-    uv_plane: &[u8],
-    color: &ColorInfo,
-) -> Option<(u32, u32, Vec<u8>)> {
-    let width = width as usize;
-    let height = height as usize;
-    if y_plane.len() < width * height || uv_plane.len() < width * height / 2 {
-        return None;
-    }
-    let (kr, kb) = match color.matrix {
-        ColorMatrix::Bt601 => (0.299, 0.114),
-        ColorMatrix::Bt2020 => (0.2627, 0.0593),
-        _ => (0.2126, 0.0722),
-    };
-    let (y_offset, y_scale, uv_scale) = match color.range {
-        ColorRange::Full => (0.0_f32, 1.0_f32, 1.0_f32),
-        ColorRange::Limited => (16.0_f32, 255.0 / 219.0, 255.0 / 224.0),
-    };
-    let mut rgba = vec![0_u8; width * height * 4];
-    for row in 0..height {
-        for col in 0..width {
-            let y = f32::from(y_plane[row * width + col]);
-            let uv_index = (row / 2) * width + (col / 2) * 2;
-            let u = f32::from(uv_plane[uv_index]) - 128.0;
-            let v = f32::from(uv_plane[uv_index + 1]) - 128.0;
-            let yy = (y - y_offset) * y_scale;
-            let uu = u * uv_scale;
-            let vv = v * uv_scale;
-            let r = yy + vv * 2.0 * (1.0 - kr);
-            let b = yy + uu * 2.0 * (1.0 - kb);
-            let g = (yy - kr * r - kb * b) / (1.0 - kr - kb).max(0.01);
-            let at = (row * width + col) * 4;
-            rgba[at] = clamp_byte(r);
-            rgba[at + 1] = clamp_byte(g);
-            rgba[at + 2] = clamp_byte(b);
-            rgba[at + 3] = 255;
-        }
-    }
-    u32::try_from(width)
-        .ok()
-        .zip(u32::try_from(height).ok())
-        .map(|(w, h)| (w, h, rgba))
-}
-
-fn clamp_byte(value: f32) -> u8 {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rounded = value.round().clamp(0.0, 255.0) as u8;
-    rounded
 }
 
 /// The per-user data folder (`$XDG_DATA_HOME/ezdit`, else
@@ -258,9 +200,20 @@ mod tests {
 
     #[test]
     fn nv12_limited_black_maps_to_black() {
-        let (w, h, rgba) =
-            nv12_to_rgba(2, 2, &[16, 16, 16, 16], &[128, 128], &ColorInfo::default())
-                .expect("frame");
+        let lease = FrameLease {
+            asset_id: AssetId::from("black"),
+            timestamp: 0.0,
+            duration: 0.1,
+            exact: true,
+            pixels: Arc::new(FramePixels::Nv12 {
+                width: 2,
+                height: 2,
+                y: vec![16; 4],
+                uv: vec![128; 2],
+            }),
+            color: ezdit_media::ColorInfo::default(),
+        };
+        let (w, h, rgba) = frame_pixels_to_rgba(&lease).expect("frame");
         assert_eq!((w, h), (2, 2));
         assert!(rgba.chunks(4).all(|px| px == [0, 0, 0, 255]), "{rgba:?}");
     }

@@ -14,6 +14,10 @@ pub const MIN_ZOOM_FACTOR: f64 = 0.2;
 pub const MAX_ZOOM_FACTOR: f64 = 6.0;
 /// The display scale is never sampled above this, matching the PWA's cap.
 pub const DPR_CAP: f64 = 2.0;
+/// Smallest offscreen target side, in pixels.
+const MIN_TARGET_SIDE: f64 = 16.0;
+/// Largest offscreen target side, in pixels; keeps a 8K canvas bounded on modest GPUs.
+const MAX_TARGET_SIDE: f64 = 4096.0;
 
 /// How the composition fills the stage before any manual zoom.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,7 +48,7 @@ pub struct ManualView {
     pub scale: f64,
 }
 
-/// The preview's viewport, measured size and adaptive render quality.
+/// The preview's viewport and measured stage size.
 #[derive(Clone, Debug)]
 pub struct ViewportState {
     /// Current fit mode.
@@ -57,8 +61,6 @@ pub struct ViewportState {
     pub manual: Option<ManualView>,
     /// Base fit computed from `fit`, `stage` and `canvas`.
     pub base: Viewport,
-    /// Adaptive render scale in `0.55..=1.0`.
-    pub quality: f64,
 }
 
 impl Default for ViewportState {
@@ -69,7 +71,6 @@ impl Default for ViewportState {
             canvas: Size::new(1920.0, 1080.0),
             manual: None,
             base: Viewport::default(),
-            quality: 1.0,
         }
     }
 }
@@ -253,7 +254,11 @@ impl ViewportState {
         )
     }
 
-    /// Renders the compositor at the stage's real pixel size, capped at 2× DPR.
+    /// Renders the compositor at the composition's real pixel size, capped at 2× DPR.
+    ///
+    /// **Fit** targets the exact project aspect (16:9 by default) at the size the composition
+    /// occupies in the stage, so the canvas never stretches: Rune letterboxes the finished image
+    /// into the stage. **Fill** targets the whole stage and deliberately crops.
     ///
     /// Returns `[width, height]` in pixels for the offscreen target.
     #[must_use]
@@ -263,22 +268,65 @@ impl ViewportState {
         } else {
             1.0
         };
-        let quality = self.quality.clamp(0.55, 1.0);
-        let width = (self.stage.width * dpr * quality).round().max(1.0);
-        let height = (self.stage.height * dpr * quality).round().max(1.0);
-        [width as u32, height as u32]
+        let canvas_width = self.canvas.width.max(1.0);
+        let canvas_height = self.canvas.height.max(1.0);
+        match self.fit {
+            FitMode::Fit => {
+                // Fit renders only the composition rect. Never sample above one target pixel per
+                // project pixel, so a huge stage does not pay for invisible supersampling.
+                let base_scale = self.base.scale.max(1e-6);
+                let width = (canvas_width * base_scale * dpr)
+                    .min(canvas_width * dpr)
+                    .clamp(MIN_TARGET_SIDE, MAX_TARGET_SIDE);
+                // Derive height from the locked aspect, so clamping never distorts the canvas.
+                let height = (width * canvas_height / canvas_width)
+                    .round()
+                    .clamp(MIN_TARGET_SIDE, MAX_TARGET_SIDE);
+                [width.round() as u32, height as u32]
+            }
+            FitMode::Fill => [
+                (self.stage.width * dpr)
+                    .round()
+                    .clamp(MIN_TARGET_SIDE, MAX_TARGET_SIDE) as u32,
+                (self.stage.height * dpr)
+                    .round()
+                    .clamp(MIN_TARGET_SIDE, MAX_TARGET_SIDE) as u32,
+            ],
+        }
     }
 
-    /// Feeds one measured frame time into the adaptive quality scale.
+    /// Maps the effective Fit/Fill/zoom view into the offscreen target's pixels.
     ///
-    /// Returns `true` when the scale changed.
-    pub fn sample_frame(&mut self, average_ms: f64) -> bool {
-        let next = ezdit_render::next_render_scale(self.quality, average_ms);
-        if (next - self.quality).abs() < 1e-6 {
-            return false;
+    /// The Fit target is exactly the composition rect, so the base transform is the identity and
+    /// manual zoom/pan is expressed relative to it. The Fill target is the whole stage and uses
+    /// the stage-space transform unchanged.
+    #[must_use]
+    pub fn target_viewport(&self, pixels: [u32; 2]) -> Option<Viewport> {
+        let px_width = f64::from(pixels[0]);
+        if !px_width.is_finite() || px_width <= 0.0 {
+            return None;
         }
-        self.quality = next;
-        true
+        let view = self.effective();
+        match self.fit {
+            FitMode::Fit => {
+                let base_scale = self.base.scale.max(1e-6);
+                // Target pixels per stage point: the image is fitted into the composition rect.
+                let ratio = px_width / (self.canvas.width.max(1.0) * base_scale);
+                Some(Viewport {
+                    offset_x: (view.offset_x - self.base.offset_x) * ratio,
+                    offset_y: (view.offset_y - self.base.offset_y) * ratio,
+                    scale: view.scale * ratio,
+                })
+            }
+            FitMode::Fill => {
+                let ratio = px_width / self.stage.width.max(1.0);
+                Some(Viewport {
+                    offset_x: view.offset_x * ratio,
+                    offset_y: view.offset_y * ratio,
+                    scale: view.scale * ratio,
+                })
+            }
+        }
     }
 }
 
@@ -348,26 +396,55 @@ mod tests {
     }
 
     #[test]
-    fn render_size_caps_dpr_and_follows_quality() {
+    fn render_size_locks_the_project_aspect_and_caps_dpr() {
         let mut state = state();
         state.layout(1280.0, 720.0);
         assert_eq!(state.render_size(4.0), [2560, 1440]);
-        state.quality = 0.7;
-        assert_eq!(state.render_size(2.0), [1792, 1008]);
-        state.quality = 1.0;
         assert_eq!(state.render_size(f64::NAN), [1280, 720]);
+
+        // A square stage keeps the canvas at 16:9; the surface letterboxes the rest.
+        state.layout(800.0, 800.0);
+        assert_eq!(state.render_size(1.0), [800, 450]);
+        assert_eq!(state.render_size(2.0), [1600, 900]);
+
+        // A wide stage still renders exactly the composition rect.
+        state.layout(2400.0, 900.0);
+        assert_eq!(state.render_size(1.0), [1600, 900]);
     }
 
     #[test]
-    fn quality_scale_steps_with_frame_time() {
+    fn fill_targets_the_stage_instead_of_the_canvas() {
         let mut state = state();
-        assert!(!state.sample_frame(6.0), "stable at full quality");
-        assert!(state.sample_frame(12.0), "slow frame drops a notch");
-        assert!(state.quality < 1.0);
-        for _ in 0..8 {
-            state.sample_frame(1.0);
-        }
-        assert!((state.quality - 1.0).abs() < 1e-9, "fast frames climb back");
+        state.layout(800.0, 800.0);
+        state.set_fit(FitMode::Fill);
+        assert_eq!(state.render_size(1.0), [800, 800]);
+    }
+
+    #[test]
+    fn target_viewport_is_identity_at_the_fit() {
+        let mut state = state();
+        state.layout(800.0, 800.0);
+        let pixels = state.render_size(1.0);
+        let viewport = state
+            .target_viewport(pixels)
+            .expect("the target has a viewport");
+        assert!((viewport.offset_x).abs() < 1e-6);
+        assert!((viewport.offset_y).abs() < 1e-6);
+        assert!((viewport.scale - pixels[0] as f64 / 1920.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn target_viewport_keeps_zoom_relative_to_the_fit() {
+        let mut state = state();
+        state.layout(800.0, 800.0);
+        let base = state.target_viewport(state.render_size(1.0)).expect("base");
+        let centre = Point::new(400.0, 400.0);
+        assert!(state.zoom_at(centre, 2.0));
+        let zoomed = state
+            .target_viewport(state.render_size(1.0))
+            .expect("zoomed");
+        assert!((zoomed.scale - base.scale * 2.0).abs() < 1e-6);
+        assert!(zoomed.offset_x <= 0.0, "zoom crops around the anchor");
     }
 
     #[test]

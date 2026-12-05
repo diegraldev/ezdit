@@ -43,7 +43,7 @@ pub use platform_windows::{WindowsCaptureBackend, exclude_window_from_capture};
 pub use devices::{
     AudioCapture, AudioDeviceRequest, CpalMicCapture, DeviceCatalog, DeviceInfo, DeviceKind,
     DeviceOption, VideoDeviceRequest, camera_request, is_loopback_label, list_devices,
-    microphone_request, to_device_catalog,
+    microphone_request, preferred_system_audio, to_device_catalog,
 };
 pub use errors::{
     CaptureFailure, RecorderErrorCode, cancelled_error, describe_capture_failure,
@@ -290,6 +290,8 @@ pub struct CaptureRequest {
     pub include_webcam: bool,
     pub include_mic: bool,
     pub include_system_audio: bool,
+    /// Loopback input the user explicitly picked, when the backend can honour it.
+    pub system_audio_device_id: Option<String>,
     pub frame_rate: f64,
 }
 

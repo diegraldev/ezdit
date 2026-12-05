@@ -15,6 +15,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::thread::{self, JoinHandle};
 
+/// Largest forward gap playback continues sequentially across before seeking again.
+///
+/// Seeking is only cheap at keyframes; a two second window hides normal playback jitter while a
+/// real scrub still repositions the decoder.
+const MAX_SEQUENTIAL_GAP: f64 = 2.0;
+
 /// A decoded frame ready to enter the cache.
 #[derive(Debug)]
 pub(crate) struct DecodedFrame {
@@ -39,6 +45,9 @@ pub(crate) enum SeekMode {
     Exact,
     /// Seek to the preceding keyframe and decode that (fast scrub).
     Keyframe,
+    /// Continue decoding forward from the last frame when the request is just ahead, only
+    /// seeking for jumps and backward scrubs. Playback uses this so it never re-seeks every frame.
+    Play,
 }
 
 enum Command {
@@ -136,6 +145,7 @@ fn run(mut session: VideoSession, receiver: Receiver<Command>) {
                 let result = match mode {
                     SeekMode::Exact => session.frame_at(time),
                     SeekMode::Keyframe => session.keyframe_at(time),
+                    SeekMode::Play => session.playback_frame(time),
                 };
                 let _ = reply.send(result);
             }
@@ -172,6 +182,8 @@ struct VideoSession {
     width: u32,
     height: u32,
     backend: DecodeBackend,
+    /// Source timestamp of the last frame handed out, used to keep playback sequential.
+    position: Option<f64>,
 }
 
 impl VideoSession {
@@ -238,7 +250,55 @@ impl VideoSession {
             width,
             height,
             backend,
+            position: None,
         })
+    }
+
+    /// Decodes the frame at `target`, continuing forward from the last decoded frame when the
+    /// request is just ahead of it.
+    ///
+    /// Playback asks for a new timestamp every display frame. Without this a decoder would seek
+    /// back to the previous keyframe for every request, which is what made preview playback
+    /// stutter. Backward jumps and far-forward scrubs still seek.
+    fn playback_frame(&mut self, target: f64) -> Result<DecodedFrame, MediaError> {
+        let sequential = self.position.is_some_and(|position| {
+            target >= position - 1e-3 && target <= position + MAX_SEQUENTIAL_GAP
+        });
+        if sequential {
+            self.advance_to(target)
+        } else {
+            self.frame_at(target)
+        }
+    }
+
+    /// Decodes forward until the frame covering `target` is reached, without seeking.
+    fn advance_to(&mut self, target: f64) -> Result<DecodedFrame, MediaError> {
+        let mut fallback: Option<DecodedFrame> = None;
+        loop {
+            match self.next_frame()? {
+                Some(frame) => {
+                    let span = crate::frame_math::FrameSpan {
+                        timestamp: frame.timestamp,
+                        duration: frame.duration,
+                    };
+                    if frame_covers(span, target) {
+                        self.log_backend_once();
+                        return Ok(frame);
+                    }
+                    if frame.timestamp >= target {
+                        self.log_backend_once();
+                        return Ok(frame);
+                    }
+                    fallback = Some(frame);
+                }
+                None => {
+                    return fallback.ok_or_else(|| MediaError::Decode {
+                        time: target,
+                        message: "No frame is available at this position.".to_owned(),
+                    });
+                }
+            }
+        }
     }
 
     fn seek(&mut self, seconds: f64, forward: bool) -> Result<(), MediaError> {
@@ -300,7 +360,16 @@ impl VideoSession {
         if count == 0 {
             return Ok(Vec::new());
         }
-        let first = self.frame_at(from)?;
+        // Continue sequentially when the prefetch starts at or just after the current position;
+        // only jump to a keyframe for a real seek.
+        let sequential = self.position.is_some_and(|position| {
+            from >= position - 1e-3 && from <= position + MAX_SEQUENTIAL_GAP
+        });
+        let first = if sequential {
+            self.advance_to(from)?
+        } else {
+            self.frame_at(from)?
+        };
         let mut frames = Vec::with_capacity(count);
         let mut timestamp = first.timestamp + first.duration.max(1.0 / self.fps);
         frames.push(first);
@@ -335,6 +404,7 @@ impl VideoSession {
                     let (width, height) = (self.converted.width(), self.converted.height());
                     let pixels = pack_nv12(&self.converted)
                         .map_err(|error| MediaError::decode(timestamp, error))?;
+                    self.position = Some(timestamp);
                     return Ok(Some(DecodedFrame {
                         timestamp,
                         duration,

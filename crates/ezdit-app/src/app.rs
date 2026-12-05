@@ -14,9 +14,10 @@ use ezdit_core::{TelemetryTrack, Transport};
 use ezdit_export::CancelToken;
 use ezdit_media::MediaEngine;
 use ezdit_model::{
-    AssetId, AssetMetadata, Clip, ClipId, ClipKind, MediaKind, Project, ProjectAsset, ProjectId,
-    Store, Track, TrackId, TrackKind, Transform,
+    AssetId, AssetMetadata, ClipId, ClipKind, MediaKind, Project, ProjectAsset, Store,
 };
+#[cfg(test)]
+use ezdit_model::{Clip, ProjectId, Track, TrackId, TrackKind, Transform};
 use ezdit_storage::{Autosave, Bundle, ProjectBundle, SaveStatus, StorageError};
 use rune::edit::TextEdit;
 use rune::native_surface::{ByteFrame, ColorInfo, Format};
@@ -204,14 +205,27 @@ pub struct App {
 }
 
 impl App {
-    /// Builds the shell with the demo project and a first preview frame.
+    /// Builds the shell with a clean, empty project and a first preview frame.
+    ///
+    /// The real desktop binary starts with no media, clips, camera or effects:
+    /// a new document gets one video and one audio lane so the timeline has a
+    /// drop target. Tests keep their deterministic fixture through this
+    /// constructor's `cfg(test)` branch (see [`App::demo`]).
     ///
     /// Workers (project library, recorder, audio device, pickers, export,
     /// Whisper) start lazily on first use; construction only wires cheap,
     /// in-memory state and the debounced autosave thread.
     #[must_use]
     pub fn new() -> Self {
+        #[cfg(test)]
         let project = demo_project();
+        #[cfg(not(test))]
+        let project = ezdit_model::factory::create_empty_project("Untitled project");
+        Self::with_project(project)
+    }
+
+    /// Builds the shell around an existing document.
+    fn with_project(project: Project) -> Self {
         let transport = Transport::new(project.duration());
         let surface = NativeSurface::new();
         let app_data = engines::app_data_dir();
@@ -311,6 +325,17 @@ impl App {
             app.toasts.error("Preview unavailable", Some(error), 0.0);
         }
         app
+    }
+
+    /// Builds the shell around the deterministic demo document.
+    ///
+    /// Test-only: the shipped binary never opens fake screen, webcam or audio
+    /// media. Unit tests that exercise clip selection, timeline drags and the
+    /// inspector use this fixture.
+    #[cfg(test)]
+    #[must_use]
+    pub fn demo() -> Self {
+        Self::with_project(demo_project())
     }
 
     fn project_duration(&self) -> f64 {
@@ -1512,6 +1537,32 @@ impl media::MediaHost for App {
     fn insert_selected_media(&mut self) {
         self.insert_selected_media_asset();
     }
+
+    fn delete_selected_media(&mut self) {
+        let Some(id) = self.media_library.selected.clone() else {
+            return;
+        };
+        inspector::Host::edit_project(self, "Delete media", |project| {
+            let mut changed = false;
+            for track in &mut project.tracks {
+                let before = track.clips.len();
+                track
+                    .clips
+                    .retain(|clip| clip.media_id.as_ref() != Some(&id));
+                changed |= track.clips.len() != before;
+            }
+            if let Some(assets) = project.assets.as_mut() {
+                let before = assets.len();
+                assets.retain(|asset| asset.id != id);
+                changed |= assets.len() != before;
+                if assets.is_empty() {
+                    project.assets = None;
+                }
+            }
+            changed
+        });
+        self.media_library.remove(&id);
+    }
 }
 
 impl projects::ProjectHost for App {
@@ -2023,6 +2074,7 @@ fn make_autosave(bundle_path: Arc<Mutex<PathBuf>>) -> Option<Arc<Autosave>> {
 }
 
 /// A quiet build of the demo project: three tracks and three assets.
+#[cfg(test)]
 fn demo_project() -> Project {
     let mut project = Project::blank(ProjectId::from("demo-ship-faster"), "Demo — Ship faster");
     project.tracks = vec![
@@ -2096,6 +2148,7 @@ fn demo_project() -> Project {
     project
 }
 
+#[cfg(test)]
 fn demo_clip(id: &str, name: &str, kind: ClipKind, duration: f64) -> Clip {
     let transform = match kind {
         ClipKind::Webcam => Transform {
@@ -2140,6 +2193,7 @@ fn demo_clip(id: &str, name: &str, kind: ClipKind, duration: f64) -> Clip {
     }
 }
 
+#[cfg(test)]
 fn video_meta(width: u32, height: u32, duration: f64) -> AssetMetadata {
     AssetMetadata {
         kind: MediaKind::Video,
@@ -2160,6 +2214,7 @@ fn video_meta(width: u32, height: u32, duration: f64) -> AssetMetadata {
     }
 }
 
+#[cfg(test)]
 fn audio_meta(duration: f64) -> AssetMetadata {
     AssetMetadata {
         kind: MediaKind::Audio,
@@ -2916,6 +2971,49 @@ mod tests {
         rt.frame(0.25);
         assert!(rt.find("recorder/setup").is_some(), "recorder setup mounts");
         assert!(rt.state.recorder_setup_open);
+    }
+
+    #[test]
+    fn deleting_a_media_item_is_one_undo_entry() {
+        let mut rt = runtime(1440.0, 900.0);
+        rt.update(|s, _| {
+            s.media_library.select(Some(AssetId::from("asset-screen")));
+        });
+        let history = rt.state.store.history_len();
+        media::MediaHost::delete_selected_media(&mut rt.state);
+        rt.frame(0.05);
+        assert_eq!(rt.state.store.history_len(), history + 1, "one undo entry");
+        assert!(
+            rt.state
+                .store
+                .project()
+                .assets
+                .as_ref()
+                .is_none_or(|assets| !assets
+                    .iter()
+                    .any(|asset| asset.id.as_str() == "asset-screen")),
+            "the project asset is gone"
+        );
+        assert!(
+            rt.state
+                .media_library
+                .assets
+                .iter()
+                .all(|asset| asset.id.as_str() != "asset-screen"),
+            "the media card is gone"
+        );
+        rt.state.undo();
+        assert!(
+            rt.state
+                .store
+                .project()
+                .assets
+                .as_ref()
+                .is_some_and(|assets| assets
+                    .iter()
+                    .any(|asset| asset.id.as_str() == "asset-screen")),
+            "undo restores the asset record"
+        );
     }
 
     #[test]

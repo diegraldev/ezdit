@@ -190,6 +190,9 @@ pub struct Mp4AssetWriter {
     pending_seconds: f64,
     sequence: u32,
     next_decode_time: u64,
+    /// Timestamp of the last queued sample, so decode times follow real capture time instead of
+    /// silently compressing when the compositor drops frames.
+    last_timestamp: Option<f64>,
     bytes_written: u64,
     finished: bool,
 }
@@ -240,6 +243,7 @@ impl Mp4AssetWriter {
             pending_seconds: 0.0,
             sequence: 1,
             next_decode_time: 0,
+            last_timestamp: None,
             bytes_written: written,
             finished: false,
         })
@@ -259,11 +263,25 @@ impl Mp4AssetWriter {
         if sample.keyframe && self.pending_seconds >= 0.5 {
             self.flush_fragment()?;
         }
-        let duration = if sample.duration.is_finite() && sample.duration > 0.0 {
+        let nominal = if sample.duration.is_finite() && sample.duration > 0.0 {
             sample.duration
         } else {
             self.spec.frame_duration()
         };
+        // Prefer the real capture timestamps: a compositor that delivers 48 of 60 frames must
+        // stretch the held frames, not shorten the take and desync it from audio.
+        let duration = match self.last_timestamp {
+            Some(previous) if sample.timestamp.is_finite() => {
+                let delta = sample.timestamp - previous;
+                if delta.is_finite() && delta > 0.0 {
+                    delta.min(2.0)
+                } else {
+                    nominal
+                }
+            }
+            _ => nominal,
+        };
+        self.last_timestamp = Some(sample.timestamp);
         self.pending_seconds += duration;
         self.pending.push(EncodedSample { duration, ..sample });
         if self.pending_seconds >= 1.0 {
@@ -871,6 +889,29 @@ mod tests {
         assert!(boxes.iter().any(|kind| kind == b"moof"));
         assert!(boxes.iter().any(|kind| kind == b"mdat"));
         assert!(!boxes.iter().any(|kind| kind == b"free"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn decode_times_follow_capture_timestamps_when_frames_are_dropped() {
+        let dir = temp_dir("pts");
+        let mut writer = Mp4AssetWriter::create(&dir, "take-screen.mp4", spec()).expect("writer");
+        for timestamp in [0.0, 0.5, 1.0] {
+            writer
+                .write(EncodedSample {
+                    timestamp,
+                    duration: 1.0 / 30.0,
+                    keyframe: timestamp == 0.0,
+                    data: vec![0, 0, 0, 2, 0x65, 0x01],
+                })
+                .expect("sample");
+        }
+        let asset = writer.finish().expect("finish");
+        assert!(
+            asset.duration > 0.9,
+            "a gap between frames must lengthen the track, got {}",
+            asset.duration
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
