@@ -14,7 +14,7 @@ use ezdit_model::{BlurBlockId, CaptionId, ClipId, KeystrokeId, Project, TrackId,
 use rune::Live;
 
 use super::geometry::{
-    SPRING_REST, clamp_scroll, fit_pixels_per_second, spring_step, zoom_fraction,
+    SPRING_REST, clamp_offset, clamp_scroll, fit_pixels_per_second, spring_step, zoom_fraction,
 };
 
 /// Width of the fixed label column in points.
@@ -151,6 +151,10 @@ pub struct TimelineState {
     pub viewport_width: f32,
     /// Lane viewport height from the last layout pass.
     pub viewport_height: f32,
+    /// Project duration used to bound horizontal scrolling.
+    duration: f64,
+    /// Full stacked lane height from the last layout pass.
+    content_height: f64,
     /// Current timeline selection.
     pub selection: Option<TimelineSelection>,
     /// Selected blur block (the shared selection enum has no blur variant).
@@ -193,6 +197,8 @@ impl Default for TimelineState {
             scroll_top: 0.0,
             viewport_width: 0.0,
             viewport_height: 0.0,
+            duration: 0.0,
+            content_height: 0.0,
             selection: None,
             selected_blur: None,
             snapping: true,
@@ -232,19 +238,87 @@ impl TimelineState {
         &self.playhead_ruler
     }
 
-    /// Records the laid-out lane viewport and clamps the vertical scroll to it.
-    pub fn set_viewport(&mut self, width: f32, height: f32, content_height: f64) {
-        if (self.viewport_width - width).abs() > 0.5 || (self.viewport_height - height).abs() > 0.5
-        {
-            self.viewport_width = width;
-            self.viewport_height = height;
-            self.scroll_top = clamp_scroll(self.scroll_top, content_height, f64::from(height));
-        }
+    /// Records the laid-out lane viewport and the full content height, then clamps both scroll
+    /// axes. Called on every layout pass, so a resize or a track change never leaves the viewport
+    /// resting outside the content (or scrolled at all when everything fits).
+    pub fn set_viewport(&mut self, width: f32, height: f32, content_height: f64, duration: f64) {
+        self.viewport_width = width.max(0.0);
+        self.viewport_height = height.max(0.0);
+        self.content_height = if content_height.is_finite() {
+            content_height.max(0.0)
+        } else {
+            0.0
+        };
+        self.duration = if duration.is_finite() {
+            duration.max(0.0)
+        } else {
+            0.0
+        };
+        self.clamp_offsets();
     }
 
-    /// Horizontal scroll range for the current zoom and duration.
+    /// Room after the last second so clips can be appended at the tail without scrolling forever.
+    fn tail_padding(duration: f64, pixels_per_second: f64) -> f64 {
+        let seconds = if duration.is_finite() {
+            duration.max(0.0)
+        } else {
+            0.0
+        };
+        let pps = if pixels_per_second.is_finite() {
+            pixels_per_second.max(0.0)
+        } else {
+            0.0
+        };
+        // A 20 % tail capped at 5 s: enough to append, never an endless black runway.
+        (seconds * 0.2).clamp(0.0, 5.0) * pps
+    }
+
+    /// Horizontal scroll range: label column, clip content and tail, inside the viewport.
     fn max_scroll(duration: f64, pixels_per_second: f64, viewport_width: f64) -> f64 {
-        (timeline_width(duration, pixels_per_second) - viewport_width).max(0.0)
+        let viewport = if viewport_width.is_finite() {
+            viewport_width.max(0.0)
+        } else {
+            0.0
+        };
+        let pps = if pixels_per_second.is_finite() {
+            pixels_per_second.max(1.0)
+        } else {
+            1.0
+        };
+        let content =
+            LABEL_WIDTH + timeline_width(duration, pps) + Self::tail_padding(duration, pps);
+        (content - viewport).max(0.0)
+    }
+
+    /// Strictly clamps the rendered and requested horizontal scroll to the content bounds.
+    pub fn max_scroll_left(&self) -> f64 {
+        Self::max_scroll(
+            self.duration,
+            self.target_pixels_per_second,
+            f64::from(self.viewport_width),
+        )
+    }
+
+    /// Vertical scroll range; zero when every lane fits in the viewport.
+    pub fn max_scroll_top(&self) -> f64 {
+        (self.content_height - f64::from(self.viewport_height)).max(0.0)
+    }
+
+    /// Clamps both scroll axes (rendered and requested) and republishes the playhead when needed.
+    pub fn clamp_offsets(&mut self) {
+        let max_left = self.max_scroll_left();
+        let max_top = self.max_scroll_top();
+        let scroll_left = clamp_offset(self.scroll_left, max_left);
+        let target_scroll_left = clamp_offset(self.target_scroll_left, max_left);
+        let scroll_top = clamp_offset(self.scroll_top, max_top);
+        let moved = (scroll_left - self.scroll_left).abs() > f64::EPSILON
+            || (scroll_top - self.scroll_top).abs() > f64::EPSILON;
+        self.scroll_left = scroll_left;
+        self.target_scroll_left = target_scroll_left;
+        self.scroll_top = scroll_top;
+        if moved {
+            self.sync_playhead(self.playhead_time);
+        }
     }
 
     /// Visible time window with a small overscan band.
@@ -289,12 +363,13 @@ impl TimelineState {
     /// Returns `true` only when the rendered zoom or scroll changed, which needs a new view pass.
     /// Playback publishes the playhead through `Live` and never asks for one.
     pub fn poll(&mut self, time: f64, dt: f64, duration: f64) -> bool {
-        let max_scroll = Self::max_scroll(
-            duration,
-            self.target_pixels_per_second,
-            f64::from(self.viewport_width),
-        );
-        self.target_scroll_left = self.target_scroll_left.clamp(0.0, max_scroll);
+        self.duration = if duration.is_finite() {
+            duration.max(0.0)
+        } else {
+            0.0
+        };
+        // Snap any stale target back inside the content before the springs run.
+        self.clamp_offsets();
         let mut changed = false;
         let (zoom, zoom_velocity) = spring_step(
             self.pixels_per_second,
@@ -331,12 +406,31 @@ impl TimelineState {
                 changed = true;
             }
         } else {
-            self.scroll_left = scroll.max(0.0);
+            let max_left = Self::max_scroll(
+                self.duration,
+                self.pixels_per_second,
+                f64::from(self.viewport_width),
+            );
+            self.scroll_left = clamp_offset(scroll, max_left);
             self.scroll_velocity = scroll_velocity;
             changed = true;
         }
 
-        self.scroll_left = self.scroll_left.min(max_scroll);
+        // The rendered zoom springs toward its target, so each axis is bounded by its own pixels
+        // per second: the offset can never sit past the content that is actually on screen.
+        let rendered_max = Self::max_scroll(
+            self.duration,
+            self.pixels_per_second,
+            f64::from(self.viewport_width),
+        );
+        let target_max = Self::max_scroll(
+            self.duration,
+            self.target_pixels_per_second,
+            f64::from(self.viewport_width),
+        );
+        self.scroll_left = clamp_offset(self.scroll_left, rendered_max.min(target_max));
+        self.target_scroll_left = clamp_offset(self.target_scroll_left, target_max);
+        self.scroll_top = clamp_offset(self.scroll_top, self.max_scroll_top());
         self.sync_playhead(time);
         changed
     }
@@ -347,8 +441,18 @@ impl TimelineState {
         let offset = f64::from(anchor_x.unwrap_or(self.viewport_width * 0.5));
         let anchor_time = self.time_at(offset);
         self.target_pixels_per_second = next;
-        self.target_scroll_left =
-            anchored_scroll_left(anchor_time, next, offset, LABEL_WIDTH).max(0.0);
+        let target_max =
+            Self::max_scroll(self.duration, next, f64::from(self.viewport_width.max(0.0)));
+        let target = anchored_scroll_left(anchor_time, next, offset, LABEL_WIDTH);
+        self.target_scroll_left = clamp_offset(target, target_max);
+        // Re-clamp the rendered offset right away so zooming never flashes empty space.
+        let rendered_max = Self::max_scroll(
+            self.duration,
+            self.pixels_per_second,
+            f64::from(self.viewport_width.max(0.0)),
+        );
+        self.scroll_left = clamp_offset(self.scroll_left, rendered_max.min(target_max));
+        self.resync_playhead();
     }
 
     /// Multiplies the zoom by `factor` around `anchor_x`.
@@ -369,23 +473,46 @@ impl TimelineState {
 
     /// Frames the whole project in the lane viewport.
     pub fn fit(&mut self, duration: f64) {
+        self.duration = if duration.is_finite() {
+            duration.max(0.0)
+        } else {
+            0.0
+        };
         let width = f64::from(self.viewport_width) - LABEL_WIDTH;
         self.target_pixels_per_second = fit_pixels_per_second(duration, width);
         self.target_scroll_left = 0.0;
+        self.scroll_left = 0.0;
         self.scroll_top = 0.0;
+        self.clamp_offsets();
     }
 
     /// Scrolls by a wheel delta, clamping both axes.
     pub fn scroll_by(&mut self, dx: f64, dy: f64, content_height: f64, duration: f64) {
-        let viewport = f64::from(self.viewport_height);
-        let max_scroll = Self::max_scroll(
-            duration,
+        let viewport = f64::from(self.viewport_height.max(0.0));
+        let content = if content_height.is_finite() {
+            content_height.max(0.0)
+        } else {
+            0.0
+        };
+        self.content_height = content;
+        self.duration = if duration.is_finite() {
+            duration.max(0.0)
+        } else {
+            0.0
+        };
+        let target_max = Self::max_scroll(
+            self.duration,
             self.target_pixels_per_second,
-            f64::from(self.viewport_width),
+            f64::from(self.viewport_width.max(0.0)),
         );
-        self.target_scroll_left = (self.target_scroll_left - dx).clamp(0.0, max_scroll);
-        self.scroll_left = (self.scroll_left - dx).clamp(0.0, max_scroll);
-        self.scroll_top = clamp_scroll(self.scroll_top + dy, content_height, viewport);
+        let rendered_max = Self::max_scroll(
+            self.duration,
+            self.pixels_per_second,
+            f64::from(self.viewport_width.max(0.0)),
+        );
+        self.target_scroll_left = clamp_offset(self.target_scroll_left - dx, target_max);
+        self.scroll_left = clamp_offset(self.scroll_left - dx, rendered_max.min(target_max));
+        self.scroll_top = clamp_scroll(self.scroll_top + dy, content, viewport);
         self.resync_playhead();
     }
 
@@ -511,8 +638,107 @@ impl TimelineState {
         let left = LABEL_WIDTH;
         let right = f64::from(self.viewport_width) - 48.0;
         if x > right || x < left {
-            self.target_scroll_left = (time_to_x(time, self.pixels_per_second) - 48.0).max(0.0);
-            self.scroll_left = self.target_scroll_left;
+            let max_left = self.max_scroll_left();
+            let target = clamp_offset(time_to_x(time, self.pixels_per_second) - 48.0, max_left);
+            self.target_scroll_left = target;
+            self.scroll_left = target;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> TimelineState {
+        let mut state = TimelineState::default();
+        state.set_viewport(1200.0, 320.0, 900.0, 30.0);
+        state
+    }
+
+    #[test]
+    fn horizontal_scroll_never_leaves_the_content() {
+        let mut state = state();
+        state.scroll_by(-1.0e7, 0.0, 900.0, 30.0);
+        let max = state.max_scroll_left();
+        assert!(max > 0.0, "this project has a real scroll range: {max}");
+        assert!(
+            (state.scroll_left - max).abs() < 1e-6,
+            "scroll stops at the tail: {} / {max}",
+            state.scroll_left
+        );
+        assert!(state.target_scroll_left <= max + 1e-9);
+
+        state.scroll_by(1.0e7, 0.0, 900.0, 30.0);
+        assert_eq!(state.scroll_left, 0.0);
+        assert_eq!(state.target_scroll_left, 0.0);
+    }
+
+    #[test]
+    fn a_short_project_cannot_scroll_at_all() {
+        let mut state = TimelineState::default();
+        state.set_viewport(2400.0, 400.0, 250.0, 2.0);
+        state.scroll_by(1.0e7, 1.0e7, 250.0, 2.0);
+        assert_eq!(state.max_scroll_left(), 0.0);
+        assert_eq!(state.scroll_left, 0.0);
+        assert_eq!(state.target_scroll_left, 0.0);
+        assert_eq!(state.scroll_top, 0.0);
+        assert_eq!(state.max_scroll_top(), 0.0);
+    }
+
+    #[test]
+    fn vertical_scroll_clamps_and_repins_when_tracks_fit() {
+        let mut state = TimelineState::default();
+        state.set_viewport(1200.0, 300.0, 1200.0, 20.0);
+        state.scroll_by(0.0, 1.0e6, 1200.0, 20.0);
+        assert!((state.scroll_top - 900.0).abs() < 1e-9);
+
+        // The panel grows (or tracks are removed): everything fits, so the offset pins to zero.
+        state.set_viewport(1200.0, 1400.0, 1200.0, 20.0);
+        assert_eq!(state.scroll_top, 0.0);
+    }
+
+    #[test]
+    fn zooming_reclamps_the_scroll_offset_immediately() {
+        let mut state = state();
+        state.zoom_to(400.0, None);
+        state.scroll_by(-1.0e7, 0.0, 900.0, 30.0);
+        assert!(state.scroll_left > 0.0);
+        assert!(state.scroll_left <= state.max_scroll_left() + 1e-9);
+
+        // Zooming far out shrinks the content; the offset must follow without a blank frame.
+        state.zoom_by(0.05, None);
+        assert_eq!(state.scroll_left, 0.0);
+        assert_eq!(state.target_scroll_left, 0.0);
+
+        state.zoom_to(400.0, None);
+        state.scroll_by(-1.0e7, 0.0, 900.0, 30.0);
+        state.fit(30.0);
+        assert_eq!(state.scroll_left, 0.0);
+        assert_eq!(state.scroll_top, 0.0);
+    }
+
+    #[test]
+    fn poll_keeps_both_axes_inside_the_content() {
+        let mut state = state();
+        state.scroll_left = -500.0;
+        state.scroll_top = 1.0e9;
+        state.target_scroll_left = 1.0e9;
+        state.target_pixels_per_second = 480.0;
+        for _ in 0..240 {
+            state.poll(0.0, 1.0 / 60.0, 30.0);
+            assert!(state.scroll_left >= 0.0);
+            assert!(state.scroll_left <= state.max_scroll_left() + 1e-6);
+            assert!(state.scroll_top >= 0.0);
+            assert!(state.scroll_top <= state.max_scroll_top() + 1e-6);
+        }
+    }
+
+    #[test]
+    fn following_the_playhead_stays_inside_the_content() {
+        let mut state = state();
+        state.zoom_to(480.0, None);
+        state.follow_playhead(30.0);
+        assert!(state.scroll_left <= state.max_scroll_left() + 1e-9);
     }
 }

@@ -55,6 +55,17 @@ pub fn clamp_scroll(value: f64, content: f64, viewport: f64) -> f64 {
     value.clamp(0.0, max)
 }
 
+/// Keeps a scroll offset inside `0..=max`, mapping non-finite input to zero.
+#[must_use]
+pub fn clamp_offset(value: f64, max: f64) -> f64 {
+    let max = if max.is_finite() { max.max(0.0) } else { 0.0 };
+    if value.is_finite() {
+        value.clamp(0.0, max)
+    } else {
+        0.0
+    }
+}
+
 /// Zoom that fits the whole project in the visible lane width, with a small breathing margin.
 #[must_use]
 pub fn fit_pixels_per_second(duration: f64, visible_width: f64) -> f64 {
@@ -115,6 +126,15 @@ mod tests {
         assert_eq!(clamp_scroll(900.0, 1000.0, 200.0), 800.0);
         assert_eq!(clamp_scroll(50.0, 100.0, 200.0), 0.0);
         assert_eq!(clamp_scroll(f64::NAN, 100.0, 200.0), 0.0);
+    }
+
+    #[test]
+    fn offsets_clamp_to_zero_when_there_is_no_range() {
+        assert_eq!(clamp_offset(120.0, 0.0), 0.0);
+        assert_eq!(clamp_offset(-2.0, 300.0), 0.0);
+        assert_eq!(clamp_offset(900.0, 300.0), 300.0);
+        assert_eq!(clamp_offset(f64::INFINITY, 300.0), 0.0);
+        assert_eq!(clamp_offset(10.0, f64::NAN), 0.0);
     }
 
     #[test]

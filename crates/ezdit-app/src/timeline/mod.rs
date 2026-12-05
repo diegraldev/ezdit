@@ -54,21 +54,21 @@ pub fn panel(app: &App) -> El {
         .h(app.timeline_h)
         .min_h(0.0)
         .fill(p.panel)
-        .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
         .clip_rounded(0.0)
         .motion(rune::Spring::NONE)
         .focusable(true)
         .role("region")
         .label("Timeline")
         .on_key(on_key)
-        .child(lanes::toolbar(app))
-        .child(lanes::ruler(app))
-        .child(body(app))
+        // The resize strip lives on the top edge: dragging up grows the panel, down shrinks it.
         .child(ui::splitter(
             "timeline-splitter",
             false,
             |s: &mut App, phase, dy| s.resize_panel(shell::Panel::Timeline, phase, dy),
         ))
+        .child(lanes::toolbar(app))
+        .child(lanes::ruler(app))
+        .child(body(app))
 }
 
 fn rail(app: &App) -> El {
@@ -187,10 +187,12 @@ fn body(app: &App) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        .fill(palette().surface)
         .clip_rounded(0.0)
         .on_layout(|s: &mut App, rect: [f32; 4]| {
             let content = content_height(s);
-            s.timeline.set_viewport(rect[2], rect[3], content);
+            let duration = s.store.project().duration();
+            s.timeline.set_viewport(rect[2], rect[3], content, duration);
         })
         .on_wheel(|s: &mut App, event, _| {
             wheel(s, event);
@@ -933,6 +935,41 @@ mod tests {
         assert!(
             rt.find("timeline/playhead").is_some(),
             "the playhead rides the lanes"
+        );
+    }
+
+    #[test]
+    fn dragging_the_top_splitter_resizes_the_timeline() {
+        let mut rt = runtime(1440.0, 900.0);
+        let (timeline, _) = rt.presented("timeline").expect("timeline is laid out");
+        let (splitter, _) = rt
+            .presented("timeline-splitter")
+            .expect("the splitter is laid out");
+        assert!(
+            (splitter[1] - timeline[1]).abs() < 2.0,
+            "the splitter sits on the top edge of the timeline"
+        );
+        assert!(splitter[3] >= 6.0, "the splitter has a generous hit strip");
+
+        let before = rt.state.timeline_h;
+
+        drag(&mut rt, "timeline-splitter", 0.0, -70.0);
+        let taller = rt.state.timeline_h;
+        assert!(
+            taller > before + 30.0,
+            "dragging up grows the timeline: {before} -> {taller}"
+        );
+
+        drag(&mut rt, "timeline-splitter", 0.0, 50.0);
+        let shorter = rt.state.timeline_h;
+        assert!(
+            shorter < taller - 20.0,
+            "dragging down shrinks the timeline: {taller} -> {shorter}"
+        );
+        assert!(
+            (crate::theme::metrics::TIMELINE_MIN..=crate::theme::metrics::TIMELINE_MAX)
+                .contains(&shorter),
+            "the height stays inside its range: {shorter}"
         );
     }
 

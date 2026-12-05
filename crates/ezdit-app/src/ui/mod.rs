@@ -512,6 +512,9 @@ pub fn value_row(label: impl Into<String>, value: impl Into<String>) -> El {
         )
 }
 
+/// Thickness of a horizontal splitter's hit strip in points.
+const SPLITTER_H: f32 = 7.0;
+
 /// A panel splitter. `vertical` is a vertical divider (drag horizontally).
 ///
 /// `on_drag` receives the gesture phase and the travel in points since the press.
@@ -521,11 +524,6 @@ pub fn splitter<S: 'static>(
     on_drag: impl Fn(&mut S, Phase, f32) + 'static,
 ) -> El {
     let p = palette();
-    let (w, h) = if vertical {
-        (metrics::SPLITTER, 0.0)
-    } else {
-        (0.0, metrics::SPLITTER)
-    };
     let mut e = el()
         .key(id)
         .role("separator")
@@ -535,20 +533,29 @@ pub fn splitter<S: 'static>(
         } else {
             rune::Cursor::ResizeNs
         })
-        .w(w)
-        .h(h)
         .hit()
-        .fill(p.line)
-        .hover_fill(p.line_accent)
-        .press_fill(p.steel_soft)
         .on_drag(move |s, d, _| {
             let travel = if vertical { d.dx } else { d.dy };
             on_drag(s, d.phase, travel);
         });
-    if !vertical {
-        e = e.w_full();
+    if vertical {
+        e = e
+            .w(metrics::SPLITTER)
+            .h_full()
+            .fill(p.line)
+            .hover_fill(p.line_accent)
+            .press_fill(p.steel_soft);
     } else {
-        e = e.h_full();
+        // A generous 7 pt strip on the panel edge with a single hairline in the middle, so the
+        // divider reads as a crisp line but is still easy to grab and drag.
+        e = e
+            .w_full()
+            .h(SPLITTER_H)
+            .items_center()
+            .fill(p.panel)
+            .hover_fill(p.raised)
+            .press_fill(p.steel_soft)
+            .child(el().key(format!("{id}/line")).w_full().h(1.0).fill(p.line));
     }
     e
 }
