@@ -1,4 +1,5 @@
-# cargo-packager configuration for macOS (universal .app + .dmg).
+# cargo-packager configuration for macOS (Apple silicon .app + .dmg; see
+# build-universal.sh for why there is no Intel slice yet).
 # Paths are resolved from this file's directory (`packaging/`).
 name = "ezdit"
 productName = "ScreenFast"
@@ -16,11 +17,10 @@ backgrounds, captions and webcam mattes, and export an MP4. Nothing is uploaded.
 category = "Video"
 licenseFile = "../LICENSE"
 
-# The build script produces a lipo'd binary at this path, and the installer picks up
-# both architectures from it.
-targetTriple = "universal-apple-darwin"
-binariesDir = "../target/universal-apple-darwin/release"
-outDir = "../target/universal-apple-darwin/release"
+# The build script produces the aarch64 binary at this path.
+targetTriple = "aarch64-apple-darwin"
+binariesDir = "../target/aarch64-apple-darwin/release"
+outDir = "../target/aarch64-apple-darwin/release"
 binaries = [{ path = "ezdit", main = true }]
 icons = ["../assets/screenfast.png"]
 beforePackagingCommand = "bash macos/build-universal.sh"

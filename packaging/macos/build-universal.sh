@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Builds a universal macOS `ezdit` binary and points it (and the bundled FFmpeg dylibs)
-# at the libraries cargo-packager copies into `ezdit.app/Contents/Resources/lib`.
+# Builds the macOS `ezdit` binary (Apple silicon / aarch64) and points it (and the
+# bundled FFmpeg dylibs) at the libraries cargo-packager copies into
+# `ezdit.app/Contents/Resources/lib`.
+#
+# Why not universal: upstream ONNX Runtime (via ort-sys) ships no prebuilt
+# x86_64-apple-darwin binaries, so an Intel slice cannot link today. The FFmpeg
+# dylibs stay universal (built by packaging/ffmpeg/build-lgpl-macos.sh), so
+# adding an Intel slice later only needs an ORT build for x86_64.
 #
 # Run `cargo xtask bundle-ffmpeg --from <universal-lgpl-lib-dir>` first; see
 # `packaging/ffmpeg/build-lgpl-macos.sh`.
@@ -17,16 +23,10 @@ if ! compgen -G "$stage/*.dylib" >/dev/null; then
 fi
 
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,@executable_path/../Resources/lib"
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
+rustup target add aarch64-apple-darwin
 cargo build --release --locked -p ezdit-app --target aarch64-apple-darwin
-cargo build --release --locked -p ezdit-app --target x86_64-apple-darwin
 
-out="target/universal-apple-darwin/release"
-mkdir -p "$out"
-lipo -create \
-  target/aarch64-apple-darwin/release/ezdit \
-  target/x86_64-apple-darwin/release/ezdit \
-  -output "$out/ezdit"
+out="target/aarch64-apple-darwin/release"
 
 # Make the staged dylibs relocate correctly inside the app bundle.
 for lib in "$stage"/*.dylib; do

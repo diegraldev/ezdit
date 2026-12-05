@@ -52,7 +52,7 @@ jobs:
           # per-slice -arch/--enable-cross-compile flags in
           # packaging/ffmpeg/build-lgpl-macos.sh make both FFmpeg slices
           # build correctly from an ARM host.
-          - name: macos-universal
+          - name: macos-aarch64
             os: macos-15
             artifact: ezdit-macos
 
@@ -65,8 +65,9 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         if: runner.os == 'macOS'
         with:
-          # The macOS job lipos both slices into one universal binary.
-          target: aarch64-apple-darwin,x86_64-apple-darwin
+          # Apple silicon only: ort-sys ships no x86_64-apple-darwin ORT
+          # prebuilt, so an Intel slice cannot link (see build-universal.sh).
+          target: aarch64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -211,7 +212,7 @@ jobs:
           fi
 
           hdiutil create -volname ScreenFast -srcfolder "$app" -ov -format UDZO \
-            "dist/ScreenFast_${VERSION}_universal.dmg"
+            "dist/ScreenFast_${VERSION}_aarch64.dmg"
 
       - name: Sign (Windows, optional)
         if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE != ''
