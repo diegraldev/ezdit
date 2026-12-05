@@ -924,7 +924,7 @@ PR: <URL>
 | T3.7  | done  | #89 (`1ebec32`) | Recorder UI, NativeSurface pickers, spring countdown, HUD, hotkeys, 483 tests       |
 | T4.1  | done  | #90 (`a4c0190`) | Export pipeline: probe, plan, packed NV12 + 3x readback, audio mix, ffprobe ok      |
 | T4.2  | todo  |                 |                                                                                     |
-| T4.3  | todo  |                 |                                                                                     |
+| T4.3  | done  | #91 (`bc7a4d7`) | Matte reconciliation/export & 16kHz Whisper captions (1 undo), 662 tests            |
 | T4.4  | todo  |                 |                                                                                     |
 | T4.5  | todo  |                 |                                                                                     |
 | T5.1  | todo  |                 |                                                                                     |
