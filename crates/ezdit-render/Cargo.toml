@@ -21,7 +21,13 @@ bytemuck.workspace = true
 pollster = "1.0.3"
 thiserror.workspace = true
 tracing.workspace = true
+profiling.workspace = true
 ab_glyph = "0.2.32"
+
+[features]
+# `cargo run -p ezdit --features puffin` records scopes for `puffin_viewer` / Tracy.
+puffin = ["profiling/profile-with-puffin"]
 
 [dev-dependencies]
 image.workspace = true
+serde_json.workspace = true

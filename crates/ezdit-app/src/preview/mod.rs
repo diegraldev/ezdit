@@ -410,6 +410,27 @@ mod tests {
     }
 
     #[test]
+    fn idle_ticks_do_not_render() {
+        let store = store();
+        let surface = rune::NativeSurface::new();
+        let mut preview = Preview::new(1920.0, 1080.0);
+        preview.layout(960.0, 540.0);
+        assert!(
+            preview.tick(0.0, &store, &surface, 1.0),
+            "the first tick renders the preview"
+        );
+        assert!(
+            !preview.tick(0.0, &store, &surface, 1.0),
+            "a tick with no clock or view change must not render"
+        );
+        assert!(
+            !preview.tick(0.0, &store, &surface, 1.0),
+            "idle preview stays idle frame after frame"
+        );
+        assert_eq!(preview.renderer.frames, 1, "idle frames cost no GPU work");
+    }
+
+    #[test]
     fn crop_and_delete_edit_the_document() {
         let mut store = store();
         let crop = CropRect {

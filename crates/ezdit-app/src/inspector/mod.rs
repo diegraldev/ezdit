@@ -1087,7 +1087,8 @@ mod tests {
             distinct.len() > 24,
             "the inspector draws cards and controls, not one fill"
         );
-        let path = std::env::temp_dir().join("ezdit-inspector.png");
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("snapshot.png");
         write_png(&path, w, h, &rgba).expect("png");
         let size = std::fs::metadata(&path).expect("png exists").len();
         assert!(size > 8192, "snapshot is a real image ({size} bytes)");

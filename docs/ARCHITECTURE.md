@@ -830,6 +830,23 @@ compositor.render(&scene, &frames, &options, &target)?; // preview texture or of
 - `next_render_scale` steps preview resolution through `1 / 0.85 / 0.7 / 0.55` from the measured
   compositor frame time; export always renders at project resolution.
 
+#### Performance instrumentation
+
+The compositor is instrumented with the `profiling` crate: `ezdit.frame`, `ezdit.textures`,
+`ezdit.background`, `ezdit.layers`, `ezdit.post`, `ezdit.cursor`, `ezdit.overlays` and
+`ezdit.present` scopes nest per frame, and `ezdit.scene_build` covers the scene builder in the app.
+Build with `--features puffin` (`cargo run -p ezdit --features puffin`) to record them for
+`puffin_viewer`; without the feature every scope compiles to nothing.
+
+Two integration tests guard the budgets:
+
+- `crates/ezdit-render/tests/allocation.rs` and `crates/ezdit-scene/tests/allocation.rs` install a
+  counting global allocator and assert zero allocations across 300 steady-state frames for CPU
+  frame inputs and `SceneBuilder::build`.
+- `crates/ezdit-render/tests/frame_budget.rs` renders 1080p with every effect, using GPU timestamp
+  queries when the adapter supports them. Debug builds print the numbers; release builds assert
+  CPU < 2 ms and GPU < 4 ms per frame (software adapters skip the GPU assertion).
+
 ### Export (Rust)
 
 `ezdit-export` owns the offline pipeline: plan → capability probe → audio mixdown → offscreen
