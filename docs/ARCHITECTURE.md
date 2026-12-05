@@ -390,9 +390,9 @@ through `findTelemetryForClip`, and the media library generates them on import f
   use `sfx-click`; bursts use `sfx-typing` with a varying `sourceIn` inside the bed.
   `engine/media/sfxAssets.ts` registers the bundled WAVs into OPFS and the shared media engine on
   demand (and the exporter ensures them before the mixdown).
-- **Assets.** `public/sounds/click.wav` and `typing.wav` are synthesised by
-  `scripts/generate-sfx.mjs`, dedicated to the public domain (CC0 1.0) and documented in
-  `public/sounds/README.md`. They are same-origin, small (~118 kB total) and precached by the PWA.
+- **Assets.** `assets/sounds/click.wav` and `typing.wav` are synthesised by
+  `cargo xtask generate-sfx`, dedicated to the public domain (CC0 1.0) and documented in
+  `assets/sounds/README.md`. They are small (~118 kB total) and embedded in the desktop bundle.
 
 Recording-time defaults live in `app/media/keysPreferences.ts` (`ezdit.recording.keys`,
 `ezdit.recording.sfx`, both on). Generated content joins the placement's single undo entry; the

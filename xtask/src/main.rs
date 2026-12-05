@@ -4,19 +4,22 @@
 //!
 //! Run with `cargo xtask <task>`. Tasks are added by the cards that need them:
 //!
-//! - `golden` regenerates `fixtures/golden/` from the TS implementation (T0.3).
+//! - `generate-sfx` regenerates `assets/sounds/{click,typing}.wav` (T5.2).
 //! - `package` builds the platform installer (T5.1).
 //! - `bundle-ffmpeg` stages the LGPL FFmpeg dynamic libraries (T5.1).
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
+
+mod sfx;
 
 const USAGE: &str = "\
 usage: cargo xtask <task>
 
 tasks:
-  golden          regenerate fixtures/golden/ from the TS implementation
+  generate-sfx    regenerate assets/sounds/click.wav and typing.wav
   package         build the platform installer
   bundle-ffmpeg   stage the LGPL FFmpeg dynamic libraries
 ";
@@ -31,11 +34,22 @@ fn main() -> ExitCode {
     }
 }
 
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
 fn run() -> Result<()> {
     let task = std::env::args().nth(1);
 
     match task.as_deref() {
-        Some(name @ ("golden" | "package" | "bundle-ffmpeg")) => {
+        Some("generate-sfx") => {
+            let dir = workspace_root().join("assets/sounds");
+            sfx::generate(&dir)
+                .with_context(|| format!("could not generate sounds in {}", dir.display()))
+        }
+        Some(name @ ("package" | "bundle-ffmpeg")) => {
             bail!("xtask task `{name}` is not implemented yet")
         }
         Some("-h" | "--help" | "help") | None => {
@@ -55,7 +69,7 @@ mod tests {
 
     #[test]
     fn usage_lists_every_task() {
-        for task in ["golden", "package", "bundle-ffmpeg"] {
+        for task in ["generate-sfx", "package", "bundle-ffmpeg"] {
             assert!(USAGE.contains(task), "usage is missing the `{task}` task");
         }
     }

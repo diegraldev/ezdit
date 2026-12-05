@@ -1,22 +1,12 @@
-# dependencies
-node_modules/
-.pnpm-store/
-
-# build output
-dist/
-dev-dist/
-*.tsbuildinfo
+# Rust build output
 target/
 
-# tests
-coverage/
-playwright-report/
-test-results/
-blob-report/
+# Landing page build output
+dist/
 
-# generated / large model assets (download locally, never commit)
-public/models/
-public/ffmpeg/
+# generated / large media assets (download locally, never commit)
+assets/models/
+assets/ffmpeg/
 
 # local env
 .env
@@ -30,4 +20,3 @@ public/ffmpeg/
 .vscode/*
 !.vscode/extensions.json
 .vercel
-.env*
