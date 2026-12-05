@@ -61,7 +61,7 @@ struct Scratch {
 }
 
 /// Ivars of [`CaptureOutput`].
-pub struct OutputIvars {
+pub(crate) struct OutputIvars {
     frames: SharedFrameSink,
     audio: SharedAudioSlot,
     timing: Mutex<Timing>,
@@ -105,7 +105,11 @@ define_class!(
 
 impl CaptureOutput {
     /// Wraps the sinks in a fresh output object whose `t = 0` is `origin` seconds.
-    pub fn new(frames: SharedFrameSink, audio: SharedAudioSlot, origin: f64) -> Retained<Self> {
+    pub(crate) fn new(
+        frames: SharedFrameSink,
+        audio: SharedAudioSlot,
+        origin: f64,
+    ) -> Retained<Self> {
         let this = Self::alloc().set_ivars(OutputIvars {
             frames,
             audio,
@@ -122,14 +126,14 @@ impl CaptureOutput {
     }
 
     /// Starts delivering system audio, or replaces the previous sink.
-    pub fn attach_audio(&self, sink: AudioSink) {
+    pub(crate) fn attach_audio(&self, sink: AudioSink) {
         if let Ok(mut slot) = self.ivars().audio.lock() {
             *slot = Some(sink);
         }
     }
 
     /// True when a system-audio sink has been attached.
-    pub fn has_audio(&self) -> bool {
+    pub(crate) fn has_audio(&self) -> bool {
         self.ivars()
             .audio
             .lock()

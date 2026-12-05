@@ -20,16 +20,16 @@ use crate::platform::macos::surfaces::{SurfaceRef, surface_label};
 use crate::{CaptureError, CaptureSurface, CaptureSurfaceInfo};
 
 /// How long we wait for ScreenCaptureKit's asynchronous hand-shakes.
-pub const RPC_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// A resolved filter plus the pixel size it captures.
-pub struct ResolvedSurface {
+pub(crate) struct ResolvedSurface {
     /// Filter handed to the stream.
-    pub filter: Retained<SCContentFilter>,
+    pub(crate) filter: Retained<SCContentFilter>,
     /// Captured width in pixels.
-    pub width: u32,
+    pub(crate) width: u32,
     /// Captured height in pixels.
-    pub height: u32,
+    pub(crate) height: u32,
 }
 
 /// Fetches the capturable displays and windows.
@@ -38,7 +38,7 @@ pub struct ResolvedSurface {
 ///
 /// Returns [`CaptureError::Permission`] when Screen Recording is missing, and
 /// [`CaptureError::Start`] for any other ScreenCaptureKit failure.
-pub fn shareable_content() -> Result<Retained<SCShareableContent>, CaptureError> {
+pub(crate) fn shareable_content() -> Result<Retained<SCShareableContent>, CaptureError> {
     let (sender, receiver) = mpsc::channel();
     let block = block2::RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -76,7 +76,7 @@ pub fn shareable_content() -> Result<Retained<SCShareableContent>, CaptureError>
 
 /// The screen-recording error with the settings path the user must open.
 #[must_use]
-pub fn permission_error() -> CaptureError {
+pub(crate) fn permission_error() -> CaptureError {
     let fix =
         screen_recording_permission().fix("screen recording", "Screen & System Audio Recording");
     CaptureError::Permission {
@@ -100,7 +100,7 @@ fn looks_like_permission_error(message: &str) -> bool {
 /// # Errors
 ///
 /// Propagates [`shareable_content`] failures.
-pub fn surfaces() -> Result<Vec<CaptureSurfaceInfo>, CaptureError> {
+pub(crate) fn surfaces() -> Result<Vec<CaptureSurfaceInfo>, CaptureError> {
     let content = shareable_content()?;
     let mut surfaces = Vec::new();
 
@@ -153,7 +153,7 @@ fn is_pickable_window(window: &SCWindow) -> bool {
 /// Excluding them keeps the floating controls out of the recording, so the editor does not have to
 /// mask them later.
 #[must_use]
-pub fn own_windows(content: &SCShareableContent) -> Retained<NSArray<SCWindow>> {
+pub(crate) fn own_windows(content: &SCShareableContent) -> Retained<NSArray<SCWindow>> {
     let pid = i32::try_from(std::process::id()).unwrap_or(-1);
     let mut excluded: Vec<Retained<SCWindow>> = Vec::new();
     for window in unsafe { content.windows() }.iter() {
@@ -172,7 +172,7 @@ pub fn own_windows(content: &SCShareableContent) -> Retained<NSArray<SCWindow>> 
 /// # Errors
 ///
 /// Returns [`CaptureError::SurfaceGone`] when the picker's id no longer exists.
-pub fn resolve_surface(
+pub(crate) fn resolve_surface(
     content: &SCShareableContent,
     requested: Option<&str>,
 ) -> Result<ResolvedSurface, CaptureError> {
@@ -281,13 +281,13 @@ fn points_to_pixels(points: f64, scale: f64) -> u32 {
 
 /// True when ScreenCaptureKit can deliver system audio (macOS 13 and newer).
 #[must_use]
-pub fn system_audio_supported() -> bool {
+pub(crate) fn system_audio_supported() -> bool {
     macos_major_version() >= 13
 }
 
 /// A warning for a partially granted take, for example camera access refused.
 #[must_use]
-pub fn permission_warnings(include_webcam: bool) -> Vec<String> {
+pub(crate) fn permission_warnings(include_webcam: bool) -> Vec<String> {
     let mut warnings = Vec::new();
     if screen_recording_permission() != Permission::Granted {
         warnings.push(

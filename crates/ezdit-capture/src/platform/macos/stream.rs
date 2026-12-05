@@ -33,7 +33,7 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 /// # Errors
 ///
 /// Returns [`CaptureError::Start`] when the frame rate cannot be expressed as a `CMTime`.
-pub fn configuration(
+pub(crate) fn configuration(
     plan: &CapturePlan,
     audio: bool,
 ) -> Result<Retained<SCStreamConfiguration>, CaptureError> {
@@ -65,7 +65,7 @@ pub fn configuration(
 /// # Errors
 ///
 /// Returns [`CaptureError::Start`] when ScreenCaptureKit rejects an output.
-pub fn make_stream(
+pub(crate) fn make_stream(
     filter: &SCContentFilter,
     configuration: &SCStreamConfiguration,
     output: &CaptureOutput,
@@ -111,7 +111,7 @@ fn add_output(
 /// # Errors
 ///
 /// Returns [`CaptureError::Start`] when the system refuses or times out.
-pub fn start(stream: &SCStream) -> Result<(), CaptureError> {
+pub(crate) fn start(stream: &SCStream) -> Result<(), CaptureError> {
     let (sender, receiver) = mpsc::channel();
     let block = RcBlock::new(move |error: *mut NSError| {
         let message = if error.is_null() {
@@ -143,7 +143,7 @@ pub fn start(stream: &SCStream) -> Result<(), CaptureError> {
 ///
 /// Returns [`CaptureError::Start`] when the system refuses or times out; the caller still drops the
 /// stream afterwards so the file is closed either way.
-pub fn stop(stream: &SCStream) -> Result<(), CaptureError> {
+pub(crate) fn stop(stream: &SCStream) -> Result<(), CaptureError> {
     let (sender, receiver) = mpsc::channel();
     let block = RcBlock::new(move |error: *mut NSError| {
         let message = if error.is_null() {
