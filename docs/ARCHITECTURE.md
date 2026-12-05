@@ -680,6 +680,7 @@ and nokhwa for the webcam. Surface ids are `display:<index>` and `window:<hex-ha
 `exclude_window_from_capture(hwnd)` marks the recorder HUD with `WDA_EXCLUDEFROMCAPTURE` so it stays
 out of the recording. Create the backend next to the session so both share the capture clock origin.
 The module is gated by `cfg(target_os = "windows")`, so Linux and macOS builds do not compile it.
+
 #### Linux backend (T2.5L)
 
 `LinuxCaptureBackend` (re-exported from `ezdit-capture`) implements `CaptureBackend` on Linux through
