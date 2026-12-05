@@ -22,6 +22,21 @@ pub mod platform;
 #[cfg(target_os = "macos")]
 pub use platform::macos::{MacCaptureBackend, Permission};
 
+// The pure Windows capture helpers are compiled on every platform so their unit tests run on the
+// host; the FFI half lives in `platform_windows` below and only exists on Windows.
+#[cfg(not(target_os = "windows"))]
+#[cfg_attr(not(test), allow(dead_code))]
+#[path = "platform/windows/protocol.rs"]
+mod windows_protocol;
+
+/// The Windows screen, system-audio and webcam capture backend.
+#[cfg(target_os = "windows")]
+#[path = "platform/windows/mod.rs"]
+pub mod platform_windows;
+
+#[cfg(target_os = "windows")]
+pub use platform_windows::{WindowsCaptureBackend, exclude_window_from_capture};
+
 pub use devices::{
     AudioCapture, AudioDeviceRequest, CpalMicCapture, DeviceCatalog, DeviceInfo, DeviceKind,
     DeviceOption, VideoDeviceRequest, camera_request, is_loopback_label, list_devices,
