@@ -168,6 +168,83 @@ impl FramePixels {
             Self::Nv12 { .. } => None,
         }
     }
+
+    /// Converts this frame to tightly packed RGBA8 using the frame's colour metadata.
+    ///
+    /// RGBA frames are cloned unchanged. YUV planes are converted with the signalled matrix and
+    /// range, so BT.601 SD and BT.2020 HDR sources keep their colours instead of being forced
+    /// through a single fixed matrix.
+    #[must_use]
+    pub fn to_rgba8(&self, color: &ColorInfo) -> Self {
+        match self {
+            Self::Rgba8 { .. } => self.clone(),
+            Self::Nv12 {
+                width,
+                height,
+                y,
+                uv,
+            } => {
+                let rgba = nv12_to_rgba(*width, *height, y, uv, color)
+                    .unwrap_or_else(|| vec![0; *width as usize * *height as usize * 4]);
+                Self::Rgba8 {
+                    width: *width,
+                    height: *height,
+                    pixels: rgba,
+                }
+            }
+        }
+    }
+}
+
+/// Converts tightly packed NV12 planes to RGBA8 with the frame's colour metadata.
+fn nv12_to_rgba(
+    width: u32,
+    height: u32,
+    y_plane: &[u8],
+    uv_plane: &[u8],
+    color: &ColorInfo,
+) -> Option<Vec<u8>> {
+    let width = width as usize;
+    let height = height as usize;
+    if y_plane.len() < width * height || uv_plane.len() < width * height / 2 {
+        return None;
+    }
+    let (kr, kb) = match color.matrix {
+        ColorMatrix::Bt601 => (0.299_f32, 0.114_f32),
+        ColorMatrix::Bt2020 => (0.2627_f32, 0.0593_f32),
+        _ => (0.2126_f32, 0.0722_f32),
+    };
+    let (y_offset, y_scale, uv_scale) = match color.range {
+        ColorRange::Full => (0.0_f32, 1.0_f32, 1.0_f32),
+        ColorRange::Limited => (16.0_f32, 255.0 / 219.0, 255.0 / 224.0),
+    };
+    let mut rgba = vec![0_u8; width * height * 4];
+    for row in 0..height {
+        for col in 0..width {
+            let y = f32::from(y_plane[row * width + col]);
+            let uv_index = (row / 2) * width + (col / 2) * 2;
+            let u = f32::from(uv_plane[uv_index]) - 128.0;
+            let v = f32::from(uv_plane[uv_index + 1]) - 128.0;
+            let yy = (y - y_offset) * y_scale;
+            let uu = u * uv_scale;
+            let vv = v * uv_scale;
+            let r = yy + vv * 2.0 * (1.0 - kr);
+            let b = yy + uu * 2.0 * (1.0 - kb);
+            let g = (yy - kr * r - kb * b) / (1.0 - kr - kb).max(0.01);
+            let at = (row * width + col) * 4;
+            rgba[at] = clamp_byte(r);
+            rgba[at + 1] = clamp_byte(g);
+            rgba[at + 2] = clamp_byte(b);
+            rgba[at + 3] = 255;
+        }
+    }
+    Some(rgba)
+}
+
+fn clamp_byte(value: f32) -> u8 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rounded = value.round().clamp(0.0, 255.0) as u8;
+    rounded
 }
 
 /// A borrowed handle to a decoded frame.
@@ -411,5 +488,47 @@ mod tests {
         };
         assert_eq!(pixels.size(), (4, 2));
         assert_eq!(pixels.byte_len(), 32);
+    }
+
+    #[test]
+    fn nv12_conversion_uses_the_signalled_matrix_and_range() {
+        let black = FramePixels::Nv12 {
+            width: 2,
+            height: 2,
+            y: vec![16; 4],
+            uv: vec![128; 2],
+        };
+        let FramePixels::Rgba8 { pixels, .. } = black.to_rgba8(&ColorInfo::default()) else {
+            panic!("conversion returns RGBA");
+        };
+        assert!(
+            pixels.chunks(4).all(|pixel| pixel == [0, 0, 0, 255]),
+            "{pixels:?}"
+        );
+
+        let full = FramePixels::Nv12 {
+            width: 2,
+            height: 2,
+            y: vec![255; 4],
+            uv: vec![128; 2],
+        };
+        let color = ColorInfo {
+            range: ColorRange::Full,
+            ..ColorInfo::default()
+        };
+        let FramePixels::Rgba8 { pixels, .. } = full.to_rgba8(&color) else {
+            panic!("conversion returns RGBA");
+        };
+        assert!(pixels.chunks(4).all(|pixel| pixel[..3] == [255, 255, 255]));
+    }
+
+    #[test]
+    fn rgba_frames_convert_without_changing_pixels() {
+        let frame = FramePixels::Rgba8 {
+            width: 1,
+            height: 1,
+            pixels: vec![1, 2, 3, 4],
+        };
+        assert_eq!(frame.to_rgba8(&ColorInfo::default()), frame);
     }
 }

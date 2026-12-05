@@ -15,6 +15,7 @@ use rune::{Color, Cursor, Drag, El, Phase, SurfaceFit, el, row, text};
 
 use crate::app::App;
 use crate::preview::gesture::{Gesture, GestureContext};
+use crate::preview::viewport::FitMode;
 use crate::preview::{apply_blur, apply_crop, apply_transforms};
 use crate::theme::palette;
 use crate::ui::{self, Size as UiSize, Variant};
@@ -26,9 +27,13 @@ const HANDLE_HIT: f64 = 9.0;
 
 /// Builds the preview element for the shell's centre column.
 pub fn stage(app: &App) -> El {
-    // The stage fills the available centre column; the renderer applies the Fit/Fill viewport
-    // inside it, so Fill really covers (and crops) rather than being forced back to the project
-    // aspect by the layout.
+    // The renderer always produces the project's exact aspect: Fit targets the composition rect
+    // and Rune letterboxes it into the stage; Fill targets the stage so it really covers (and
+    // crops). Neither path stretches the canvas.
+    let surface_fit = match app.preview.view.fit {
+        FitMode::Fit => SurfaceFit::Fit,
+        FitMode::Fill => SurfaceFit::Fill,
+    };
     el().key("stage/preview")
         .grow(1.0)
         .w_full()
@@ -48,7 +53,7 @@ pub fn stage(app: &App) -> El {
                 .child(
                     el().w_full()
                         .h_full()
-                        .native_surface(&app.surface, SurfaceFit::Fit),
+                        .native_surface(&app.surface, surface_fit),
                 ),
         )
         .child(overlay(app))

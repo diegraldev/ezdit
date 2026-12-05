@@ -28,7 +28,7 @@ use crate::preview::render::PreviewRenderer;
 
 /// Everything the preview owns between frames.
 pub struct Preview {
-    /// Fit, zoom, pan and adaptive quality.
+    /// Fit, zoom and pan.
     pub view: ViewportState,
     /// Selected clip ids, in selection order.
     pub selection: Vec<ClipId>,
@@ -55,8 +55,6 @@ pub struct Preview {
     /// Project snapshot rendered last, compared by pointer so any store edit (inspector,
     /// background, timeline, undo) marks the preview dirty on the very next poll.
     last_project: Option<Arc<Project>>,
-    frame_avg_ms: f64,
-    quality_frames: u32,
 }
 
 impl Preview {
@@ -78,8 +76,6 @@ impl Preview {
             dirty: true,
             last_time: f64::NAN,
             last_project: None,
-            frame_avg_ms: 0.0,
-            quality_frames: 0,
         }
     }
 
@@ -103,17 +99,7 @@ impl Preview {
 
     /// Converts the stage-space viewport into the compositor target's pixels.
     fn pixel_viewport(&self, pixels: [u32; 2]) -> Option<Viewport> {
-        let stage_width = self.view.stage.width.max(1.0);
-        let ratio = f64::from(pixels[0]) / stage_width;
-        if !ratio.is_finite() || ratio <= 0.0 {
-            return None;
-        }
-        let view = self.view.effective();
-        Some(Viewport {
-            offset_x: view.offset_x * ratio,
-            offset_y: view.offset_y * ratio,
-            scale: view.scale * ratio,
-        })
+        self.view.target_viewport(pixels)
     }
 
     /// Wires the shared media engine into the compositor feed.
@@ -170,20 +156,8 @@ impl Preview {
             .renderer
             .render(store.project(), time, pixels, viewport, surface)
         {
-            Ok(millis) => {
+            Ok(_millis) => {
                 self.status = None;
-                self.frame_avg_ms = if self.frame_avg_ms > 0.0 {
-                    self.frame_avg_ms * 0.9 + millis * 0.1
-                } else {
-                    millis
-                };
-                self.quality_frames = self.quality_frames.saturating_add(1);
-                if self.quality_frames >= 90 {
-                    if self.view.sample_frame(self.frame_avg_ms) {
-                        self.dirty = true;
-                    }
-                    self.quality_frames = 0;
-                }
             }
             Err(error) => {
                 if self.status.as_deref() != Some(error.as_str()) {
@@ -476,11 +450,13 @@ mod tests {
     fn fit_and_fill_change_the_rendered_viewport_and_request_a_frame() {
         let mut preview = Preview::new(1920.0, 1080.0);
         preview.layout(800.0, 800.0);
+        let fit_pixels = preview.view.render_size(1.0);
+        assert_eq!(fit_pixels, [800, 450], "Fit keeps the 16:9 canvas aspect");
         let fit = preview
-            .pixel_viewport([800, 800])
+            .pixel_viewport(fit_pixels)
             .expect("the stage has a viewport");
         assert!((fit.scale - 800.0 / 1920.0).abs() < 1e-9);
-        assert!(fit.offset_y > 0.0, "Fit letterboxes a square stage");
+        assert_eq!(fit.offset_y, 0.0, "the target is the composition rect");
 
         preview.dirty = false;
         preview.set_fit(1);

@@ -2,20 +2,20 @@
 
 use crate::audio as audio_decode;
 use crate::cache::{CachedFrame, FrameCache};
-use crate::decode::{DecodeWorker, SeekMode};
+use crate::decode::{DecodeWorker, DecodedFrame, SeekMode};
 use crate::filmstrip_math;
 use crate::frame_math::{clamp_time, frame_covers};
 use crate::{
     AssetMetadata, AssetMetadata as Metadata, AudioBuffer, AudioDecodeOptions, Filmstrip,
-    FilmstripOptions, FrameLease, MediaEngineOptions, MediaError, MediaKind, MediaProvider,
-    Waveform, WaveformOptions, filmstrip, fingerprint, image_source, probe,
+    FilmstripOptions, FrameLease, FramePixels, MediaEngineOptions, MediaError, MediaKind,
+    MediaProvider, Waveform, WaveformOptions, filmstrip, fingerprint, image_source, probe,
 };
 use ezdit_core::AssetId;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 
 static IMPORT_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -36,6 +36,127 @@ pub struct MediaEngine {
     /// Assets with a background exact-frame warm in flight, so a scrub drag cannot spawn one
     /// thread per pointer move.
     warming: Arc<Mutex<HashSet<AssetId>>>,
+    /// One coalescing playback pump per asset: preview hands it the playhead and never waits.
+    preview_pumps: Mutex<HashMap<AssetId, Arc<PreviewPump>>>,
+}
+
+/// Coalescing mailbox between the preview thread and one asset's playback decoder.
+///
+/// The preview asks for the frame at the playhead and keeps drawing immediately; the pump decodes
+/// that frame plus a short look-ahead window on its own thread. While a decode is running further
+/// requests overwrite the slot, so a fast playhead never queues a backlog of exact seeks.
+struct PreviewPump {
+    target: Mutex<Option<f64>>,
+    wake: Condvar,
+    stopped: AtomicBool,
+}
+
+impl PreviewPump {
+    fn spawn(
+        asset: AssetId,
+        worker: Arc<DecodeWorker>,
+        cache: Arc<Mutex<FrameCache>>,
+        fps: f64,
+        look_ahead: usize,
+    ) -> Arc<Self> {
+        let pump = Arc::new(Self {
+            target: Mutex::new(None),
+            wake: Condvar::new(),
+            stopped: AtomicBool::new(false),
+        });
+        let shared = Arc::clone(&pump);
+        let thread_asset = asset.clone();
+        let spawned = thread::Builder::new()
+            .name(format!("ezdit-preview-{}", asset.as_str()))
+            .spawn(move || {
+                let frame_step = 1.0 / fps.max(1.0);
+                while let Some(time) = shared.wait_for_request() {
+                    if shared.stopped.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if cache.lock().find(&thread_asset, time).is_some() {
+                        continue;
+                    }
+                    let decoded = match worker.frame(time, SeekMode::Play) {
+                        Ok(frame) => frame,
+                        Err(error) => {
+                            tracing::debug!(
+                                asset = %thread_asset.as_str(),
+                                error = %error,
+                                "preview frame decode failed"
+                            );
+                            continue;
+                        }
+                    };
+                    insert_preview_frame(&cache, &thread_asset, decoded);
+                    if look_ahead == 0 {
+                        continue;
+                    }
+                    match worker.prefetch(time + frame_step, look_ahead) {
+                        Ok(frames) => {
+                            for frame in frames {
+                                insert_preview_frame(&cache, &thread_asset, frame);
+                            }
+                        }
+                        Err(error) => tracing::debug!(
+                            asset = %thread_asset.as_str(),
+                            error = %error,
+                            "preview look-ahead decode failed"
+                        ),
+                    }
+                }
+            });
+        if let Err(error) = spawned {
+            pump.stopped.store(true, Ordering::Relaxed);
+            tracing::debug!(error = %error, "could not start the preview playback pump");
+        }
+        pump
+    }
+
+    fn request(&self, time: f64) {
+        if self.stopped.load(Ordering::Relaxed) {
+            return;
+        }
+        *self.target.lock() = Some(time);
+        self.wake.notify_one();
+    }
+
+    fn wait_for_request(&self) -> Option<f64> {
+        let mut target = self.target.lock();
+        while target.is_none() && !self.stopped.load(Ordering::Relaxed) {
+            self.wake.wait(&mut target);
+        }
+        if self.stopped.load(Ordering::Relaxed) {
+            return None;
+        }
+        target.take()
+    }
+
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        self.wake.notify_all();
+    }
+}
+
+/// Converts a decoded frame to RGBA on the pump thread and caches it for the preview.
+fn insert_preview_frame(cache: &Mutex<FrameCache>, asset: &AssetId, decoded: DecodedFrame) {
+    let pixels = decoded.pixels.to_rgba8(&decoded.color);
+    let frame = CachedFrame::new(
+        asset.clone(),
+        decoded.timestamp,
+        decoded.duration,
+        decoded.width,
+        decoded.height,
+        false,
+        pixels,
+        decoded.color,
+    );
+    if cache.lock().insert(frame).is_none() {
+        tracing::debug!(
+            asset = %asset.as_str(),
+            "a preview frame was too large for the media cache"
+        );
+    }
 }
 
 impl MediaEngine {
@@ -49,6 +170,7 @@ impl MediaEngine {
             assets: RwLock::new(HashMap::new()),
             workers: Mutex::new(HashMap::new()),
             warming: Arc::new(Mutex::new(HashSet::new())),
+            preview_pumps: Mutex::new(HashMap::new()),
         }
     }
 
@@ -114,6 +236,9 @@ impl MediaEngine {
     pub fn remove_asset(&self, asset: &AssetId) {
         self.assets.write().remove(asset);
         self.warming.lock().remove(asset);
+        if let Some(pump) = self.preview_pumps.lock().remove(asset) {
+            pump.stop();
+        }
         if let Some(worker) = self.workers.lock().remove(asset) {
             drop(worker);
         }
@@ -170,6 +295,77 @@ impl MediaEngine {
             self.warm_exact(asset.clone(), target, worker);
         }
         Ok(lease)
+    }
+
+    /// Frame for the preview, never blocking the calling thread.
+    ///
+    /// Returns the cached frame covering `source_time` when one exists. Otherwise it schedules a
+    /// background decode (coalesced with any in-flight request) and returns the newest cached
+    /// frame at or before the playhead, or `None` before the first frame is ready. Preview always
+    /// keeps the last good picture instead of waiting on FFmpeg.
+    pub fn preview_frame(
+        &self,
+        asset: &AssetId,
+        source_time: f64,
+    ) -> Result<Option<FrameLease>, MediaError> {
+        let entry = self.entry(asset)?;
+        if entry.metadata.kind == MediaKind::Image {
+            return self.image_lease(asset, &entry).map(Some);
+        }
+        if !entry.metadata.has_video {
+            return Err(MediaError::NoVideo {
+                name: display_name(&entry),
+            });
+        }
+        let target = clamp_time(source_time, entry.metadata.duration);
+        let cached = self.cache.lock().find(asset, target);
+        if let Some(frame) = cached {
+            if matches!(frame.pixels.as_ref(), FramePixels::Rgba8 { .. }) {
+                return Ok(Some(self.lease_of(frame, target)));
+            }
+            // A decoding path outside preview cached YUV planes. Convert once and keep the RGBA
+            // copy in the cache so subsequent preview frames never pay for it on the UI thread.
+            let pixels = frame.pixels.to_rgba8(&frame.color);
+            let replacement = CachedFrame::new(
+                asset.clone(),
+                frame.timestamp,
+                frame.duration,
+                frame.width,
+                frame.height,
+                false,
+                pixels,
+                frame.color,
+            );
+            if let Some(converted) = self.cache.lock().insert(replacement) {
+                return Ok(Some(self.lease_of(converted, target)));
+            }
+        }
+
+        let pump = self.preview_pump(asset, &entry)?;
+        pump.request(target);
+        let fallback = self.cache.lock().at_or_before(asset, target);
+        Ok(fallback.map(|frame| self.lease_of(frame, target)))
+    }
+
+    fn preview_pump(
+        &self,
+        asset: &AssetId,
+        entry: &AssetEntry,
+    ) -> Result<Arc<PreviewPump>, MediaError> {
+        let mut pumps = self.preview_pumps.lock();
+        if let Some(pump) = pumps.get(asset) {
+            return Ok(Arc::clone(pump));
+        }
+        let worker = self.worker(asset, entry)?;
+        let pump = PreviewPump::spawn(
+            asset.clone(),
+            worker,
+            Arc::clone(&self.cache),
+            entry.metadata.fps.unwrap_or(30.0),
+            self.options.look_ahead_frames,
+        );
+        pumps.insert(asset.clone(), Arc::clone(&pump));
+        Ok(pump)
     }
 
     /// Warms the exact frame in the background. At most one warm runs per asset; while it is in
@@ -443,6 +639,16 @@ impl MediaProvider for MediaEngine {
             });
         }
         audio_decode::decode_audio(&entry.path, options, entry.metadata.duration)
+    }
+}
+
+impl Drop for MediaEngine {
+    fn drop(&mut self) {
+        // Pumps hold an `Arc` to themselves while waiting, so stop them explicitly or their
+        // threads would outlive the engine.
+        for (_, pump) in self.preview_pumps.get_mut().drain() {
+            pump.stop();
+        }
     }
 }
 
