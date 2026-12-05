@@ -11,15 +11,19 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
 version="${FFMPEG_VERSION:-n8.1}"
-source_dir="target/ffmpeg-src/FFmpeg-${version#n}"
+# The GitHub archive for tag n8.1 extracts to FFmpeg-n8.1 (the tag keeps its
+# 'n' prefix) — stripping the 'n' here pointed configure at a missing dir.
+source_dir="target/ffmpeg-src/FFmpeg-${version}"
 prefix="target/ffmpeg-prefix"
 mkdir -p target/ffmpeg-src
 
-if [ ! -d "$source_dir" ]; then
+if [ ! -x "$source_dir/configure" ]; then
   echo "Downloading FFmpeg $version"
   curl --fail --location --silent --show-error \
     "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/${version}.tar.gz" |
     tar -xz -C target/ffmpeg-src
+  # Belt and braces: whatever the archive extracted, use that tree.
+  source_dir="$(find target/ffmpeg-src -maxdepth 1 -type d -name 'FFmpeg-*' | head -n1)"
 fi
 
 build_one() {
