@@ -1,6 +1,6 @@
 # Flatpak
 
-`dev.gotors.ezdit.yml` builds ezdit and an LGPL shared FFmpeg from source. It uses
+`dev.gotors.screenfast.yml` builds ScreenFast and an LGPL shared FFmpeg from source. It uses
 only portal APIs: screen capture and system audio go through PipeWire and
 `xdg-desktop-portal`, and files are reached through the document portal or the
 directories listed in `finish-args`.
@@ -11,8 +11,8 @@ Flatpak builds are offline, so generate the crate sources first:
 
 ```bash
 flatpak-cargo-generator Cargo.lock -o packaging/flatpak/cargo-sources.json
-flatpak-builder --user --install --force-clean build-dir packaging/flatpak/dev.gotors.ezdit.yml
-flatpak run dev.gotors.ezdit
+flatpak-builder --user --install --force-clean build-dir packaging/flatpak/dev.gotors.screenfast.yml
+flatpak run dev.gotors.screenfast
 ```
 
 `flatpak-cargo-generator` comes from

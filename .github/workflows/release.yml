@@ -3,6 +3,13 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Test packaging on all OSes without publishing a release"
+        type: boolean
+        default: true
+        required: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -43,10 +50,10 @@ jobs:
           # glibc >= 2.39, so Fedora 40+ / Ubuntu 24.04+; Fedora is the target.
           - name: linux-x86_64
             os: ubuntu-24.04
-            artifact: ezdit-linux
+            artifact: screenfast-linux
           - name: windows-x86_64
             os: windows-latest
-            artifact: ezdit-windows
+            artifact: screenfast-windows
           # macos-14 was retired by GitHub on 2026-11-02 (jobs cancelled with
           # no runner). Use arm64 macos-15 (the standard label now); the
           # per-slice -arch/--enable-cross-compile flags in
@@ -54,7 +61,7 @@ jobs:
           # build correctly from an ARM host.
           - name: macos-aarch64
             os: macos-15
-            artifact: ezdit-macos
+            artifact: screenfast-macos
 
     steps:
       - uses: actions/checkout@v7
@@ -72,6 +79,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.name }}
+          cache-on-failure: true
 
       - name: Linux build dependencies
         if: runner.os == 'Linux'
@@ -96,7 +104,10 @@ jobs:
             target/ffmpeg-build-arm64
             target/ffmpeg-build-x86_64
             target/ffmpeg-prefix
-          key: ffmpeg-lgpl-macos-${{ env.FFMPEG_CHANNEL }}
+          key: ffmpeg-lgpl-macos-${{ runner.os }}-${{ env.FFMPEG_CHANNEL }}-${{ hashFiles('packaging/ffmpeg/build-lgpl-macos.sh') }}
+          restore-keys: |
+            ffmpeg-lgpl-macos-${{ runner.os }}-${{ env.FFMPEG_CHANNEL }}-
+            ffmpeg-lgpl-macos-${{ runner.os }}-
 
       - name: Download LGPL FFmpeg (Linux)
         if: runner.os == 'Linux'
@@ -139,14 +150,37 @@ jobs:
         shell: bash
         run: cargo xtask bundle-ffmpeg --from "$FFMPEG_LIB_DIR"
 
-      - name: Install cargo-packager
-        run: cargo install cargo-packager --locked
+      # Prebuilt cargo-packager (~3s) instead of compiling it from source (~4 min).
+      # Fall back to cargo-binstall, then a locked source install, if the prebuilt
+      # action cannot provide the tool on this runner.
+      - name: Install cargo-packager (prebuilt)
+        id: cargo-packager-prebuilt
+        continue-on-error: true
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager
+
+      - name: Install cargo-packager (fallback)
+        if: steps.cargo-packager-prebuilt.outcome != 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v cargo-binstall >/dev/null 2>&1; then
+            cargo binstall -y cargo-packager
+          else
+            cargo install cargo-packager --locked
+          fi
 
       - name: Set version from the tag
         shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          # workflow_dispatch (dry runs) has no tag ref; fall back to the
+          # version pinned in the packaging configs instead of the branch name.
+          case "$GITHUB_REF_NAME" in
+            v*) version="${GITHUB_REF_NAME#v}" ;;
+            *) version="$(sed -n 's/^version = "\(.*\)"/\1/p' packaging/linux.toml | head -n 1)" ;;
+          esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
           for file in packaging/linux.toml packaging/macos.toml packaging/windows.toml; do
             sed -i.bak -E "s/^version = \"[^\"]*\"/version = \"$version\"/" "$file"
@@ -272,6 +306,9 @@ jobs:
 
   release:
     name: publish GitHub Release
+    # Only real tag pushes publish. Manual workflow_dispatch runs are dry
+    # runs: they exercise packaging on all three OSes and never publish.
+    if: github.event_name == 'push' && !inputs.dry_run
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -292,9 +329,21 @@ jobs:
           cat SHA256SUMS-*.txt > SHA256SUMS.txt
           rm -f SHA256SUMS-*.txt
 
+      # Clean notes only: GitHub auto-generates the changelog from commits/PRs
+      # since the previous tag. No hand-written boilerplate body.
       - name: Publish
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          body_path: packaging/RELEASE_NOTES.md
-          fail_on_unmatched_files: false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Re-run of an existing release: replace its assets, keep its notes.
+            gh release upload "$tag" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "ScreenFast $tag" \
+              --generate-notes
+          fi

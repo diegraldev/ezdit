@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a universal (arm64 + x86_64) LGPL shared FFmpeg on macOS and installs it into
 # `target/ffmpeg-prefix/`. No GPL or non-free component is enabled, so the resulting
-# dylibs can be bundled with ezdit. Used by the release workflow; run it manually with:
+# dylibs can be bundled with ScreenFast. Used by the release workflow; run it manually with:
 #
 #   bash packaging/ffmpeg/build-lgpl-macos.sh
 #   cargo xtask bundle-ffmpeg --from target/ffmpeg-prefix/lib

@@ -1,9 +1,9 @@
 # cargo-packager configuration for Windows (NSIS + MSI).
 # Paths are resolved from this file's directory (`packaging/`).
-name = "ezdit"
+name = "screenfast"
 productName = "ScreenFast"
 version = "0.1.0"
-identifier = "dev.gotors.ezdit"
+identifier = "dev.gotors.screenfast"
 publisher = "ScreenFast contributors"
 authors = ["ScreenFast contributors"]
 homepage = "https://screenfast.gotors.dev"
@@ -18,12 +18,12 @@ licenseFile = "../LICENSE"
 
 binariesDir = "../target/release"
 outDir = "../target/release"
-binaries = [{ path = "ezdit", main = true }]
+binaries = [{ path = "screenfast", main = true }]
 icons = ["../assets/screenfast.png"]
 beforePackagingCommand = "cargo build --release --locked -p ezdit-app"
 formats = ["nsis", "wix"]
 
-# DLLs go next to ezdit.exe so the Windows loader finds them without PATH changes.
+# DLLs go next to screenfast.exe so the Windows loader finds them without PATH changes.
 resources = [
   { src = "ffmpeg/stage/*", target = "." },
   { src = "THIRD_PARTY_LICENSES.md", target = "THIRD_PARTY_LICENSES.md" },

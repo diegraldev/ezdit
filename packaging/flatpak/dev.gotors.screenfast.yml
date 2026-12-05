@@ -1,4 +1,4 @@
-# Flatpak manifest for ezdit.
+# Flatpak manifest for ScreenFast.
 #
 # The manifest is kept alongside the AppImage/.deb/.rpm builds and uses only portal
 # APIs: screen capture and system audio go through PipeWire + xdg-desktop-portal, so
@@ -7,16 +7,16 @@
 #
 # Local build (from the repository root):
 #   flatpak-cargo-generator Cargo.lock -o packaging/flatpak/cargo-sources.json
-#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/dev.gotors.ezdit.yml
+#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/dev.gotors.screenfast.yml
 #
 # `cargo-sources.json` is generated, never committed.
-app-id: dev.gotors.ezdit
+app-id: dev.gotors.screenfast
 runtime: org.freedesktop.Platform
 runtime-version: "24.08"
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: ezdit
+command: screenfast
 separate-locales: false
 
 finish-args:
@@ -56,25 +56,25 @@ modules:
         url: https://github.com/FFmpeg/FFmpeg.git
         tag: n8.1
 
-  - name: ezdit
+  - name: screenfast
     buildsystem: simple
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
-        CARGO_HOME: /run/build/ezdit/cargo
+        CARGO_HOME: /run/build/screenfast/cargo
         PKG_CONFIG_PATH: /app/lib/pkgconfig
     build-commands:
       - cargo build --release --offline --locked -p ezdit-app
-      - install -Dm755 target/release/ezdit /app/bin/ezdit
-      - install -Dm644 packaging/linux/dev.gotors.ezdit.desktop
-        /app/share/applications/dev.gotors.ezdit.desktop
+      - install -Dm755 target/release/screenfast /app/bin/screenfast
+      - install -Dm644 packaging/linux/dev.gotors.screenfast.desktop
+        /app/share/applications/dev.gotors.screenfast.desktop
       - install -Dm644 assets/screenfast.png
-        /app/share/icons/hicolor/512x512/apps/dev.gotors.ezdit.png
-      - install -Dm644 packaging/flatpak/dev.gotors.ezdit.metainfo.xml
-        /app/share/metainfo/dev.gotors.ezdit.metainfo.xml
+        /app/share/icons/hicolor/512x512/apps/dev.gotors.screenfast.png
+      - install -Dm644 packaging/flatpak/dev.gotors.screenfast.metainfo.xml
+        /app/share/metainfo/dev.gotors.screenfast.metainfo.xml
       - install -Dm644 packaging/THIRD_PARTY_LICENSES.md
-        /app/share/doc/ezdit/THIRD_PARTY_LICENSES.md
-      - install -Dm644 LICENSE /app/share/doc/ezdit/LICENSE
+        /app/share/doc/screenfast/THIRD_PARTY_LICENSES.md
+      - install -Dm644 LICENSE /app/share/doc/screenfast/LICENSE
     sources:
       - type: dir
         path: ../..

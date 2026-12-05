@@ -1,10 +1,10 @@
 # cargo-packager configuration for macOS (Apple silicon .app + .dmg; see
 # build-universal.sh for why there is no Intel slice yet).
 # Paths are resolved from this file's directory (`packaging/`).
-name = "ezdit"
+name = "screenfast"
 productName = "ScreenFast"
 version = "0.1.0"
-identifier = "dev.gotors.ezdit"
+identifier = "dev.gotors.screenfast"
 publisher = "ScreenFast contributors"
 authors = ["ScreenFast contributors"]
 homepage = "https://screenfast.gotors.dev"
@@ -21,7 +21,7 @@ licenseFile = "../LICENSE"
 targetTriple = "aarch64-apple-darwin"
 binariesDir = "../target/aarch64-apple-darwin/release"
 outDir = "../target/aarch64-apple-darwin/release"
-binaries = [{ path = "ezdit", main = true }]
+binaries = [{ path = "screenfast", main = true }]
 icons = ["../assets/screenfast.png"]
 beforePackagingCommand = "bash macos/build-universal.sh"
 formats = ["app", "dmg"]

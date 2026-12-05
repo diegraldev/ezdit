@@ -31,7 +31,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     let config = package_config(env::consts::OS)?;
     if !config.is_file() {
         bail!(
-            "packaging config `{}` is missing; run this task from the ezdit repository",
+            "packaging config `{}` is missing; run this task from the ScreenFast repository",
             config.display()
         );
     }

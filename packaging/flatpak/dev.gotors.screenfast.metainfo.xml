@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>dev.gotors.ezdit</id>
+  <id>dev.gotors.screenfast</id>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <name>ScreenFast</name>
@@ -20,10 +20,10 @@
     </p>
     <p>Screencast and system audio use the XDG desktop portals on Wayland and X11.</p>
   </description>
-  <launchable type="desktop-id">dev.gotors.ezdit.desktop</launchable>
+  <launchable type="desktop-id">dev.gotors.screenfast.desktop</launchable>
   <url type="homepage">https://screenfast.gotors.dev</url>
-  <url type="bugtracker">https://github.com/diegraldev/ezdit/issues</url>
-  <url type="vcs-browser">https://github.com/diegraldev/ezdit</url>
+  <url type="bugtracker">https://github.com/diegraldev/screenfast/issues</url>
+  <url type="vcs-browser">https://github.com/diegraldev/screenfast</url>
   <categories>
     <category>AudioVideo</category>
     <category>Video</category>
