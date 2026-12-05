@@ -75,7 +75,7 @@ define_class!(
     #[unsafe(super(NSObject))]
     #[name = "EzditMacCaptureOutput"]
     #[ivars = OutputIvars]
-    pub struct CaptureOutput;
+    pub(crate) struct CaptureOutput;
 
     unsafe impl NSObjectProtocol for CaptureOutput {}
 
