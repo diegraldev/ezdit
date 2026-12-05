@@ -40,6 +40,10 @@ pub use self::state::TimelineState;
 pub const KEYS_LANE_HEIGHT: f64 = 30.0;
 /// Height of the blur lane when it has blocks.
 pub const BLUR_LANE_HEIGHT: f64 = 26.0;
+/// Height of the add-track affordance under the lane stack.
+pub const ADD_TRACK_ROW_HEIGHT: f64 = 28.0;
+/// Gap between the last lane and the add-track row.
+pub const ADD_TRACK_ROW_GAP: f64 = 4.0;
 
 /// The timeline panel, ready to mount in the shell.
 #[must_use]
@@ -159,9 +163,22 @@ fn body(app: &App) -> El {
         children.push(lanes::blur_lane(app, blur_top, scroll_top, blur_height));
     }
 
-    let add_top = blur_top + blur_height + 4.0;
-    if visible(add_top, 28.0) {
+    let add_top = blur_top + blur_height + ADD_TRACK_ROW_GAP;
+    if visible(add_top, ADD_TRACK_ROW_HEIGHT) {
         children.push(lanes::add_track_row(app, add_top - scroll_top));
+    }
+
+    // A subtle boundary at the end of the project content makes the right edge unambiguous.
+    let duration = project.duration();
+    if duration > 0.0 {
+        let x = app.timeline.x_for_time(duration) as f32;
+        children.push(
+            el().key("timeline/end-marker")
+                .absolute(x, 0.0)
+                .w(1.0)
+                .h_full()
+                .fill(palette().line_strong.alpha(0.6)),
+        );
     }
 
     // The playhead rides over every lane; its translation is a live value.
@@ -267,21 +284,6 @@ pub(crate) fn lane(_app: &App, key: String, y: f64, height: f64, label: El, bloc
         )
 }
 
-/// A grid painted behind a lane's blocks.
-pub(crate) fn grid(app: &App, height: f64) -> El {
-    let project = app.store.project();
-    let duration = project.duration().max(1.0);
-    let ticks = ezdit_editor::build_ticks(duration, app.timeline.pixels_per_second, None);
-    let scroll = app.timeline.scroll_left;
-    let pps = app.timeline.pixels_per_second;
-    let color = palette().line.alpha(0.5);
-    rune::canvas_with(move |size, _| paint::grid_shape(size, &ticks, scroll, pps, 0.0, color))
-        .key("timeline/grid")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h(height as f32)
-}
-
 // ---------------------------------------------------------------------------------------------
 // Handlers
 
@@ -290,7 +292,7 @@ fn wheel(app: &mut App, event: rune::WheelEvent) {
     let content = content_height(app);
     if event.mods.cmd || event.mods.ctrl {
         let factor = (-f64::from(event.dy) * 0.0025).exp();
-        app.timeline.zoom_by(factor, Some(event.x));
+        app.timeline.zoom_by(factor, Some(event.x), duration);
     } else if event.mods.shift {
         app.timeline
             .scroll_by(f64::from(event.dy), 0.0, content, duration);
@@ -726,28 +728,16 @@ pub(crate) fn lane_action(
         .child(rune::icon(glyph, 11.0).color(p.ghost))
 }
 
-/// A clip on a track: art, name, duration, selection border and trim handles.
+/// A clip on a track: a clean solid block with a subtle border, name and duration.
 pub(crate) fn clip_view(app: &App, track: &Track, clip: &Clip, height: f64) -> El {
     let p = palette();
     let (x, width) = block_span(app, clip.start, clip.start + clip.duration);
     let selected = app.timeline.clip_is_selected(&clip.id);
-    let (lane, stripe) = clip_colors(clip.kind);
+    let (lane, _accent) = clip_colors(clip.kind);
     let clip_id = clip.id.clone();
     let track_id = track.id.clone();
     let duration_label = ezdit_editor::format_duration(clip.duration);
     let body_height = (height - 6.0).max(8.0);
-    let art_height = body_height - 2.0;
-    let seed = clip.id.to_string();
-    let audio = clip.kind == ezdit_model::ClipKind::Audio;
-    let art_base = lane;
-    let art_edge = stripe.alpha(0.16);
-    let art = if audio {
-        rune::canvas_with(move |size, _| {
-            paint::waveform_shape(size, &seed, stripe.alpha(0.55), p.steel_soft)
-        })
-    } else {
-        rune::canvas_with(move |size, _| paint::filmstrip_shape(size, &seed, art_base, art_edge))
-    };
     el().key(format!("timeline/clip/{}", clip.id))
         .absolute(x, 3.0)
         .w(width)
@@ -760,11 +750,10 @@ pub(crate) fn clip_view(app: &App, track: &Track, clip: &Clip, height: f64) -> E
         .label(format!("{} clip, {duration_label}", clip.name))
         .focusable(true)
         .on_drag(move |s: &mut App, d, _| clip_drag(s, d, &clip_id, &track_id))
-        .child(art.absolute(0.0, 0.0).w_full().h(art_height as f32))
-        .child(el().absolute(0.0, 0.0).w(3.0).h_full().fill(stripe))
         .child(
             row()
-                .absolute(7.0, 1.0)
+                .absolute(7.0, 0.0)
+                .h_full()
                 .gap(4.0)
                 .items_center()
                 .child(
@@ -1126,6 +1115,63 @@ mod tests {
             (crate::theme::metrics::TIMELINE_MIN..=crate::theme::metrics::TIMELINE_MAX)
                 .contains(&shrunk),
             "timeline height stays within configured bounds: {shrunk}"
+        );
+    }
+
+    #[test]
+    fn vertical_scroll_stops_exactly_at_the_last_row() {
+        let mut state = TimelineState::default();
+        let content = 500.0;
+        let viewport: f64 = 200.0;
+        state.set_viewport(1200.0, viewport as f32, content, 60.0);
+        state.scroll_by(0.0, 100_000.0, content, 60.0);
+        assert!(
+            (state.scroll_top - (content - viewport)).abs() < 1e-9,
+            "scroll_top reaches exactly content_height - viewport_height: {}",
+            state.scroll_top
+        );
+
+        state.scroll_by(0.0, -100_000.0, content, 60.0);
+        assert_eq!(state.scroll_top, 0.0);
+
+        // Content shorter than the viewport leaves no scroll range at all.
+        state.set_viewport(1200.0, 800.0, content, 60.0);
+        state.scroll_by(0.0, 100_000.0, content, 60.0);
+        assert_eq!(state.scroll_top, 0.0);
+    }
+
+    #[test]
+    fn zooming_out_clamps_horizontal_scroll_to_zero_when_content_fits() {
+        let mut state = TimelineState::default();
+        state.set_viewport(1400.0, 300.0, 500.0, 100.0);
+        state.scroll_left = 5000.0;
+        state.target_scroll_left = 5000.0;
+
+        // 100 s at 5 px/s is 500 px, far inside the 1224 px visible lane width.
+        state.zoom_to(5.0, None, 100.0);
+        assert_eq!(state.scroll_left, 0.0);
+        assert_eq!(state.target_scroll_left, 0.0);
+        assert_eq!(TimelineState::max_scroll(100.0, 5.0, 1400.0), 0.0);
+
+        // Overflowing content stops at its end plus a tiny 16 px margin.
+        let max = TimelineState::max_scroll(100.0, 50.0, 1400.0);
+        assert!((max - (5000.0 - 1224.0 + 16.0)).abs() < 1e-6, "{max}");
+    }
+
+    #[test]
+    fn timeline_lanes_have_no_grid_or_media_art_clutter() {
+        let rt = runtime(1440.0, 900.0);
+        assert!(
+            rt.find("timeline/grid").is_none(),
+            "lane grid lines are gone; only the ruler keeps ticks"
+        );
+        assert!(
+            rt.find("timeline/clip/clip-screen").is_some(),
+            "clips remain as clean solid blocks"
+        );
+        assert!(
+            rt.find("timeline/end-marker").is_some(),
+            "the project end is marked on the right"
         );
     }
 

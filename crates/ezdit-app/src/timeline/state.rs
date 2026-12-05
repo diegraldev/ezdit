@@ -254,13 +254,19 @@ impl TimelineState {
     }
 
     /// Horizontal scroll range for the current zoom and duration (track area, excluding labels).
+    ///
+    /// Content that already fits inside the visible lane width cannot scroll at all; overflowing
+    /// content may scroll just past its end by a small margin so the boundary stays reachable.
     pub(crate) fn max_scroll(duration: f64, pixels_per_second: f64, viewport_width: f64) -> f64 {
         let visible_width = (viewport_width - LABEL_WIDTH).max(1.0);
         if !duration.is_finite() || duration <= 0.0 {
             return 0.0;
         }
-        let content_width = time_to_x(duration, pixels_per_second) + 120.0;
-        (content_width - visible_width).max(0.0)
+        let content_width = time_to_x(duration, pixels_per_second);
+        if !content_width.is_finite() || content_width <= visible_width {
+            return 0.0;
+        }
+        (content_width - visible_width + 16.0).max(0.0)
     }
 
     /// Visible time window with a small overscan band.
@@ -362,23 +368,36 @@ impl TimelineState {
     }
 
     /// Zooms to a new pixels-per-second, keeping the time under `anchor_x` fixed.
-    pub fn zoom_to(&mut self, pixels_per_second: f64, anchor_x: Option<f32>) {
+    ///
+    /// The scroll target and rendered offset are clamped immediately so a zoom-out can never
+    /// leave the viewport parked past the end of the project.
+    pub fn zoom_to(&mut self, pixels_per_second: f64, anchor_x: Option<f32>, duration: f64) {
         let next = clamp_pixels_per_second(pixels_per_second);
         let offset = f64::from(anchor_x.unwrap_or(self.viewport_width * 0.5));
         let anchor_time = self.time_at(offset);
         self.target_pixels_per_second = next;
+        let max_scroll = Self::max_scroll(duration, next, f64::from(self.viewport_width));
         self.target_scroll_left =
-            anchored_scroll_left(anchor_time, next, offset, LABEL_WIDTH).max(0.0);
+            anchored_scroll_left(anchor_time, next, offset, LABEL_WIDTH).clamp(0.0, max_scroll);
+        self.scroll_left = self.scroll_left.clamp(0.0, max_scroll);
+        if self.scroll_left > self.target_scroll_left {
+            self.scroll_left = self.target_scroll_left;
+        }
+        self.scroll_velocity = 0.0;
     }
 
     /// Multiplies the zoom by `factor` around `anchor_x`.
-    pub fn zoom_by(&mut self, factor: f64, anchor_x: Option<f32>) {
-        self.zoom_to(self.target_pixels_per_second * factor, anchor_x);
+    pub fn zoom_by(&mut self, factor: f64, anchor_x: Option<f32>, duration: f64) {
+        self.zoom_to(self.target_pixels_per_second * factor, anchor_x, duration);
     }
 
     /// Sets the zoom from the toolbar slider's `0..=1` position.
-    pub fn zoom_fraction_to(&mut self, fraction: f64, anchor_x: Option<f32>) {
-        self.zoom_to(super::geometry::pixels_per_second_at(fraction), anchor_x);
+    pub fn zoom_fraction_to(&mut self, fraction: f64, anchor_x: Option<f32>, duration: f64) {
+        self.zoom_to(
+            super::geometry::pixels_per_second_at(fraction),
+            anchor_x,
+            duration,
+        );
     }
 
     /// The toolbar slider's current position.

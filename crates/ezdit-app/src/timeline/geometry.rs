@@ -7,6 +7,8 @@
 use ezdit_editor::TrackLayout;
 use ezdit_editor::timeline_math::{MAX_PIXELS_PER_SECOND, MIN_PIXELS_PER_SECOND};
 
+use super::{ADD_TRACK_ROW_GAP, ADD_TRACK_ROW_HEIGHT};
+
 /// Stiffness of the zoom and scroll springs (1/s²).
 pub const SPRING_STIFFNESS: f64 = 210.0;
 /// Damping of the zoom and scroll springs (1/s).
@@ -71,10 +73,13 @@ pub fn fit_pixels_per_second(duration: f64, visible_width: f64) -> f64 {
     ((width - 24.0).max(40.0) / seconds).clamp(MIN_PIXELS_PER_SECOND, MAX_PIXELS_PER_SECOND)
 }
 
-/// The full stacked lane height, including effects, tracks, strips and captions.
+/// The exact stacked lane height: layout rows, keys, blur and the add-track row.
+///
+/// This deliberately has no phantom padding: `scroll_top` may only reach
+/// `content_height - viewport_height`, so the last row can never reveal empty space.
 #[must_use]
 pub fn content_height(layout: &TrackLayout, keys_height: f64, blur_height: f64) -> f64 {
-    layout.total_height + keys_height + blur_height + 30.0
+    layout.total_height + keys_height + blur_height + ADD_TRACK_ROW_GAP + ADD_TRACK_ROW_HEIGHT
 }
 
 #[cfg(test)]
@@ -115,6 +120,21 @@ mod tests {
         assert_eq!(clamp_scroll(900.0, 1000.0, 200.0), 800.0);
         assert_eq!(clamp_scroll(50.0, 100.0, 200.0), 0.0);
         assert_eq!(clamp_scroll(f64::NAN, 100.0, 200.0), 0.0);
+    }
+
+    #[test]
+    fn content_height_is_exactly_the_stacked_rows() {
+        let layout = ezdit_editor::layout_tracks(
+            &[],
+            ezdit_editor::TimelineDensityName::Normal,
+            ezdit_editor::TimelineLaneVisibility::default(),
+        );
+        let expected = layout.total_height + 30.0 + 26.0 + ADD_TRACK_ROW_GAP + ADD_TRACK_ROW_HEIGHT;
+        assert!((content_height(&layout, 30.0, 26.0) - expected).abs() < 1e-9);
+        assert!(
+            (content_height(&layout, 30.0, 0.0) - (layout.total_height + 30.0 + 32.0)).abs() < 1e-9,
+            "no phantom padding is added past the add-track row"
+        );
     }
 
     #[test]

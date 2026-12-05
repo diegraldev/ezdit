@@ -17,7 +17,7 @@ use crate::ui::{self, Size};
 
 use super::{
     SegmentRef, add_blur, add_caption, add_keystroke, add_track, add_zoom, clip_view,
-    crossfade_marks, grid, keystroke_title, lane, lane_action, lane_hint, paint, segment_view,
+    crossfade_marks, keystroke_title, lane, lane_action, lane_hint, paint, segment_view,
     tile_label, toggle_lock, toggle_mute, zoom_ref, zoom_title,
 };
 
@@ -57,7 +57,8 @@ pub(super) fn toolbar(app: &App) -> El {
         .child(el().grow(1.0))
         .child(
             ui::icon_button(&icons::ZoomOut, "Zoom out", Size::Sm, |s: &mut App| {
-                s.timeline.zoom_by(0.7, None)
+                let duration = s.store.project().duration();
+                s.timeline.zoom_by(0.7, None, duration)
             })
             .key("timeline/toolbar/zoom-out"),
         )
@@ -67,13 +68,18 @@ pub(super) fn toolbar(app: &App) -> El {
                 app.timeline.zoom_fraction() as f32,
                 0.0,
                 1.0,
-                |s: &mut App, value| s.timeline.zoom_fraction_to(f64::from(value), None),
+                |s: &mut App, value| {
+                    let duration = s.store.project().duration();
+                    s.timeline
+                        .zoom_fraction_to(f64::from(value), None, duration)
+                },
             )
             .w(92.0),
         )
         .child(
             ui::icon_button(&icons::ZoomIn, "Zoom in", Size::Sm, |s: &mut App| {
-                s.timeline.zoom_by(1.4, None)
+                let duration = s.store.project().duration();
+                s.timeline.zoom_by(1.4, None, duration)
             })
             .key("timeline/toolbar/zoom-in"),
         )
@@ -225,7 +231,7 @@ pub(super) fn effects_lane(app: &App, layout: &TrackLayout, scroll_top: f64) -> 
             "Add a zoom block at the playhead",
             add_zoom,
         ));
-    let mut blocks = vec![grid(app, height)];
+    let mut blocks = Vec::new();
     if !layout.effects_collapsed {
         let range = app.timeline.visible_range();
         if let Some(zooms) = app.store.project().zooms.as_deref() {
@@ -244,7 +250,7 @@ pub(super) fn effects_lane(app: &App, layout: &TrackLayout, scroll_top: f64) -> 
                 ));
             }
         }
-        if blocks.len() == 1 {
+        if blocks.is_empty() {
             blocks.push(lane_hint("Add a zoom with the + button", height));
         }
     }
@@ -369,7 +375,7 @@ pub(super) fn track_lane(app: &App, row_layout: &TrackLayoutRow, scroll_top: f64
         );
 
     let range = app.timeline.visible_range();
-    let mut blocks = vec![grid(app, height)];
+    let mut blocks = Vec::new();
     for clip in &track.clips {
         if !clip_intersects_range(clip.start, clip.duration, range) {
             continue;
@@ -431,7 +437,7 @@ pub(super) fn captions_lane(app: &App, layout: &TrackLayout, scroll_top: f64) ->
             "Add a caption at the playhead",
             add_caption,
         ));
-    let mut blocks = vec![grid(app, height)];
+    let mut blocks = Vec::new();
     let range = app.timeline.visible_range();
     if !layout.captions_collapsed {
         for caption in &app.store.project().captions {
@@ -477,7 +483,7 @@ pub(super) fn keys_lane(app: &App, top: f64, scroll_top: f64) -> El {
             "Add a keystroke chip at the playhead",
             add_keystroke,
         ));
-    let mut blocks = vec![grid(app, height)];
+    let mut blocks = Vec::new();
     let range = app.timeline.visible_range();
     for chip in app
         .store
@@ -525,7 +531,7 @@ pub(super) fn blur_lane(app: &App, top: f64, scroll_top: f64, height: f64) -> El
             "Add a blur block at the playhead",
             add_blur,
         ));
-    let mut blocks = vec![grid(app, height)];
+    let mut blocks = Vec::new();
     let range = app.timeline.visible_range();
     for block in app.store.project().blurs.as_deref().unwrap_or_default() {
         if !clip_intersects_range(block.start, block.duration, range) {
@@ -558,7 +564,7 @@ pub(super) fn add_track_row(_app: &App, top: f64) -> El {
         .key("timeline/add-track")
         .absolute(0.0, top as f32)
         .w_full()
-        .h(28.0)
+        .h(super::ADD_TRACK_ROW_HEIGHT as f32)
         .px(8.0)
         .gap(8.0)
         .items_center()
