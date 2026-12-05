@@ -1297,6 +1297,7 @@ name = "ezdit-app"
 version = "0.1.0"
 dependencies = [
  "ezdit-audio",
+ "ezdit-autoedit",
  "ezdit-capture",
  "ezdit-core",
  "ezdit-editor",

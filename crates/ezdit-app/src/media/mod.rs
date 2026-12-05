@@ -11,6 +11,7 @@ pub mod library;
 pub mod panel;
 pub mod picker;
 pub mod preview;
+pub mod recording_import;
 
 pub use demo::{DemoMedia, demo_assets};
 pub use library::{
@@ -21,6 +22,10 @@ pub use library::{
 pub use panel::MediaHost;
 pub use picker::{pick_media_files, pick_relink_file};
 pub use preview::{HoverPreview, PreviewPhase, PreviewWindow};
+pub use recording_import::{
+    ImportedRecordingAsset, RecordingImport, TakeFile, import_recording, recording_asset_label,
+    recording_clip_kind, recording_media_kind,
+};
 
 #[cfg(test)]
 mod tests {

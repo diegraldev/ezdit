@@ -23,6 +23,7 @@ tracing-subscriber.workspace = true
 ezdit-audio.workspace = true
 ezdit-core.workspace = true
 ezdit-editor.workspace = true
+ezdit-autoedit.workspace = true
 ezdit-media.workspace = true
 ezdit-ml.workspace = true
 ezdit-model.workspace = true
