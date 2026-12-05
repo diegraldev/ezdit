@@ -10,7 +10,7 @@ repository.workspace = true
 publish = false
 
 [[bin]]
-name = "ezdit"
+name = "screenfast"
 path = "src/main.rs"
 
 [lints]
