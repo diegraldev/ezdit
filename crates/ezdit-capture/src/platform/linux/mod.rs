@@ -1,6 +1,6 @@
 //! Linux capture backend.
 //!
-//! This module is compiled as `ezdit_capture::platform_linux` on Linux only. It implements
+//! This module is compiled as `ezdit_capture::platform::linux` on Linux only. It implements
 //! [`CaptureBackend`](crate::CaptureBackend) with the stack the S2-L spike validated:
 //!
 //! - **Screen / window picker and frames** — `xdg-desktop-portal` ScreenCast, negotiated with
