@@ -928,7 +928,7 @@ PR: <URL>
 | T4.4  | done  | #95 (`cf25c58`) | 1080p: 0.325ms CPU / 0.618ms GPU, 0 alloc/300f, idle~0, puffin, 721 tests           |
 | T4.5  | done  | #96 (`20cca24`) | 29 headless PRODUCT.md parity tests; follow-up issues #93 (shell glue) & #94 (hw)   |
 | T5.1  | todo  |                 |                                                                                     |
-| T5.2  | todo  |                 |                                                                                     |
+| T5.2  | done  | #97 (`85f12d5`) | Web app/TS/PWA/companion/spikes removed; Rust-only CI; xtask generate-sfx; 755 tests |
 | T5.3  | todo  |                 |                                                                                     |
 
 Gates: G0 ☑ · G1 ☑ · G2 ☐
