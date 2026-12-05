@@ -911,7 +911,7 @@ PR: <URL>
 | T2.4  | done  | #69 (`078a094`) | rdev/evdev InputSession, permission probes, 495 tests, Linux/macOS/Win              |
 | T2.5C | done  | #78 (`9eac208`) | RecordingSession, state machine, fMP4 writer, cpal mic, telemetry, 32 tests         |
 | T2.5L | todo  |                 |                                                                                     |
-| T2.5M | todo  |                 |                                                                                     |
+| T2.5M | done  | #85 (`d8ff1e3`) | ScreenCaptureKit (60fps, own-window excl, sys audio), nokhwa webcam, 19 tests       |
 | T2.5W | todo  |                 |                                                                                     |
 | T2.6a | done  | #74 (`7d79488`) | ModelManager (resume/sha256), whisper-rs, VAD/captions, 4 golden @ 1e-9             |
 | T2.6b | done  | #73 (`6d5d95b`) | ONNX selfie segmenter (ort), MaskSmoother, 64MiB R8 MatteSource cache, 60 tests     |
