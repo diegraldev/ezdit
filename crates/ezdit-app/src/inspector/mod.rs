@@ -1051,6 +1051,26 @@ mod tests {
     }
 
     #[test]
+    fn gradient_swatches_fit_and_never_overlap() {
+        let mut rt = runtime(screen());
+        show_project_group(&mut rt, ProjectGroup::Look);
+        let first = rect(&rt, "background/from/#151513").expect("Graphite swatch");
+        let last = rect(&rt, "background/from/#f2efe9").expect("Bone swatch");
+        assert!(
+            first[0] >= 0.0 && last[0] + last[2] <= DEFAULT_WIDTH,
+            "swatches stay inside the card ({first:?} … {last:?})"
+        );
+        assert!(
+            last[0] >= first[0] + first[2] - 0.5,
+            "swatches never overlap ({first:?} and {last:?})"
+        );
+        assert!(
+            (first[2] - 22.0).abs() < 0.6 && (first[3] - 22.0).abs() < 0.6,
+            "each swatch keeps its 22 pt ring-and-fill box, got {first:?}"
+        );
+    }
+
+    #[test]
     fn audio_mute_and_volume_bind_to_the_document() {
         let mut rt = runtime(screen());
         select_clip(&mut rt, "clip-mic", ClipGroup::Audio);

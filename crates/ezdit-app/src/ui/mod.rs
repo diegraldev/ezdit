@@ -191,10 +191,14 @@ pub fn toggle<S: 'static>(
     let p = palette();
     let label = label.into();
     let knob = el()
+        .key(format!("toggle-knob/{label}"))
         .size(14.0, 14.0)
         .radius(7.0)
         .fill(if checked { p.bone } else { p.muted })
         .motion(Spring::new(0.24, 0.14));
+    // Anchor the knob to the leading edge when off and the trailing edge when on. Anchoring
+    // (instead of appending a growing spacer after the knob) keeps the track's 2 pt inset on
+    // both sides and makes the ON state visibly sit to the right.
     let track = row()
         .key(format!("toggle/{label}"))
         .role("switch")
@@ -207,17 +211,13 @@ pub fn toggle<S: 'static>(
         .radius(9.0)
         .fill(if checked { p.steel } else { p.raised })
         .hover_border(p.line_control)
-        .motion(motion::CONTROL)
-        .justify_start()
-        .child(knob)
-        .on_press(move |s| on_change(s, !checked));
-    // The knob sits at the far edge when on; a leading spacer carries it there and the spring
-    // animates the spacer so the knob glides rather than jumps.
+        .motion(motion::CONTROL);
     let track = if checked {
-        track.justify_end().child(el().grow(1.0))
+        track.justify_end()
     } else {
-        track
+        track.justify_start()
     };
+    let track = track.child(knob).on_press(move |s| on_change(s, !checked));
     row()
         .items_center()
         .gap(8.0)
@@ -736,4 +736,48 @@ pub fn chip<S: 'static>(
         .on_press(move |s| on_press(s))
         .child(icon(glyph, 13.0).color(p.faint))
         .child(text(label).font(TextStyle::new(10.5, 500.0)).color(p.faint))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime};
+
+    struct Harness;
+
+    fn view(_: &Harness, _: &mut Cx<Harness>) -> El {
+        col()
+            .padding(10.0)
+            .gap(8.0)
+            .child(toggle("On", true, |_: &mut Harness, _| {}))
+            .child(toggle("Off", false, |_: &mut Harness, _| {}))
+    }
+
+    fn centre(rt: &Runtime<Harness>, key: &str) -> (f32, f32) {
+        rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"))
+    }
+
+    #[test]
+    fn toggle_knob_sits_right_when_on_and_left_when_off() {
+        let mut rt = Runtime::new(Harness, view, (160.0, 100.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let (on_track, _) = centre(&rt, "toggle/On");
+        let (on_knob, _) = centre(&rt, "toggle-knob/On");
+        let (off_track, _) = centre(&rt, "toggle/Off");
+        let (off_knob, _) = centre(&rt, "toggle-knob/Off");
+        // Track centre is 16 pt from either edge; the 14 pt knob sits 7 pt inside the 2 pt
+        // inset, so ~+7/-7 around the centre.
+        assert!(
+            on_knob > on_track + 4.0,
+            "checked knob must sit on the trailing half (knob {on_knob}, track {on_track})"
+        );
+        assert!(
+            off_knob < off_track - 4.0,
+            "unchecked knob must sit on the leading half (knob {off_knob}, track {off_track})"
+        );
+        assert!(
+            on_knob - off_knob > 10.0,
+            "the knob visibly travels between states"
+        );
+    }
 }

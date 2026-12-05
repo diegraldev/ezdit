@@ -212,9 +212,7 @@ fn media_panel(app: &App) -> El {
 
 fn stage(app: &App) -> El {
     let p = palette();
-    let project = app.store.project();
-    let has_clips = project.clips().next().is_some();
-    let time = timecode(app.transport.time(), project.canvas.fps);
+    let has_clips = app.store.project().clips().next().is_some();
 
     let mut preview = crate::preview::stage(app);
     if !has_clips {
@@ -238,52 +236,14 @@ fn stage(app: &App) -> El {
                     text("Preview")
                         .font(TextStyle::new(11.0, 560.0))
                         .color(p.muted),
-                )
-                .child(el().grow(1.0))
-                .child(
-                    text(time)
-                        .font(TextStyle::new(10.5, 480.0).mono())
-                        .color(p.faint),
-                )
-                .child(ui::icon_button(
-                    if app.transport.is_playing() {
-                        &icons::Pause
-                    } else {
-                        &icons::Play
-                    },
-                    if app.transport.is_playing() {
-                        "Pause"
-                    } else {
-                        "Play"
-                    },
-                    Size::Sm,
-                    |s: &mut App| s.toggle_play(),
-                ))
-                .child(ui::icon_button(
-                    &icons::Maximize,
-                    "Toggle fit/fill",
-                    Size::Sm,
-                    |s: &mut App| {
-                        s.settings.fit = 1 - s.settings.fit;
-                        s.preview.set_fit(s.settings.fit);
-                    },
-                ))
-                .child(ui::segmented(
-                    &["Fit", "Fill"],
-                    app.settings.fit,
-                    |s: &mut App, index| {
-                        s.settings.fit = index;
-                        s.preview.set_fit(index);
-                    },
-                )),
+                ),
         )
         .child(
             el().grow(1.0)
                 .min_h(0.0)
                 .w_full()
                 .padding(18.0)
-                .items_center()
-                .justify_center()
+                .items_stretch()
                 .child(preview),
         )
         .child(transport_bar(app))
@@ -348,11 +308,29 @@ fn transport_bar(app: &App) -> El {
     };
     row()
         .key("transport")
-        .h(32.0)
-        .px(12.0)
-        .gap(10.0)
+        .h(34.0)
+        .px(10.0)
+        .gap(8.0)
         .items_center()
         .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
+        // One unified transport: the only Play/Pause control in the shell.
+        .child(
+            ui::icon_button(
+                if app.transport.is_playing() {
+                    &icons::Pause
+                } else {
+                    &icons::Play
+                },
+                if app.transport.is_playing() {
+                    "Pause"
+                } else {
+                    "Play"
+                },
+                Size::Sm,
+                |s: &mut App| s.toggle_play(),
+            )
+            .key("transport/play"),
+        )
         .child(
             text(timecode(time, project.canvas.fps))
                 .font(TextStyle::new(10.5, 500.0).mono())
@@ -373,6 +351,11 @@ fn transport_bar(app: &App) -> El {
                 .font(TextStyle::new(10.5, 460.0).mono())
                 .color(p.faint),
         )
+        .child(ui::segmented(
+            &["Fit", "Fill"],
+            app.settings.fit,
+            |s: &mut App, index| s.set_fit(index),
+        ))
 }
 
 fn inspector_panel(app: &App) -> El {

@@ -120,6 +120,7 @@ impl PreviewRenderer {
         project: &Project,
         time: f64,
         pixels: [u32; 2],
+        viewport: Option<Viewport>,
         surface: &NativeSurface,
     ) -> Result<f64, String> {
         let started = Instant::now();
@@ -146,13 +147,16 @@ impl PreviewRenderer {
                 project.canvas.height.max(1),
             ));
         }
+        // The preview passes its effective Fit/Fill/zoom viewport in target pixels; tests and
+        // other callers get the plain "composition fills the target" default.
         let scale = f64::from(width) / f64::from(project.canvas.width.max(1));
+        let viewport = viewport.unwrap_or(Viewport {
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale,
+        });
         let options = RenderOptions {
-            viewport: Some(Viewport {
-                offset_x: 0.0,
-                offset_y: 0.0,
-                scale,
-            }),
+            viewport: Some(viewport),
             captions: false,
             keystrokes: false,
             ..RenderOptions::default()
@@ -184,7 +188,8 @@ impl PreviewRenderer {
             return Err("The preview device is not ready.".to_string());
         };
         let bgra = target.read_rgba(&gpu.device, &gpu.queue);
-        // The compositor target is BGRA; Rune's surface expects BGRA too, so no channel swap.
+        // `Bgra8Unorm` memory order is B, G, R, A on every backend, which is exactly what
+        // Rune's `Format::Bgra` surface import expects: no channel swap and no shift.
         crate::app::present_bgra(surface, size.0, size.1, bgra, frame_id).map_err(|error| {
             self.error = Some(error.clone());
             tracing::error!(%error, "preview present failed");
@@ -204,8 +209,13 @@ fn render_error(error: RenderError) -> String {
 }
 
 /// The target format Rune's surface imports on every platform.
+///
+/// The compositor works in display-encoded (sRGB-ish) values, so the target must stay
+/// **non-sRGB**: an `*Srgb` target would gamma-encode the already-encoded scene, which is what
+/// made previews look pale and washed out. `Bgra8Unorm` also matches Rune's `Format::Bgra`
+/// bytes one-to-one.
 fn rune_image_format() -> rune::wgpu::TextureFormat {
-    rune::wgpu::TextureFormat::Bgra8UnormSrgb
+    rune::wgpu::TextureFormat::Bgra8Unorm
 }
 
 /// One prepared preview frame, owned by the renderer between prepare and draw.
@@ -369,7 +379,7 @@ mod tests {
         let surface = rune::NativeSurface::new();
         let mut renderer = PreviewRenderer::new();
         let millis = renderer
-            .render(store.project(), 0.0, [640, 360], &surface)
+            .render(store.project(), 0.0, [640, 360], None, &surface)
             .expect("the demo scene renders");
         assert!(millis.is_finite());
         assert!(renderer.ready());
@@ -377,6 +387,30 @@ mod tests {
         let latest = surface.latest().expect("a frame was presented");
         assert_eq!(latest.format, Format::Bgra);
         assert!(latest.size[0] >= 640);
+    }
+
+    #[test]
+    fn solid_background_keeps_exact_bgra_channels() {
+        let mut project = Project::blank(ProjectId::from("colour"), "Colour");
+        project.tracks.clear();
+        project.background.kind = ezdit_model::BackgroundType::Color;
+        project.background.from = "#336699".to_string();
+        let store = Store::new(project);
+        let surface = rune::NativeSurface::new();
+        let mut renderer = PreviewRenderer::new();
+        renderer
+            .render(store.project(), 0.0, [64, 64], None, &surface)
+            .expect("a solid background renders");
+
+        let latest = surface.latest().expect("a frame was presented");
+        assert_eq!(latest.format, Format::Bgra);
+        let gpu = renderer.gpu.as_ref().expect("the device is ready");
+        let target = renderer.target.as_ref().expect("the target is ready");
+        let bytes = target.read_rgba(&gpu.device, &gpu.queue);
+        let centre = (32 * 64 + 32) * 4;
+        // #336699 is R=0x33 G=0x66 B=0x99. A non-sRGB target leaves the display-encoded
+        // values untouched, so the byte order in memory is exactly BGRA.
+        assert_eq!(&bytes[centre..centre + 4], [0x99, 0x66, 0x33, 0xff]);
     }
 
     #[test]
@@ -391,6 +425,7 @@ mod tests {
                     store.project(),
                     f64::from(step) * 0.016,
                     [960, 540],
+                    None,
                     &surface,
                 )
                 .expect("warm-up frame");
@@ -403,6 +438,7 @@ mod tests {
                     store.project(),
                     f64::from(step) * 1.0 / 60.0,
                     [960, 540],
+                    None,
                     &surface,
                 )
                 .expect("steady frame");

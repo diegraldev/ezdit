@@ -103,6 +103,76 @@ fn apply_preset<S: Host>(state: &mut S, preset: &'static BackgroundPreset) {
     });
 }
 
+fn set_from<S: Host>(state: &mut S, hex: &'static str) {
+    state.edit_project("Gradient start", move |project| {
+        project.background.from = hex.to_owned();
+        true
+    });
+}
+
+fn set_to<S: Host>(state: &mut S, hex: &'static str) {
+    state.edit_project("Gradient end", move |project| {
+        project.background.to = hex.to_owned();
+        true
+    });
+}
+
+/// A row of colour swatches with a separated inner fill, so the active ring stays crisp even
+/// on the palest tone and the row never clips at the inspector width.
+fn color_swatches<S: Host>(
+    id: &'static str,
+    label: &'static str,
+    value: &str,
+    options: &'static [Swatch],
+    set: fn(&mut S, &'static str),
+) -> El {
+    let p = crate::theme::palette();
+    let mut swatches = row().w_full().gap(5.0).items_center();
+    for swatch in options {
+        let active = swatch.hex.eq_ignore_ascii_case(value);
+        let fill = rune::color::hex(swatch.hex).unwrap_or_default();
+        swatches = swatches.child(
+            el().key(format!("{id}/{}", swatch.hex))
+                .role("radio")
+                .label(swatch.name)
+                .help(swatch.name)
+                .checked(active)
+                .focusable(true)
+                .size(22.0, 22.0)
+                .padding(3.0)
+                .radius(6.0)
+                .border(
+                    if active { 1.5 } else { 1.0 },
+                    if active {
+                        p.steel_bright
+                    } else {
+                        p.line_strong
+                    },
+                )
+                .hover_border(p.steel_bright)
+                .on_press(move |s: &mut S| set(s, swatch.hex))
+                .child(el().w_full().h_full().radius(3.0).fill(fill)),
+        );
+    }
+    swatches = swatches.child(
+        rune::text(value.to_owned())
+            .font(rune::tok::TextStyle::new(9.5, 440.0).mono())
+            .color(p.ghost)
+            .truncate()
+            .grow(1.0)
+            .min_w(0.0),
+    );
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(
+            rune::text(label)
+                .font(rune::tok::TextStyle::new(10.5, 440.0))
+                .color(p.faint),
+        )
+        .child(swatches)
+}
+
 /// Builds the background card.
 pub fn view<S: Host>(state: &S) -> El {
     let p = crate::theme::palette();
@@ -152,26 +222,30 @@ pub fn view<S: Host>(state: &S) -> El {
                 && background.from.eq_ignore_ascii_case(preset.from)
                 && background.to.eq_ignore_ascii_case(preset.to);
             line = line.child(
-                el().key(format!("background/preset/{}", preset.name))
+                col()
+                    .key(format!("background/preset/{}", preset.name))
                     .role("button")
                     .label(format!("{} background", preset.name))
                     .checked(active)
                     .focusable(true)
                     .grow(1.0)
-                    .h(34.0)
-                    .radius(5.0)
+                    .h(42.0)
+                    .gap(3.0)
+                    .radius(6.0)
                     .padding(3.0)
-                    .justify_center()
-                    .items_center()
                     .border(
                         if active { 1.5 } else { 1.0 },
-                        if active { p.bone } else { p.line_strong },
+                        if active {
+                            p.steel_bright
+                        } else {
+                            p.line_strong
+                        },
                     )
-                    .hover_border(p.bone)
+                    .hover_border(p.steel_bright)
                     .on_press(move |s: &mut S| apply_preset(s, preset))
                     .child(
                         el().w_full()
-                            .h_full()
+                            .h(22.0)
                             .radius(3.0)
                             .fill(from)
                             .child(el().w_full().h_full().radius(3.0).fill(to.alpha(0.5))),
@@ -179,38 +253,27 @@ pub fn view<S: Host>(state: &S) -> El {
                     .child(
                         rune::text(preset.name)
                             .font(rune::tok::TextStyle::new(8.5, 500.0))
-                            .color(p.bone),
+                            .color(if active { p.ink } else { p.muted })
+                            .truncate(),
                     ),
             );
         }
         presets = presets.child(line);
     }
 
-    let from = widgets::colors(
-        state,
+    let from = color_swatches(
         "background/from",
         "Gradient start",
         &background.from,
         TONES,
-        |s, hex| {
-            s.edit_project("Gradient start", move |project| {
-                project.background.from = hex.to_owned();
-                true
-            });
-        },
+        set_from::<S>,
     );
-    let to = widgets::colors(
-        state,
+    let to = color_swatches(
         "background/to",
         "Gradient end",
         &background.to,
         TONES,
-        |s, hex| {
-            s.edit_project("Gradient end", move |project| {
-                project.background.to = hex.to_owned();
-                true
-            });
-        },
+        set_to::<S>,
     );
 
     let angle = widgets::scrub(
