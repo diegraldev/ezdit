@@ -910,7 +910,7 @@ PR: <URL>
 | T2.3  | done  | #70 (`e5569b2`) | cpal playback, realtime no-alloc mixer, atomic clock, offline 48kHz mixdown         |
 | T2.4  | done  | #69 (`078a094`) | rdev/evdev InputSession, permission probes, 495 tests, Linux/macOS/Win              |
 | T2.5C | done  | #78 (`9eac208`) | RecordingSession, state machine, fMP4 writer, cpal mic, telemetry, 32 tests         |
-| T2.5L | todo  |                 |                                                                                     |
+| T2.5L | done  | #86 (`90efe92`) | Portal + PipeWire DMA-BUF, SPA_META_Cursor + fallback, nokhwa webcam                |
 | T2.5M | done  | #85 (`d8ff1e3`) | ScreenCaptureKit (60fps, own-window excl, sys audio), nokhwa webcam, 19 tests       |
 | T2.5W | done  | #87 (`37098ae`) | WGC 60fps + WASAPI loopback + WDA_EXCLUDEFROMCAPTURE + nokhwa, 62 tests             |
 | T2.6a | done  | #74 (`7d79488`) | ModelManager (resume/sha256), whisper-rs, VAD/captions, 4 golden @ 1e-9             |
