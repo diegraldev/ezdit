@@ -916,7 +916,7 @@ PR: <URL>
 | T2.6a | done  | #74 (`7d79488`) | ModelManager (resume/sha256), whisper-rs, VAD/captions, 4 golden @ 1e-9             |
 | T2.6b | done  | #73 (`6d5d95b`) | ONNX selfie segmenter (ort), MaskSmoother, 64MiB R8 MatteSource cache, 60 tests     |
 | T3.1  | done  | #71 (`f82d7aa`) | Rune shell, 12 ui/ primitives, Geist+Lucide, Cmd+K, headless 1440/1280, <500ms      |
-| T3.2  | todo  |                 |                                                                                     |
+| T3.2  | done  | #88 (`16f765b`) | Native Rune timeline: Live playhead, spring zoom, all lanes, 611 tests + PNG        |
 | T3.3  | done  | #82 (`cfabb4f`) | Preview viewport, NativeSurface wgpu, drag/resize/rotate/crop/blur, 469 tests       |
 | T3.4  | done  | #83 (`d2f086c`) | Full Inspector (13 sections), tx scrubbers, 14 headless tests + PNG, 467 tests      |
 | T3.5  | done  | #77 (`1c39525`) | Media bin, rfd/DnD import, hover previews, Disk/DemoLibrary, welcome, 346 tests     |
