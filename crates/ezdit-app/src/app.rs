@@ -1884,6 +1884,17 @@ fn on_recorder_msg(app: &mut App, msg: recorder::Msg) {
     app.handle_recorder_msg(msg);
 }
 
+fn on_hud_msg(app: &mut App, msg: recorder::HudMsg) {
+    match msg {
+        recorder::HudMsg::TogglePause => app.handle_recorder_msg(recorder::Msg::TogglePause),
+        recorder::HudMsg::Stop => app.handle_recorder_msg(recorder::Msg::Stop),
+        recorder::HudMsg::ToggleCollapsed => {
+            app.recorder.hud_collapsed = !app.recorder.hud_collapsed;
+        }
+        recorder::HudMsg::OpenEditor => {}
+    }
+}
+
 fn on_permission(app: &mut App, permission: recorder::Permission) {
     let fix = permission.fix(app.recorder.platform);
     app.toast_info(permission.title(), fix.to_owned());
@@ -2477,6 +2488,17 @@ pub fn view(app: &App, _cx: &mut Cx<App>) -> El {
         ))
         .children(recorder_setup_overlay(app))
         .children(recorder::countdown::view(&app.recorder, on_recorder_msg));
+    if matches!(
+        app.recorder.phase,
+        ezdit_capture::RecorderPhase::Recording | ezdit_capture::RecorderPhase::Paused
+    ) {
+        let hud = app.recorder.hud();
+        root = root.child(
+            el().key("recorder-hud-layer")
+                .pin(None, None, Some(16.0), Some(38.0))
+                .child(recorder::hud::view(&hud, on_hud_msg)),
+        );
+    }
     if app.recorder.open
         && let Some(panel) = recorder::pickers::settings_panel(
             &app.recorder,

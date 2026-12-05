@@ -60,7 +60,6 @@ pub fn header(app: &App) -> El {
                 )
                 .child(icon(&icons::ChevronDown, 12.0).color(p.faint)),
         )
-        .child(ui::badge("Sample", p.steel))
         .child(el().grow(1.0));
 
     bar = bar
