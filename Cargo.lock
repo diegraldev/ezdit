@@ -1356,6 +1356,7 @@ dependencies = [
  "ezdit-core",
  "ezdit-editor",
  "ezdit-export",
+ "ezdit-input",
  "ezdit-media",
  "ezdit-ml",
  "ezdit-model",

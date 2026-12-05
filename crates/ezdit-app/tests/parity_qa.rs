@@ -960,10 +960,12 @@ fn shell_panels_and_overlays_compose_without_dead_ends() {
 
     runtime.update(|state, _| state.open_export());
     runtime.frame(0.05);
-    assert!(runtime.find("dialog/Export MP4").is_some());
+    assert!(runtime.find("dialog/Export video").is_some());
+    assert!(runtime.find("export/start").is_some());
 
     runtime.update(|state, _| {
         state.export_open = false;
+        state.export_state.open = false;
         state.palette.open();
     });
     runtime.frame(0.1);

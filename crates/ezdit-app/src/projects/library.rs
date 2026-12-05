@@ -156,6 +156,38 @@ impl DiskLibrary {
         }
     }
 
+    /// Files `project` under its bundle path if it is not in the library yet.
+    ///
+    /// The shell calls this for the seeded demo document (and for documents
+    /// opened from an arbitrary folder) so autosave and the recent list
+    /// always have a real bundle to point at. An existing entry keeps its
+    /// path; the document on disk is refreshed either way.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StorageError`] when the bundle cannot be created or saved.
+    pub fn ensure_project(&mut self, project: &Project) -> Result<ProjectSummary, StorageError> {
+        if let Ok(existing) = self.entry(&project.id) {
+            let bundle = Bundle::open(&existing.path)?;
+            bundle.save(project)?;
+            let summary = self.record(project, &existing.path);
+            self.store.save()?;
+            return Ok(summary);
+        }
+        let path = self.unique_path(&project.name);
+        match Bundle::create(&path, project) {
+            Ok(_) => {}
+            Err(StorageError::AlreadyExists { .. }) => {
+                Bundle::open(&path)?.save(project)?;
+            }
+            Err(error) => return Err(error),
+        }
+        let summary = self.record(project, &path);
+        self.store.mark_opened(&project.id);
+        self.store.save()?;
+        Ok(summary)
+    }
+
     fn record(&mut self, project: &Project, path: &Path) -> ProjectSummary {
         self.store.record_saved(project, path, None);
         ProjectSummary {

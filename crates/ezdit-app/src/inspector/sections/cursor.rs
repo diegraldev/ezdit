@@ -147,6 +147,9 @@ pub fn view<S: Host>(state: &S, clip: &Clip) -> El {
         },
     );
 
+    let can_regenerate = state.can_regenerate_auto_edit(&target);
+    let regen_id = target.clone();
+    let regenerate = move |s: &mut S| s.regenerate_auto_edit(&regen_id);
     let reset_id = target;
     let reset = Box::new(move |s: &mut S| {
         s.edit_clip(
@@ -178,22 +181,24 @@ pub fn view<S: Host>(state: &S, clip: &Clip) -> El {
                     .child(style_tabs)
                     .child(size_slider)
                     .child(idle_hide)
-                    .child(
-                        crate::ui::button(
+                    .child({
+                        let button = crate::ui::button(
                             "Auto-zoom from recording",
                             crate::ui::Variant::Secondary,
                             crate::ui::Size::Sm,
-                            |s: &mut S| {
-                                s.ui_mut().selected_zoom = None;
-                            },
+                            regenerate,
                         )
-                        .w_full()
-                        .disabled(true)
-                        .opacity(0.4),
-                    )
+                        .w_full();
+                        if can_regenerate {
+                            button
+                        } else {
+                            button.disabled(true).opacity(0.4)
+                        }
+                    })
                     .child(widgets::note(
-                        "Auto-zoom reads cursor telemetry from the recording (T4). Styles, size and \
-                         idle hide already apply to preview and export.",
+                        "Auto-zoom reads cursor telemetry from the recording and replaces the \
+                         generated zoom blocks, keystroke chips and SFX for this clip. Styles, \
+                         size and idle hide apply to preview and export.",
                     ));
             } else {
                 body = body.child(widgets::note(

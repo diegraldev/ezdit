@@ -5,13 +5,18 @@
 //! and hands the BGRA bytes to [`crate::app::present_bgra`]. The renderer lives only on the UI
 //! thread and is created lazily, so a project with no preview work never pays for a device.
 //!
-//! Real media frames arrive through the same [`FrameSource`] seam; until the media engine is
-//! wired into the shell this module adapts `ezdit-media`'s procedural demo frames.
+//! Frames come from the shared [`ezdit_media::MediaEngine`] through
+//! [`CombinedSource`]: registered media (imports, recordings, opened bundles)
+//! decodes through FFmpeg, while clips that carry no `mediaId` fall back to
+//! `ezdit-media`'s procedural demo frames.
 
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use std::time::Instant;
 
 use ezdit_core::{AssetId, Viewport};
+use ezdit_media::MediaEngine;
 use ezdit_media::demo::DemoFrameSource;
 use ezdit_model::Project;
 use ezdit_render::{
@@ -27,7 +32,7 @@ pub struct PreviewRenderer {
     compositor: Option<Compositor>,
     target: Option<OffscreenTarget>,
     builder: Option<SceneBuilder>,
-    demo: Option<DemoSource>,
+    source: CombinedSource,
     project_epoch: usize,
     size: (u32, u32),
     frame_id: u64,
@@ -51,6 +56,22 @@ impl PreviewRenderer {
     #[must_use]
     pub fn ready(&self) -> bool {
         self.compositor.is_some()
+    }
+
+    /// Wires the shared media engine as the real frame source.
+    ///
+    /// Demo clips keep their procedural frames; anything the engine has
+    /// registered (imported, recorded or opened from a bundle) decodes
+    /// through FFmpeg.
+    pub fn set_media_engine(&mut self, engine: Arc<MediaEngine>) {
+        self.source.engine = Some(engine);
+        self.source.frames.clear();
+    }
+
+    /// Whether a real media engine is wired in.
+    #[must_use]
+    pub fn has_media_engine(&self) -> bool {
+        self.source.engine.is_some()
     }
 
     fn ensure(&mut self) -> Result<(), RenderError> {
@@ -108,12 +129,14 @@ impl PreviewRenderer {
         self.resize(width, height).map_err(render_error)?;
 
         let epoch = project as *const Project as usize;
-        if self.demo.is_none() {
-            self.demo = Some(DemoSource(DemoFrameSource::new(project)));
-        } else if self.project_epoch != epoch
-            && let Some(demo) = self.demo.as_mut()
-        {
-            demo.0.update(project);
+        if !self.source.demo_ready {
+            self.source.demo = Some(DemoFrameSource::new(project));
+            self.source.demo_ready = true;
+        } else if self.project_epoch != epoch {
+            if let Some(demo) = self.source.demo.as_mut() {
+                demo.update(project);
+            }
+            self.source.frames.clear();
         }
         self.project_epoch = epoch;
 
@@ -137,22 +160,24 @@ impl PreviewRenderer {
 
         let size = self.size;
         let frame_id = self.frame_id;
+        profiling::scope!("ezdit.scene_build");
+        let scene = {
+            let Some(builder) = self.builder.as_mut() else {
+                return Err("The preview scene builder is not ready.".to_string());
+            };
+            builder.build(project, time, &BuildSceneOptions::default())
+        };
+        // Decode this frame's layers through the real engine first; demo
+        // clips resolve to the procedural fixtures inside `prepare`.
+        self.source.prepare_scene(scene);
         let Some(compositor) = self.compositor.as_mut() else {
             return Err("The preview compositor is not ready.".to_string());
-        };
-        let Some(builder) = self.builder.as_mut() else {
-            return Err("The preview scene builder is not ready.".to_string());
-        };
-        let Some(demo) = self.demo.as_ref() else {
-            return Err("The preview frame source is not ready.".to_string());
         };
         let Some(target) = self.target.as_ref() else {
             return Err("The preview target is not ready.".to_string());
         };
-        profiling::scope!("ezdit.scene_build");
-        let scene = builder.build(project, time, &BuildSceneOptions::default());
         compositor
-            .render(scene, demo, &options, &target.render_target())
+            .render(scene, &self.source, &options, &target.render_target())
             .map_err(render_error)?;
 
         let Some(gpu) = self.gpu.as_ref() else {
@@ -183,20 +208,108 @@ fn rune_image_format() -> rune::wgpu::TextureFormat {
     rune::wgpu::TextureFormat::Bgra8UnormSrgb
 }
 
-/// Adapts the procedural media fixtures to the renderer's [`FrameSource`] seam.
-struct DemoSource(DemoFrameSource);
+/// One prepared preview frame, owned by the renderer between prepare and draw.
+struct PreparedFrame {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
 
-impl FrameSource for DemoSource {
-    fn frame<'a>(&'a self, asset: &AssetId, _source_time: f64) -> Option<FrameRef<'a>> {
-        self.0
-            .get_frame(asset)
-            .map(|frame| FrameRef::rgba(&frame.pixels, frame.width, frame.height))
+fn frame_cache_key(asset: &AssetId, source_time: f64) -> String {
+    #[allow(clippy::cast_possible_truncation)]
+    let micros = (source_time.max(0.0) * 1_000_000.0).round() as i64;
+    format!("{}@{micros}", asset.as_str())
+}
+
+/// The preview's frame source: real media through the media engine, demo
+/// fixtures for resume-clip placeholders.
+///
+/// [`CombinedSource::prepare_scene`] decodes (or copies) every frame the
+/// current scene needs into owned RGBA buffers before the compositor draws,
+/// so [`FrameSource::frame`] only ever hands out borrows of this cache.
+#[derive(Default)]
+struct CombinedSource {
+    engine: Option<Arc<MediaEngine>>,
+    demo: Option<DemoFrameSource>,
+    demo_ready: bool,
+    frames: HashMap<String, PreparedFrame>,
+}
+
+impl CombinedSource {
+    fn prepare_scene(&mut self, scene: &ezdit_scene::Scene) {
+        // Keep the cache to roughly the current frame's layers: a scrub
+        // session would otherwise grow it without bound.
+        let mut wanted = std::collections::HashSet::new();
+        if let Some(asset) = scene.background.asset_id.as_ref() {
+            wanted.insert(frame_cache_key(asset, scene.background.source_time));
+        }
+        for layer in scene.active_layers() {
+            wanted.insert(frame_cache_key(&layer.asset_id, layer.source_time));
+        }
+        self.frames.retain(|key, _| wanted.contains(key));
+
+        if let Some(asset) = scene.background.asset_id.as_ref() {
+            self.prepare(asset, scene.background.source_time);
+        }
+        for layer in scene.active_layers() {
+            self.prepare(&layer.asset_id, layer.source_time);
+        }
     }
 
-    fn frame_key(&self, asset: &AssetId, _source_time: f64) -> Option<u64> {
-        let key = self.0.frame_key(asset)?;
+    fn prepare(&mut self, asset: &AssetId, source_time: f64) {
+        let key = frame_cache_key(asset, source_time);
+        if self.frames.contains_key(&key) {
+            return;
+        }
+        // Real media first: anything the engine has registered decodes here.
+        if let Some(engine) = self.engine.as_ref()
+            && engine.asset_metadata(asset).is_some()
+            && let Ok(lease) = engine.scrub_frame(asset, source_time)
+            && let Some((width, height, rgba)) = crate::engines::frame_pixels_to_rgba(&lease)
+        {
+            self.frames.insert(
+                key,
+                PreparedFrame {
+                    width,
+                    height,
+                    rgba,
+                },
+            );
+            return;
+        }
+        // Demo clips (no mediaId) keep their procedural fixtures.
+        if let Some(demo) = self.demo.as_ref()
+            && let Some(frame) = demo.get_frame(asset)
+        {
+            self.frames.insert(
+                key,
+                PreparedFrame {
+                    width: frame.width,
+                    height: frame.height,
+                    rgba: frame.pixels.clone(),
+                },
+            );
+        }
+    }
+}
+
+impl FrameSource for CombinedSource {
+    fn frame<'a>(&'a self, asset: &AssetId, source_time: f64) -> Option<FrameRef<'a>> {
+        let prepared = self.frames.get(&frame_cache_key(asset, source_time))?;
+        Some(FrameRef::rgba(
+            &prepared.rgba,
+            prepared.width,
+            prepared.height,
+        ))
+    }
+
+    fn frame_key(&self, asset: &AssetId, source_time: f64) -> Option<u64> {
+        let key = frame_cache_key(asset, source_time);
+        let prepared = self.frames.get(&key)?;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         key.hash(&mut hasher);
+        prepared.width.hash(&mut hasher);
+        prepared.height.hash(&mut hasher);
         Some(hasher.finish())
     }
 }

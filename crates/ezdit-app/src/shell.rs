@@ -1,9 +1,9 @@
 //! The editor shell: header, media panel, stage, inspector, timeline and status bar.
 //!
 //! Layout follows the PWA (48 pt header, 40 pt collapsed rails, 24 pt status bar) but panels
-//! collapse on Rune springs rather than CSS transitions. Content beyond the shell scaffold —
-//! the real timeline and preview canvas — arrives in T3.2/T3.3; the seams (`stage` surface,
-//! timeline rows) are already wired to the project and transport.
+//! collapse on Rune springs rather than CSS transitions. The media bin, preview stage,
+//! inspector and timeline are the real modules mounted here; this file owns the frame
+//! around them (header controls, rails, splitters, transport bar and status).
 
 use rune::tok::TextStyle;
 use rune::{El, Side, col, el, icon, row, text};
@@ -71,7 +71,7 @@ pub fn header(app: &App) -> El {
                 .px(4.0)
                 .child(icon(&icons::Check, 11.0).color(p.success))
                 .child(
-                    text("Saved locally")
+                    text(app.save_label.clone())
                         .font(TextStyle::new(10.5, 460.0))
                         .color(p.faint),
                 ),
@@ -132,25 +132,22 @@ fn divider() -> El {
 }
 
 fn record_button(app: &App) -> El {
+    if app.recorder.is_active() {
+        return crate::recorder::countdown::recording_strip(&app.recorder, |s: &mut App, msg| {
+            s.handle_recorder_msg(msg)
+        });
+    }
     let p = palette();
-    let active = app.recording;
     ui::button_with_icon(
         &icons::Dashed,
-        if active { "00:12" } else { "REC" },
-        if active {
-            Variant::Danger
-        } else {
-            Variant::Secondary
-        },
+        "REC",
+        Variant::Secondary,
         Size::Sm,
-        |s: &mut App| s.toggle_recording(),
+        |s: &mut App| s.open_recorder_setup(),
     )
+    .key("recorder/settings")
     .help("Record screen")
-    .child(el().size(6.0, 6.0).radius(3.0).fill(if active {
-        p.danger
-    } else {
-        p.danger.alpha(0.45)
-    }))
+    .child(el().size(6.0, 6.0).radius(3.0).fill(p.danger.alpha(0.45)))
 }
 
 /// Which panel a toggle refers to.
@@ -201,7 +198,6 @@ pub fn body(app: &App) -> El {
 }
 
 fn media_panel(app: &App) -> El {
-    let p = palette();
     if app.collapse.media {
         return rail(
             "media",
@@ -211,167 +207,7 @@ fn media_panel(app: &App) -> El {
             Side::Left,
         );
     }
-    let width = app.media_w;
-    let assets = app.store.project().assets.as_deref().unwrap_or(&[]);
-    let mut list = col().w_full().gap(8.0).padding(10.0);
-    for asset in assets {
-        list = list.child(asset_card(asset));
-    }
-    if assets.is_empty() {
-        list = list.child(empty_media_card());
-    }
-    col()
-        .key("media-panel")
-        .w(width)
-        .h_full()
-        .min_w(0.0)
-        .fill(p.panel)
-        .border_sides([0.0, 1.0, 0.0, 0.0], p.line)
-        .clip_rounded(0.0)
-        .motion(motion::PANEL)
-        .child(
-            row()
-                .h(PANEL_HEADER_H)
-                .px(10.0)
-                .items_center()
-                .gap(6.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
-                .child(ui::section_label("MEDIA"))
-                .child(
-                    text(format!("{}", assets.len()))
-                        .font(TextStyle::new(10.0, 520.0).mono())
-                        .color(p.ghost),
-                )
-                .child(el().grow(1.0))
-                .child(ui::icon_button(
-                    &icons::Mic,
-                    "Record voiceover",
-                    Size::Sm,
-                    |s: &mut App| {
-                        s.toast_info("Voiceover", "Microphone capture arrives with the recorder.")
-                    },
-                ))
-                .child(ui::icon_button(
-                    &icons::Upload,
-                    "Import media",
-                    Size::Sm,
-                    |s: &mut App| s.import_media(),
-                ))
-                .child(ui::icon_button(
-                    &icons::Search,
-                    "Search media",
-                    Size::Sm,
-                    |s: &mut App| {
-                        s.toast_info("Search", "Filtering lands with the media library task.")
-                    },
-                )),
-        )
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(rune::ScrollSpec::default())
-                .child(list),
-        )
-}
-
-fn empty_media_card() -> El {
-    let p = palette();
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(6.0)
-        .radius(8.0)
-        .border(1.0, p.line_strong)
-        .border_dash(4.0, 4.0)
-        .items_center()
-        .child(
-            el().size(34.0, 34.0)
-                .radius(8.0)
-                .items_center()
-                .justify_center()
-                .fill(p.raised)
-                .child(icon(&icons::Upload, 16.0).color(p.muted)),
-        )
-        .child(
-            text("Drop a recording")
-                .font(TextStyle::new(12.0, 560.0))
-                .color(p.ink),
-        )
-        .child(
-            text("Video, image or audio.")
-                .font(TextStyle::new(11.0, 420.0))
-                .color(p.faint),
-        )
-        .child(
-            ui::button_with_icon(
-                &icons::Upload,
-                "Import media",
-                Variant::Secondary,
-                Size::Sm,
-                |s: &mut App| s.import_media(),
-            )
-            .mt(4.0),
-        )
-}
-
-fn asset_card(asset: &ezdit_model::ProjectAsset) -> El {
-    let p = palette();
-    let glyph = match asset.metadata.kind {
-        ezdit_model::MediaKind::Audio => &icons::Music,
-        ezdit_model::MediaKind::Image => &icons::Image,
-        ezdit_model::MediaKind::Video => &icons::Film,
-    };
-    row()
-        .key(format!("asset/{}", asset.id.as_str()))
-        .role("listitem")
-        .label(asset.name.clone())
-        .w_full()
-        .h(44.0)
-        .gap(8.0)
-        .padding(6.0)
-        .radius(7.0)
-        .items_center()
-        .hover_fill(p.raised)
-        .motion(motion::CONTROL)
-        .child(
-            el().size(32.0, 32.0)
-                .radius(5.0)
-                .items_center()
-                .justify_center()
-                .fill(p.lane_screen)
-                .child(icon(glyph, 15.0).color(p.steel)),
-        )
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(1.0)
-                .child(
-                    text(asset.name.clone())
-                        .font(TextStyle::new(11.5, 480.0))
-                        .color(p.ink)
-                        .truncate(),
-                )
-                .child(
-                    text(asset_detail(asset))
-                        .font(TextStyle::new(10.0, 420.0).mono())
-                        .color(p.faint),
-                ),
-        )
-        .child(icon(&icons::More, 14.0).color(p.ghost))
-}
-
-fn asset_detail(asset: &ezdit_model::ProjectAsset) -> String {
-    let meta = &asset.metadata;
-    if meta.kind == ezdit_model::MediaKind::Audio {
-        format!("{} · audio", duration_label(meta.duration))
-    } else if meta.width > 0 {
-        format!("{}×{}", meta.width, meta.height)
-    } else {
-        "media".to_string()
-    }
+    crate::media::panel::view(app).w(app.media_w)
 }
 
 fn stage(app: &App) -> El {
@@ -421,17 +257,15 @@ fn stage(app: &App) -> El {
                         "Play"
                     },
                     Size::Sm,
-                    |s: &mut App| s.transport.toggle(),
+                    |s: &mut App| s.toggle_play(),
                 ))
                 .child(ui::icon_button(
                     &icons::Maximize,
-                    "Fill window",
+                    "Toggle fit/fill",
                     Size::Sm,
                     |s: &mut App| {
-                        s.toast_info(
-                            "Preview size",
-                            "Fit and zoom controls arrive with the preview task.",
-                        )
+                        s.settings.fit = 1 - s.settings.fit;
+                        s.preview.set_fit(s.settings.fit);
                     },
                 ))
                 .child(ui::segmented(
@@ -542,7 +376,6 @@ fn transport_bar(app: &App) -> El {
 }
 
 fn inspector_panel(app: &App) -> El {
-    let p = palette();
     if app.collapse.inspector {
         return rail(
             "inspector",
@@ -552,154 +385,11 @@ fn inspector_panel(app: &App) -> El {
             Side::Right,
         );
     }
-    let project = app.store.project();
-    let width = app.inspector_w;
-    let tracks = project.tracks.len();
-    let video_tracks = project
-        .tracks
-        .iter()
-        .filter(|track| track.kind == ezdit_model::TrackKind::Video)
-        .count();
-    let audio_tracks = tracks - video_tracks;
-
-    let tiles = col()
-        .gap(6.0)
-        .child(
-            row()
-                .gap(6.0)
-                .child(tile(
-                    "RESOLUTION",
-                    format!("{}×{}", project.canvas.width, project.canvas.height),
-                ))
-                .child(tile("FRAME RATE", format!("{:.0} fps", project.canvas.fps))),
-        )
-        .child(
-            row()
-                .gap(6.0)
-                .child(tile(
-                    "DURATION",
-                    timecode(project.duration(), project.canvas.fps),
-                ))
-                .child(tile(
-                    "TRACKS",
-                    format!("{video_tracks} video · {audio_tracks} audio"),
-                )),
-        );
-
-    let mut advanced = col().gap(8.0);
-    if app.settings.advanced {
-        advanced = advanced
-            .child(ui::toggle(
-                "Safe margins",
-                app.settings.safe_margins,
-                |s: &mut App, on| {
-                    s.settings.safe_margins = on;
-                    s.toast_info(
-                        "Safe margins",
-                        if on {
-                            "Guidelines on."
-                        } else {
-                            "Guidelines off."
-                        },
-                    )
-                },
-            ))
-            .child(ui::toggle(
-                "Motion blur",
-                app.settings.motion_blur,
-                |s: &mut App, on| {
-                    s.settings.motion_blur = on;
-                },
-            ))
-            .child(ui::value_row("Background", "Gradient"));
-    }
-
-    col()
-        .key("inspector")
-        .w(width)
+    el().key("inspector-slot")
+        .w(app.inspector_w)
         .h_full()
         .min_w(0.0)
-        .fill(p.panel)
-        .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
-        .clip_rounded(0.0)
-        .motion(motion::PANEL)
-        .child(
-            row()
-                .h(PANEL_HEADER_H)
-                .px(10.0)
-                .items_center()
-                .gap(6.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
-                .child(ui::section_label("INSPECTOR"))
-                .child(el().grow(1.0))
-                .child(ui::icon_button(
-                    &icons::PanelRight,
-                    "Collapse inspector",
-                    Size::Sm,
-                    |s: &mut App| s.toggle_inspector(),
-                )),
-        )
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(rune::ScrollSpec::default())
-                .padding(10.0)
-                .gap(8.0)
-                .child(
-                    col()
-                        .gap(8.0)
-                        .padding(8.0)
-                        .radius(8.0)
-                        .fill(p.panel_raised)
-                        .border(1.0, p.line)
-                        .child(ui::section_label("CANVAS"))
-                        .child(tiles)
-                        .child(ui::hairline())
-                        .child(ui::value_row("Background", "Gradient · 135°"))
-                        .child(ui::value_row("Selection", "None")),
-                )
-                .child(
-                    col()
-                        .gap(6.0)
-                        .padding(8.0)
-                        .radius(8.0)
-                        .fill(p.panel_raised)
-                        .border(1.0, p.line)
-                        .child(ui::section_header(
-                            "advanced",
-                            "ADVANCED",
-                            app.settings.advanced,
-                            |s: &mut App| {
-                                s.settings.advanced = !s.settings.advanced;
-                            },
-                        ))
-                        .child(advanced),
-                ),
-        )
-}
-
-fn tile(label: &str, value: String) -> El {
-    let p = palette();
-    col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .padding(6.0)
-        .radius(5.0)
-        .fill(p.sunken)
-        .child(
-            text(label.to_string())
-                .font(TextStyle::new(8.5, 560.0).tracking(0.5))
-                .color(p.ghost),
-        )
-        .child(
-            text(value)
-                .font(TextStyle::new(10.5, 480.0).mono())
-                .color(p.muted)
-                .truncate(),
-        )
+        .child(crate::inspector::view(app))
 }
 
 fn rail(
@@ -810,6 +500,18 @@ pub fn status(app: &App) -> El {
             .font(TextStyle::new(10.0, 440.0))
             .color(p.faint),
         )
+        .child(
+            row()
+                .key("save-status")
+                .gap(4.0)
+                .items_center()
+                .child(icon(&icons::Check, 11.0).color(p.success))
+                .child(
+                    text(app.save_label.clone())
+                        .font(TextStyle::new(10.0, 440.0))
+                        .color(p.faint),
+                ),
+        )
         .child(el().grow(1.0))
         .child(
             text(timecode(duration, project.canvas.fps))
@@ -897,46 +599,5 @@ pub fn perf_overlay(app: &App) -> El {
 
 /// The project dropdown under the breadcrumb.
 pub fn project_menu(app: &App) -> Option<El> {
-    if !app.project_menu_open {
-        return None;
-    }
-    let p = palette();
-    let entries: [(&str, &'static rune::Icon); 4] = [
-        ("New project", &icons::Plus),
-        ("Open project…", &icons::FolderOpen),
-        ("Duplicate", &icons::Layers),
-        ("Settings", &icons::Settings),
-    ];
-    let mut menu = col();
-    for (label, glyph) in entries {
-        menu = menu.child(
-            row()
-                .key(format!("project-menu/{label}"))
-                .role("menuitem")
-                .label(label)
-                .focusable(true)
-                .h(30.0)
-                .px(8.0)
-                .gap(8.0)
-                .radius(5.0)
-                .items_center()
-                .hover_fill(p.hover)
-                .on_press(move |s: &mut App| {
-                    s.project_menu_open = false;
-                    s.toast_info(label, "Project management arrives after the shell.")
-                })
-                .child(icon(glyph, 14.0).color(p.muted))
-                .child(
-                    text(label.to_string())
-                        .font(TextStyle::new(11.5, 460.0))
-                        .color(p.ink),
-                ),
-        );
-    }
-    ui::popover(
-        "project-menu",
-        true,
-        |s: &mut App| s.project_menu_open = false,
-        menu,
-    )
+    crate::projects::menu::view(app)
 }

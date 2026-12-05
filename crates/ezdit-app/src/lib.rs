@@ -12,6 +12,7 @@
 pub mod app;
 pub mod command_palette;
 pub mod dialogs;
+pub mod engines;
 pub mod flows;
 pub mod fonts;
 pub mod icons;
@@ -26,3 +27,4 @@ pub mod theme;
 pub mod timeline;
 pub mod toasts;
 pub mod ui;
+pub mod work;

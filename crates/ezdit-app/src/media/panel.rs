@@ -27,6 +27,11 @@ pub trait MediaHost: 'static {
 
     /// Closes the relink dialog.
     fn close_relink(&mut self);
+
+    /// Places the selected asset on the timeline (the shell's one-undo insert).
+    ///
+    /// Default is a no-op for scratch hosts; the app overrides it.
+    fn insert_selected_media(&mut self) {}
 }
 
 /// A Rune element key safe for asset ids that may contain path separators.
@@ -422,8 +427,8 @@ fn selected_footer<S: MediaHost>(asset: &BinAsset) -> El {
                 .w_full()
                 .gap(6.0)
                 .child(
-                    ui::button("Insert", Variant::Secondary, Size::Sm, |_s: &mut S| {
-                        // Insertion is the timeline card's job; the panel only selects.
+                    ui::button("Insert", Variant::Secondary, Size::Sm, |s: &mut S| {
+                        s.insert_selected_media();
                     })
                     .grow(1.0),
                 )

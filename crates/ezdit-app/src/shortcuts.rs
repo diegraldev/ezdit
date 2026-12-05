@@ -30,6 +30,12 @@ pub enum Action {
     Redo,
     /// Import media.
     Import,
+    /// Generate captions with Whisper.
+    Captions,
+    /// Record a voiceover take.
+    Voiceover,
+    /// Open settings.
+    Settings,
     /// Close the topmost overlay.
     Dismiss,
 }
@@ -72,6 +78,9 @@ pub fn action_for(event: &KeyEvent) -> Option<Action> {
         Key::Command('z') if mods.shift => Some(Action::Redo),
         Key::Command('z') => Some(Action::Undo),
         Key::Command('o') => Some(Action::Import),
+        Key::Command('c') if mods.shift => Some(Action::Captions),
+        Key::Command('v') if mods.shift => Some(Action::Voiceover),
+        Key::Command(',') => Some(Action::Settings),
         Key::Function(12) => Some(Action::TogglePerf),
         Key::Escape => Some(Action::Dismiss),
         Key::Text(text) if text == " " && !mods.alt && !mods.ctrl => Some(Action::TogglePlay),
@@ -139,6 +148,18 @@ pub fn cheatsheet() -> Vec<Shortcut> {
         Shortcut {
             keys: "Esc".to_string(),
             action: "Close overlay",
+        },
+        Shortcut {
+            keys: label(&["Mod", "Shift", "C"]),
+            action: "Generate captions",
+        },
+        Shortcut {
+            keys: label(&["Mod", "Shift", "V"]),
+            action: "Record voiceover",
+        },
+        Shortcut {
+            keys: label(&["Mod", ","]),
+            action: "Settings",
         },
     ]
 }
