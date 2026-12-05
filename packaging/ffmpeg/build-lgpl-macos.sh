@@ -35,6 +35,12 @@ build_one() {
   # ("brackets expression not supported on this target"). The 13.0 floor
   # matches minimumSystemVersion in packaging/macos.toml.
   local arch_flags="-arch $arch -mmacosx-version-min=13.0"
+  # The slice that is not the host arch cannot run configure's test binaries;
+  # without this configure dies with "clang is unable to create an executable".
+  local cross_compile=""
+  if [ "$arch" != "$(uname -m)" ]; then
+    cross_compile="--enable-cross-compile"
+  fi
   mkdir -p "$build"
   (
     cd "$build"
@@ -46,6 +52,7 @@ build_one() {
       --extra-cflags="$arch_flags" \
       --extra-cxxflags="$arch_flags" \
       --extra-ldflags="$arch_flags" \
+      $cross_compile \
       --enable-shared \
       --disable-static \
       --disable-programs \

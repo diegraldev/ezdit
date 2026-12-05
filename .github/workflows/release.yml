@@ -48,12 +48,12 @@ jobs:
             os: windows-latest
             artifact: ezdit-windows
           # macos-14 was retired by GitHub on 2026-11-02 (jobs cancelled with
-          # no runner). That label was Intel x64; use its supported successor
-          # macos-15-intel, not arm64 macos-15: building FFmpeg's x86_64 slice
-          # on an ARM host fails in libavcodec/x86/mathops.h ("invalid input
-          # constraint 'c' in asm" with clang).
+          # no runner). Use arm64 macos-15 (the standard label now); the
+          # per-slice -arch/--enable-cross-compile flags in
+          # packaging/ffmpeg/build-lgpl-macos.sh make both FFmpeg slices
+          # build correctly from an ARM host.
           - name: macos-universal
-            os: macos-15-intel
+            os: macos-15
             artifact: ezdit-macos
 
     steps:
