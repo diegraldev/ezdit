@@ -13,6 +13,7 @@ mod inspector;
 mod media;
 mod preview;
 mod projects;
+mod recorder;
 mod shell;
 mod shortcuts;
 mod theme;
