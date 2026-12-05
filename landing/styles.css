@@ -165,6 +165,15 @@ h2 {
   padding-top: clamp(72px, 10vw, 140px);
 }
 
+.eyebrow {
+  margin-bottom: clamp(22px, 3vw, 30px);
+  color: var(--faint);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
 .hero h1 {
   max-width: 15ch;
   font-size: clamp(3rem, 7.2vw, 6rem);
@@ -284,6 +293,89 @@ h2 {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.6;
+}
+
+/* ——— Engine ————————————————————————————————————————————— */
+
+.engine {
+  padding-top: clamp(84px, 10vw, 132px);
+}
+
+.engine-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px 40px;
+  flex-wrap: wrap;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.engine-head h2 {
+  font-size: clamp(1.6rem, 3vw, 2.6rem);
+  letter-spacing: -0.04em;
+}
+
+.engine-head p {
+  max-width: 52ch;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  padding: 26px 24px 28px 0;
+}
+
+.stat + .stat {
+  padding-left: 24px;
+  border-left: 1px solid var(--line-soft);
+}
+
+.stat dd {
+  order: -1;
+  margin: 0;
+  font-size: clamp(1.5rem, 2.6vw, 2.1rem);
+  font-weight: 400;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat dt {
+  max-width: 24ch;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.tech-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 34px;
+  margin: 0;
+  padding: 20px 0 0;
+  list-style: none;
+  color: var(--bone-2);
+  font-size: 13px;
+}
+
+.tech-list span {
+  margin-right: 8px;
+  color: var(--faint);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 /* ——— Downloads ——————————————————————————————————————— */
@@ -497,11 +589,16 @@ h2 {
   }
 }
 
+.eyebrow,
 .hero h1,
 .lede,
 .actions,
 .stage {
   animation: rise 700ms var(--ease) both;
+}
+
+.eyebrow {
+  animation-delay: 0ms;
 }
 
 .hero h1 {
@@ -521,6 +618,7 @@ h2 {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .eyebrow,
   .hero h1,
   .lede,
   .actions,
@@ -541,6 +639,24 @@ h2 {
   .cap-grid {
     grid-template-columns: 1fr;
     border-top: 0;
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stat {
+    padding: 22px 20px 24px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .stat + .stat {
+    padding-left: 20px;
+  }
+
+  .stat:nth-child(odd) {
+    border-left: 0;
+    padding-left: 0;
   }
 
   .download-grid {
@@ -631,6 +747,22 @@ h2 {
   .foot-nav {
     margin-left: 0;
     gap: 20px;
+  }
+}
+
+@media (max-width: 560px) {
+  .stat-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .stat,
+  .stat + .stat {
+    padding: 20px 0 22px;
+    border-left: 0;
+  }
+
+  .tech-list {
+    gap: 8px 20px;
   }
 }
 
