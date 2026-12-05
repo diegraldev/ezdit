@@ -235,15 +235,33 @@ jobs:
           nfpm package --config packaging/rpm/nfpm.yaml \
             --packager rpm --target dist
 
+      # A bare .app directory cannot be checksummed or attached to a GitHub
+      # release as-is; ship it zipped with ditto (preserves bundle bits) and
+      # keep only regular files in dist/ from here on.
+      - name: Zip .app (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for app in dist/*.app; do
+            [ -d "$app" ] || continue
+            ditto -c -k --keepParent "$app" "dist/$(basename "$app" .app)_${VERSION}_aarch64.zip"
+            rm -rf "$app"
+          done
+
       - name: Checksums
         shell: bash
         run: |
           set -euo pipefail
           cd dist
+          files=()
+          for f in *; do
+            [ -f "$f" ] && files+=("$f")
+          done
           if command -v sha256sum >/dev/null; then
-            sha256sum * > "SHA256SUMS-${{ matrix.name }}.txt"
+            sha256sum "${files[@]}" > "SHA256SUMS-${{ matrix.name }}.txt"
           else
-            shasum -a 256 * > "SHA256SUMS-${{ matrix.name }}.txt"
+            shasum -a 256 "${files[@]}" > "SHA256SUMS-${{ matrix.name }}.txt"
           fi
 
       - uses: actions/upload-artifact@v4

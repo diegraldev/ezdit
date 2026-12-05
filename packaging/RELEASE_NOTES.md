@@ -7,7 +7,7 @@ builds ($0) — see the two-line install tips below.
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| macOS 13+ (Apple silicon) | `ScreenFast_*_aarch64.dmg` | `.app` inside; Intel Macs not supported yet |
+| macOS 13+ (Apple silicon) | `ScreenFast_*_aarch64.dmg` / `ScreenFast_*_aarch64.zip` | `.app` inside; Intel Macs not supported yet |
 | Windows 10/11 | `ScreenFast_*_x64-setup.exe` | NSIS installer, per-user, no admin prompt |
 | Windows 10/11 | `ScreenFast_*_x64_en-US.msi` | MSI for managed machines |
 | Linux | `ScreenFast_*_amd64.AppImage` | Portable, `chmod +x` and run |
