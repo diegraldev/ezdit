@@ -4,19 +4,19 @@
 # Build from the repository root:
 #   VERSION=0.1.0 nfpm package --config packaging/rpm/nfpm.yaml --packager rpm --target dist
 
-name: ezdit
+name: screenfast
 arch: amd64
 platform: linux
 version: "${VERSION}"
 section: video
 priority: optional
-maintainer: ezdit contributors <ezdit@gotors.dev>
+maintainer: ScreenFast contributors
 description: |
   Local-first desktop video editor for software demos.
   Record the screen, camera, microphone and system audio, then edit with
   auto-zoom, styled cursors, backgrounds, captions and webcam mattes, and
   export an MP4. Nothing is uploaded.
-vendor: ezdit
+vendor: ScreenFast
 homepage: https://screenfast.gotors.dev
 license: MIT
 
@@ -31,15 +31,15 @@ depends:
   - libXtst
 
 contents:
-  - src: target/release/ezdit
-    dst: /usr/bin/ezdit
+  - src: target/release/screenfast
+    dst: /usr/bin/screenfast
   - src: packaging/ffmpeg/stage
-    dst: /usr/lib/ezdit
-  - src: packaging/linux/dev.gotors.ezdit.desktop
-    dst: /usr/share/applications/dev.gotors.ezdit.desktop
+    dst: /usr/lib/screenfast
+  - src: packaging/linux/dev.gotors.screenfast.desktop
+    dst: /usr/share/applications/dev.gotors.screenfast.desktop
   - src: assets/screenfast.png
-    dst: /usr/share/icons/hicolor/512x512/apps/dev.gotors.ezdit.png
+    dst: /usr/share/icons/hicolor/512x512/apps/dev.gotors.screenfast.png
   - src: packaging/THIRD_PARTY_LICENSES.md
-    dst: /usr/share/doc/ezdit/THIRD_PARTY_LICENSES.md
+    dst: /usr/share/doc/screenfast/THIRD_PARTY_LICENSES.md
   - src: LICENSE
-    dst: /usr/share/doc/ezdit/LICENSE
+    dst: /usr/share/doc/screenfast/LICENSE

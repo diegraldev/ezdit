@@ -2,7 +2,7 @@
 # Install or upgrade ScreenFast on Fedora from the latest GitHub Release RPM.
 set -euo pipefail
 
-REPO="${SCREENFAST_REPO:-diegraldev/ezdit}"
+REPO="${SCREENFAST_REPO:-diegraldev/screenfast}"
 API="https://api.github.com/repos/${REPO}/releases/latest"
 
 url="$(curl -fsSL "$API" | grep -Eo 'https://[^"]+\.rpm' | head -n 1 || true)"

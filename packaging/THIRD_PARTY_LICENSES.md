@@ -1,6 +1,6 @@
 # Third-party licences
 
-ezdit itself is MIT licensed (see [`LICENSE`](../LICENSE)). The shipped desktop
+ScreenFast itself is MIT licensed (see [`LICENSE`](../LICENSE)). The shipped desktop
 application also contains or links the components below.
 
 ## FFmpeg (LGPL-2.1-or-later, dynamically linked)
@@ -9,7 +9,7 @@ Installers bundle shared FFmpeg libraries (`libavcodec`, `libavdevice`, `libavfi
 `libavformat`, `libavutil`, `libswresample`, `libswscale`) built **without GPL or
 non-free components**. They are loaded at runtime, never linked statically. Source for
 the exact version is available from <https://ffmpeg.org/download.html> and from the
-release notes of the matching ezdit version.
+release notes of the matching ScreenFast version.
 
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 

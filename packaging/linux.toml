@@ -1,10 +1,10 @@
 # cargo-packager configuration for Linux (AppImage + .deb).
 # Paths are resolved from this file's directory (`packaging/`) because cargo-packager
 # changes into it before running.
-name = "ezdit"
+name = "screenfast"
 productName = "ScreenFast"
 version = "0.1.0"
-identifier = "dev.gotors.ezdit"
+identifier = "dev.gotors.screenfast"
 publisher = "ScreenFast contributors"
 authors = ["ScreenFast contributors"]
 homepage = "https://screenfast.gotors.dev"
@@ -20,13 +20,13 @@ licenseFile = "../LICENSE"
 # cargo-packager resolves `binariesDir`/`outDir` before it changes directory.
 binariesDir = "../target/release"
 outDir = "../target/release"
-binaries = [{ path = "ezdit", main = true }]
+binaries = [{ path = "screenfast", main = true }]
 icons = ["../assets/screenfast.png"]
 beforePackagingCommand = "bash linux/build.sh"
 formats = ["appimage", "deb"]
 
 # `cargo xtask bundle-ffmpeg` populates `ffmpeg/stage`. The binary carries an rpath of
-# `$ORIGIN/../lib/ezdit`, so the libraries must stay rooted in the package resource dir.
+# `$ORIGIN/../lib/screenfast`, so the libraries must stay rooted in the package resource dir.
 resources = [
   { src = "ffmpeg/stage/*", target = "." },
   { src = "THIRD_PARTY_LICENSES.md", target = "THIRD_PARTY_LICENSES.md" },

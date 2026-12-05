@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the macOS `ezdit` binary (Apple silicon / aarch64) and points it (and the
+# Builds the macOS `screenfast` binary (Apple silicon / aarch64) and points it (and the
 # bundled FFmpeg dylibs) at the libraries cargo-packager copies into
-# `ezdit.app/Contents/Resources/lib`.
+# `ScreenFast.app/Contents/Resources/lib`.
 #
 # Why not universal: upstream ONNX Runtime (via ort-sys) ships no prebuilt
 # x86_64-apple-darwin binaries, so an Intel slice cannot link today. The FFmpeg
@@ -43,9 +43,9 @@ done
 while IFS= read -r dep; do
   case "$dep" in
     */libav* | */libsw*)
-      install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$out/ezdit"
+      install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$out/screenfast"
       ;;
   esac
-done < <(otool -L "$out/ezdit" | awk 'NR > 1 { print $1 }')
+done < <(otool -L "$out/screenfast" | awk 'NR > 1 { print $1 }')
 
-install_name_tool -add_rpath "@executable_path/../Resources/lib" "$out/ezdit" 2>/dev/null || true
+install_name_tool -add_rpath "@executable_path/../Resources/lib" "$out/screenfast" 2>/dev/null || true
