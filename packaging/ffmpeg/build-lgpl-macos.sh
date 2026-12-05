@@ -29,6 +29,12 @@ fi
 build_one() {
   local arch="$1"
   local build="target/ffmpeg-build-${arch}"
+  # FFmpeg's configure does not pass -arch to clang, so without this every
+  # slice compiles for the host arch: x86_64 asm fails on an ARM host
+  # ("invalid input constraint 'c'") and aarch64 asm fails on an Intel host
+  # ("brackets expression not supported on this target"). The 13.0 floor
+  # matches minimumSystemVersion in packaging/macos.toml.
+  local arch_flags="-arch $arch -mmacosx-version-min=13.0"
   mkdir -p "$build"
   (
     cd "$build"
@@ -37,6 +43,9 @@ build_one() {
       --target-os=darwin \
       --arch="$arch" \
       --cc=clang \
+      --extra-cflags="$arch_flags" \
+      --extra-cxxflags="$arch_flags" \
+      --extra-ldflags="$arch_flags" \
       --enable-shared \
       --disable-static \
       --disable-programs \
