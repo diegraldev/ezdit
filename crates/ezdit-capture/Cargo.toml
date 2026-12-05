@@ -21,3 +21,30 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+
+# ScreenCaptureKit + AVFoundation. Target-gated so Linux and Windows builds stay free of
+# Objective-C frameworks. Licences: objc2 crates are Zlib OR Apache-2.0 OR MIT.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-av-foundation = { version = "0.3.2", features = ["AVCaptureDevice", "AVMediaFormat"] }
+objc2-core-audio-types = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = { version = "0.3.2", features = ["CGWindow"] }
+objc2-core-media = { version = "0.3.2", features = [
+  "CMBlockBuffer",
+  "CMFormatDescription",
+  "CMSampleBuffer",
+  "objc2-core-audio-types",
+] }
+objc2-core-video = { version = "0.3.2", features = [
+  "CVBase",
+  "CVBuffer",
+  "CVImageBuffer",
+  "CVPixelBuffer",
+] }
+objc2-foundation = "0.3.2"
+objc2-screen-capture-kit = { version = "0.3.2", features = [
+  "SCShareableContent",
+  "SCStream",
+] }

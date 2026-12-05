@@ -662,6 +662,16 @@ written as float WAV until the platform audio encoder lands. `RecordingResult` l
 (`media/<session>-<kind>.mp4|wav`), the telemetry track (with `hudRects`), and the JSON telemetry
 file for the importer.
 
+The macOS backend (`crates/ezdit-capture/src/platform/macos`) implements `CaptureBackend` with
+ScreenCaptureKit for the screen and desktop audio and nokhwa for the webcam. Surface ids are
+`display:<CGDirectDisplayID>` / `window:<CGWindowID>` strings persisted in `RecordingOptions`;
+display filters exclude this process's windows so the recorder HUD never enters the pixels. Frames
+arrive as 32-bit BGRA and are converted to packed RGBA on ScreenCaptureKit's queue, audio as PCM and
+decoded to interleaved `f32`. The backend stamps samples on the capture clock, so a shell that wants
+aligned timestamps passes the same `Arc<dyn Clock>` to `SessionConfig::with_clock` and
+`MacCaptureBackend::with_clock`. The system-audio gate is macOS 13+, and `MACOSX_DEPLOYMENT_TARGET`
+must be at least `12.3`.
+
 ### Project format
 
 `PROJECT_VERSION` is `2`. Version 2 adds `Project.assets: [ProjectAsset]` (id, name,
