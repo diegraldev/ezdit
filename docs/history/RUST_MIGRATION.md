@@ -934,9 +934,9 @@ PR: <URL>
 | T4.5  | done  | #96 (`20cca24`) | 29 headless PRODUCT.md parity tests; follow-up issues #93 (shell glue) & #94 (hw)   |
 | T5.1  | done  | #100 (`b4365da`) | cargo-packager (Win/mac/Linux+Flatpak), LGPL FFmpeg, release.yml, landing/ ($0)  |
 | T5.2  | done  | #97 (`85f12d5`) | Web app/TS/PWA/companion/spikes removed; Rust-only CI; xtask generate-sfx; 755 tests |
-| T5.3  | todo  |                 |                                                                                     |
+| T5.3  | done  | #101 (`e16ecfa`) | AGENTS.md, README.md, docs/** rewritten for Rust + Rune; Rust.md archived        |
 
-Gates: G0 ☑ · G1 ☑ · G2 ☐
+Gates: G0 ☑ · G1 ☑ · G2 ☑
 
 Amendments:
 
