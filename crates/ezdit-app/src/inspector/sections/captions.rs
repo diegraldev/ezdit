@@ -66,19 +66,17 @@ pub fn view<S: Host>(state: &S) -> El {
             col()
                 .gap(8.0)
                 .child(widgets::note(
-                    "No captions yet. Word-level captions are generated from the timeline audio in \
-                     the ML stage (T4).",
+                    "No captions yet. Generate word-level captions from the timeline audio with \
+                     Whisper — transcription runs on this device and lands as one undoable edit.",
                 ))
                 .child(
                     crate::ui::button(
                         "Generate captions",
                         crate::ui::Variant::Secondary,
                         crate::ui::Size::Sm,
-                        |_: &mut S| {},
+                        |s: &mut S| s.open_captions(),
                     )
-                    .w_full()
-                    .disabled(true)
-                    .opacity(0.4),
+                    .w_full(),
                 )
         });
     }

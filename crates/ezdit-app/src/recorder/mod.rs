@@ -20,11 +20,13 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod countdown;
+pub mod encode;
 pub mod glyphs;
 pub mod hotkeys;
 pub mod hud;
 pub mod onboarding;
 pub mod pickers;
+pub mod session_worker;
 pub mod state;
 
 pub use hotkeys::{HotkeyAction, HotkeyError, HotkeyMap, NativeHotkeys, Shortcut};

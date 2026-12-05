@@ -1,8 +1,8 @@
 //! End-to-end flows that glue the editor shell to the engines.
 //!
-//! Shell integration lands here: each module owns the worker hand-off and the one edit that
-//! commits the result, so the UI only renders state and forwards intent. Until the shell wires
-//! the cards, the flows are exercised by their own headless tests.
+//! Each module owns the one edit that commits a result, so the UI only
+//! renders state and forwards intent; the shell runs the blocking halves
+//! (mixdown, transcription, auto-edit) on worker threads.
 //!
 //! [`matte`] keeps the preview's webcam alpha caches in step with the project and prepares the
 //! offline caches export needs. [`captions`] mixes the audible span, transcribes it and commits

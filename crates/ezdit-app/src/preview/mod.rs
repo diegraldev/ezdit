@@ -95,6 +95,12 @@ impl Preview {
         self.dirty = true;
     }
 
+    /// Wires the shared media engine into the compositor feed.
+    pub fn set_media_engine(&mut self, engine: std::sync::Arc<ezdit_media::MediaEngine>) {
+        self.renderer.set_media_engine(engine);
+        self.dirty = true;
+    }
+
     /// Keeps the local selection in sync with the document store.
     pub fn sync_selection(&mut self, store: &Store) {
         if self.gesture.is_some() {

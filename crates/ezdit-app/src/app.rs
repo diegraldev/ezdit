@@ -4,24 +4,38 @@
 //! recommits, retargeting springs. The transport lives in `ezdit-core` and the document in
 //! `ezdit-model`'s [`Store`], exactly as the rest of the workspace expects.
 
-use ezdit_core::Transport;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+use ezdit_core::{TelemetryTrack, Transport};
+use ezdit_export::CancelToken;
+use ezdit_media::MediaEngine;
 use ezdit_model::{
     AssetId, AssetMetadata, Clip, ClipId, ClipKind, MediaKind, Project, ProjectAsset, ProjectId,
     Store, Track, TrackId, TrackKind, Transform,
 };
+use ezdit_storage::{Autosave, Bundle, ProjectBundle, SaveStatus, StorageError};
 use rune::edit::TextEdit;
 use rune::native_surface::{ByteFrame, ColorInfo, Format};
-use rune::tok::TextStyle;
-use rune::{AppSpec, Cx, El, KeyEvent, NativeSurface, Phase, Tx, Waker, col, row, text};
+use rune::{AppSpec, Cx, El, KeyEvent, NativeSurface, Phase, Tx, Waker, col, el};
 #[cfg(test)]
 use std::time::Instant;
 
 use crate::command_palette::{self, Command, Palette};
+use crate::dialogs;
+use crate::engines;
 use crate::icons;
+use crate::inspector;
+use crate::media::{self, MediaLibrary};
+use crate::projects::{self, ProjectMenu, ProjectSummary};
+use crate::recorder::{self, Recorder};
 use crate::shortcuts::{self, Action};
 use crate::theme::{metrics, palette};
 use crate::toasts::Toasts;
-use crate::ui::{self, Size, Variant};
+use crate::work::{self, ProjectCommand, WorkerEvent};
 use crate::{fonts, shell};
 
 /// Which panels are collapsed to rails.
@@ -35,7 +49,7 @@ pub struct Collapse {
     pub timeline: bool,
 }
 
-/// Inspector and export settings owned by the shell until real editors land.
+/// Inspector and export settings owned by the shell.
 #[derive(Clone, Debug)]
 pub struct Settings {
     /// The inspector's Advanced group is open.
@@ -130,6 +144,59 @@ pub struct App {
     pub commands: Vec<Command<App>>,
     /// The header REC control reads this.
     pub recording: bool,
+    /// Media bin backed by the media engine.
+    pub media_library: MediaLibrary,
+    /// Shared FFmpeg media engine (preview, audio, export, captions).
+    pub media_engine: Arc<MediaEngine>,
+    /// Inspector-owned UI state.
+    pub inspector_ui: inspector::InspectorUi,
+    /// Project menu state (recent list, rename draft, pending action).
+    pub project_menu_state: ProjectMenu,
+    /// Export dialog state.
+    pub export_state: dialogs::export::ExportState,
+    /// Captions dialog state.
+    pub captions_state: dialogs::captions::CaptionsState,
+    /// Voiceover dialog state.
+    pub voiceover_state: dialogs::voiceover::VoiceoverState,
+    /// Settings dialog state.
+    pub settings_state: dialogs::settings::SettingsState,
+    /// Recorder setup/countdown state.
+    pub recorder: Recorder,
+    /// Permission onboarding cards for the recorder setup.
+    pub onboarding: recorder::Onboarding,
+    /// The recorder setup modal is open.
+    pub recorder_setup_open: bool,
+    /// App-data folder (library, models, exports, settings).
+    pub app_data: PathBuf,
+
+    events_tx: Sender<WorkerEvent>,
+    events_rx: Receiver<WorkerEvent>,
+    project_commands: Option<Sender<ProjectCommand>>,
+    recorder_commands: Option<Sender<recorder::session_worker::RecorderCommand>>,
+    recorder_events_rx: Option<Receiver<recorder::session_worker::RecorderEvent>>,
+    recorder_events_tx: Sender<recorder::session_worker::RecorderEvent>,
+    audio_engine: Option<Box<ezdit_audio::PlaybackEngine>>,
+    audio_starting: bool,
+    audio_warned: bool,
+    autosave: Option<Arc<Autosave>>,
+    save_enabled: bool,
+    /// Status-bar save indicator text.
+    pub save_label: String,
+    last_project_arc: Arc<Project>,
+    last_transport_time: f64,
+    bundle_path: Arc<Mutex<PathBuf>>,
+    export_generation: u64,
+    export_cancel: CancelToken,
+    captions_generation: u64,
+    captions_cancel: Arc<AtomicBool>,
+    voiceover_stop: Option<Sender<()>>,
+    voiceover_started_at: f64,
+    pending_voiceover_take: Option<Box<work::VoiceoverTake>>,
+    telemetry_by_clip: HashMap<String, TelemetryTrack>,
+    pending_import_paths: Vec<PathBuf>,
+    import_in_flight: bool,
+    recorder_media_dir: PathBuf,
+    recorder_warnings_seen: usize,
 
     resize: Resize,
     resize_origin: f32,
@@ -138,17 +205,42 @@ pub struct App {
 
 impl App {
     /// Builds the shell with the demo project and a first preview frame.
+    ///
+    /// Workers (project library, recorder, audio device, pickers, export,
+    /// Whisper) start lazily on first use; construction only wires cheap,
+    /// in-memory state and the debounced autosave thread.
     #[must_use]
     pub fn new() -> Self {
         let project = demo_project();
         let transport = Transport::new(project.duration());
         let surface = NativeSurface::new();
-        let preview = crate::preview::Preview::new(
+        let app_data = engines::app_data_dir();
+        let media_engine = Arc::new(MediaEngine::new(ezdit_media::MediaEngineOptions::default()));
+        let mut preview = crate::preview::Preview::new(
             f64::from(project.canvas.width),
             f64::from(project.canvas.height),
         );
+        preview.set_media_engine(Arc::clone(&media_engine));
+        let settings = load_settings(&app_data);
+        let save_enabled = settings.0;
+        let shell_settings = settings.1;
+        let bundle_path = Arc::new(Mutex::new(engines::default_bundle_path(
+            &app_data, &project,
+        )));
+        let autosave = make_autosave(Arc::clone(&bundle_path));
+        let (events_tx, events_rx) = channel::<WorkerEvent>();
+        let (recorder_events_tx, recorder_events_rx) = channel();
+        let recorder = Recorder::default();
+        let onboarding = recorder::Onboarding::for_platform(recorder.platform);
+        let project_arc = Arc::new(project);
+        let mut export_state = dialogs::export::ExportState::new(
+            &project_arc.name,
+            project_arc.duration(),
+            dialogs::export::Capabilities::default(),
+        );
+        export_state.output_dir = app_data.join("exports").display().to_string();
         let mut app = Self {
-            store: Store::new(project),
+            store: Store::new((*project_arc).clone()),
             transport,
             surface,
             preview,
@@ -156,7 +248,7 @@ impl App {
             media_w: metrics::MEDIA_W,
             inspector_w: metrics::INSPECTOR_W,
             timeline_h: metrics::TIMELINE_H,
-            settings: Settings::default(),
+            settings: shell_settings,
             perf: Perf::default(),
             timeline: crate::timeline::TimelineState::new(),
             project_menu_open: false,
@@ -165,12 +257,55 @@ impl App {
             open_select: None,
             palette: Palette::new(),
             toasts: Toasts::default(),
-            commands: commands(),
+            commands: Vec::new(),
             recording: false,
+            media_library: build_media_library(&project_arc, None),
+            media_engine,
+            inspector_ui: inspector::InspectorUi::new(),
+            project_menu_state: ProjectMenu::default(),
+            export_state,
+            captions_state: dialogs::captions::CaptionsState::new(None, 0, None),
+            voiceover_state: dialogs::voiceover::VoiceoverState::new(),
+            settings_state: dialogs::settings::SettingsState::default(),
+            recorder,
+            onboarding,
+            recorder_setup_open: false,
+            app_data: app_data.clone(),
+            events_tx,
+            events_rx,
+            project_commands: None,
+            recorder_commands: None,
+            recorder_events_rx: Some(recorder_events_rx),
+            recorder_events_tx,
+            audio_engine: None,
+            audio_starting: false,
+            audio_warned: false,
+            autosave,
+            save_enabled,
+            save_label: "Saved locally".to_string(),
+            last_project_arc: Arc::clone(&project_arc),
+            last_transport_time: 0.0,
+            bundle_path,
+            export_generation: 0,
+            export_cancel: CancelToken::new(),
+            captions_generation: 0,
+            captions_cancel: Arc::new(AtomicBool::new(false)),
+            voiceover_stop: None,
+            voiceover_started_at: 0.0,
+            pending_voiceover_take: None,
+            telemetry_by_clip: HashMap::new(),
+            pending_import_paths: Vec::new(),
+            import_in_flight: false,
+            recorder_media_dir: app_data.join("recordings"),
+            recorder_warnings_seen: 0,
             resize: Resize::None,
             resize_origin: 0.0,
             last_clock: 0.0,
         };
+        app.last_project_arc = app.store.project_arc();
+        app.commands = commands();
+        app.refresh_captions_summary();
+        app.sync_settings_state_from_app();
         if let Err(error) = push_demo_frame(&app.surface) {
             tracing::error!(%error, "could not upload the preview placeholder");
             app.toasts.error("Preview unavailable", Some(error), 0.0);
@@ -197,9 +332,23 @@ impl App {
         self.collapse.timeline = !self.collapse.timeline;
     }
 
-    /// Opens the export dialog.
+    /// Opens the export dialog and probes this machine's encoders.
     pub fn open_export(&mut self) {
         self.export_open = true;
+        self.export_state.duration = self.store.project().duration();
+        self.export_state.open();
+        self.export_generation = self.export_generation.wrapping_add(1);
+        let generation = self.export_generation;
+        let (width, height) = self.export_state.size();
+        let options = ezdit_export::CapabilityOptions {
+            width: Some(width),
+            height: Some(height),
+            fps: Some(f64::from(self.export_state.preset.fps())),
+            format: Some(ezdit_export::ExportFormat::Mp4),
+            quality: Some(export_quality(self.export_state.quality)),
+            ..Default::default()
+        };
+        work::spawn_export_probe(self.events_tx.clone(), generation, options);
     }
 
     /// Opens the shortcut cheatsheet.
@@ -207,26 +356,253 @@ impl App {
         self.cheatsheet_open = true;
     }
 
-    /// Toggles the project dropdown.
-    pub fn toggle_project_menu(&mut self) {
-        self.project_menu_open = !self.project_menu_open;
+    /// Opens the captions dialog with a fresh audio/model summary.
+    pub fn open_captions_dialog(&mut self) {
+        self.refresh_captions_summary();
+        self.captions_state.open();
+        work::spawn_captions_model_status(self.events_tx.clone(), self.models_root());
     }
 
-    /// Toggles the demo recording state (capture lands in T2).
-    pub fn toggle_recording(&mut self) {
-        self.recording = !self.recording;
-        let now = self.last_clock;
-        if self.recording {
-            self.toasts.warning(
-                "Recording",
-                Some("Screen and audio capture arrive with T2.".to_string()),
-                now,
+    /// Opens the voiceover dialog.
+    pub fn open_voiceover(&mut self) {
+        self.voiceover_state.open();
+    }
+
+    /// Opens the settings dialog synced from the live shell settings.
+    pub fn open_settings_dialog(&mut self) {
+        self.sync_settings_state_from_app();
+        self.settings_state.open();
+    }
+
+    fn models_root(&self) -> PathBuf {
+        self.app_data.join("models")
+    }
+
+    fn refresh_captions_summary(&mut self) {
+        let project = self.store.project();
+        let summary = crate::flows::captions::audible_span(project).map(|(start, end)| {
+            dialogs::captions::AudioSummary {
+                clips: ezdit_audio::plan_mixdown(project).segments.len(),
+                duration: (end - start).max(0.0),
+            }
+        });
+        self.captions_state.summary = summary;
+        self.captions_state.existing = project.captions.len();
+    }
+
+    fn sync_settings_state_from_app(&mut self) {
+        let preferences = &mut self.settings_state.preferences;
+        preferences.autosave = self.save_enabled;
+        preferences.safe_margins = self.settings.safe_margins;
+        preferences.motion_blur = self.settings.motion_blur;
+        preferences.burn_captions = self.settings.burn_captions;
+        preferences.quality = self.settings.quality;
+    }
+
+    fn apply_settings_preferences(&mut self) {
+        let preferences = self.settings_state.preferences;
+        self.save_enabled = preferences.autosave;
+        self.settings.safe_margins = preferences.safe_margins;
+        self.settings.motion_blur = preferences.motion_blur;
+        self.settings.burn_captions = preferences.burn_captions;
+        self.settings.quality = preferences.quality;
+        persist_settings(&self.app_data, &preferences);
+    }
+
+    /// Toggles the project dropdown, starting the library worker on first use.
+    pub fn toggle_project_menu(&mut self) {
+        if self.project_menu_state.open {
+            self.project_menu_state.close();
+            self.project_menu_open = false;
+            return;
+        }
+        self.ensure_project_worker();
+        let current_id = self.store.project().id.clone();
+        let mut recent = self.project_menu_state.recent.clone();
+        if !recent.iter().any(|entry| entry.id == current_id) {
+            recent.insert(
+                0,
+                ProjectSummary {
+                    id: current_id.clone(),
+                    name: self.store.project().name.clone(),
+                    path: self.bundle_path(),
+                    updated_at: self.store.project().updated_at.clone(),
+                },
             );
+        }
+        self.project_menu_state.open_with(recent, Some(current_id));
+        self.project_menu_open = true;
+    }
+
+    fn bundle_path(&self) -> PathBuf {
+        self.bundle_path
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    fn set_bundle_path(&self, path: PathBuf) {
+        if let Ok(mut guard) = self.bundle_path.lock() {
+            *guard = path;
+        }
+    }
+
+    fn ensure_project_worker(&mut self) {
+        if self.project_commands.is_some() {
+            return;
+        }
+        let sender = work::spawn_project_worker(
+            self.app_data.clone(),
+            engines::projects_root(&self.app_data),
+            self.events_tx.clone(),
+        );
+        let _ = sender.send(ProjectCommand::Ensure(Box::new(
+            self.store.project().clone(),
+        )));
+        self.project_commands = Some(sender);
+    }
+
+    fn send_project_command(&mut self, command: ProjectCommand) {
+        self.ensure_project_worker();
+        if let Some(sender) = &self.project_commands {
+            let _ = sender.send(command);
+        }
+    }
+
+    /// Opens the recorder setup (or stops the active take).
+    pub fn toggle_recording(&mut self) {
+        if self.recorder.is_active() {
+            self.handle_recorder_msg(recorder::Msg::Stop);
         } else {
-            self.toasts.info(
-                "Recording stopped",
-                Some("Capture is not wired yet.".to_string()),
-                now,
+            self.open_recorder_setup();
+        }
+    }
+
+    /// Opens the recorder setup modal and refreshes capture sources.
+    pub fn open_recorder_setup(&mut self) {
+        self.recorder_setup_open = true;
+        self.onboarding = recorder::Onboarding::for_platform(self.recorder.platform);
+        self.ensure_recorder_worker();
+        self.send_recorder(recorder::session_worker::RecorderCommand::RefreshSources);
+    }
+
+    fn ensure_recorder_worker(&mut self) {
+        if self.recorder_commands.is_some() {
+            return;
+        }
+        let Some(events_rx) = self.recorder_events_rx.take() else {
+            return;
+        };
+        let (commands_tx, commands_rx) = channel();
+        let events_tx = self.recorder_events_tx.clone();
+        if std::thread::Builder::new()
+            .name("ezdit-recorder".to_owned())
+            .spawn(move || recorder::session_worker::run(commands_rx, events_tx))
+            .is_err()
+        {
+            self.toasts.error(
+                "Recorder unavailable",
+                Some("The recording thread could not start.".to_string()),
+                self.last_clock,
+            );
+            self.recorder_events_rx = Some(events_rx);
+            return;
+        }
+        self.recorder_commands = Some(commands_tx);
+        // Keep the receiver reachable for poll drains.
+        self.recorder_events_rx = Some(events_rx);
+    }
+
+    fn send_recorder(&mut self, command: recorder::session_worker::RecorderCommand) {
+        self.ensure_recorder_worker();
+        if let Some(sender) = &self.recorder_commands {
+            let _ = sender.send(command);
+        }
+    }
+
+    /// Routes one recorder UI message: local state first, session second.
+    pub fn handle_recorder_msg(&mut self, msg: recorder::Msg) {
+        use recorder::session_worker::RecorderCommand;
+        match &msg {
+            recorder::Msg::Start => {
+                self.recorder.apply(msg);
+                self.recorder_setup_open = false;
+                let options = self.recorder.recording_options();
+                let media_dir = self.bundle_media_dir();
+                self.recorder_media_dir = media_dir.clone();
+                self.send_recorder(RecorderCommand::Start {
+                    options: Box::new(options),
+                    media_dir,
+                });
+                self.recording = true;
+            }
+            recorder::Msg::TogglePause => {
+                self.recorder.apply(msg);
+                self.send_recorder(RecorderCommand::TogglePause);
+            }
+            recorder::Msg::Stop => {
+                self.recorder.apply(msg);
+                self.send_recorder(RecorderCommand::Stop);
+            }
+            recorder::Msg::Cancel => {
+                self.recorder.apply(msg);
+                self.recorder_setup_open = false;
+                self.recording = false;
+                self.send_recorder(RecorderCommand::Cancel);
+            }
+            recorder::Msg::RefreshSources => {
+                self.recorder.apply(msg);
+                self.send_recorder(RecorderCommand::RefreshSources);
+            }
+            _ => self.recorder.apply(msg),
+        }
+    }
+
+    fn bundle_media_dir(&self) -> PathBuf {
+        let bundle = self.bundle_path();
+        if bundle.as_os_str().is_empty() {
+            self.app_data.join("recordings")
+        } else {
+            bundle.join("media")
+        }
+    }
+
+    /// Plays or pauses, starting the audio engine on first play.
+    pub fn toggle_play(&mut self) {
+        self.transport.toggle();
+        if self.transport.is_playing() {
+            if let Some(engine) = &self.audio_engine {
+                engine.set_project(self.store.project_arc());
+                engine.seek(self.transport.time());
+                engine.play();
+            } else if !self.audio_starting {
+                self.audio_starting = true;
+                work::spawn_audio_engine(self.events_tx.clone(), Arc::clone(&self.media_engine));
+            }
+        } else if let Some(engine) = &self.audio_engine {
+            engine.pause();
+        }
+    }
+
+    /// Flushes autosave now (background thread; the result toasts in poll).
+    pub fn save_now(&mut self) {
+        let Some(autosave) = self.autosave.clone() else {
+            self.toast_info("Saved locally", "Autosave is on.");
+            return;
+        };
+        let events = self.events_tx.clone();
+        if std::thread::Builder::new()
+            .name("ezdit-save-flush".to_owned())
+            .spawn(move || {
+                let result = autosave.flush().map_err(|error| error.to_string());
+                let _ = events.send(WorkerEvent::SaveFlushed(result));
+            })
+            .is_err()
+        {
+            self.toasts.error(
+                "Save failed",
+                Some("The save thread could not start.".to_string()),
+                self.last_clock,
             );
         }
     }
@@ -245,12 +621,17 @@ impl App {
         }
     }
 
-    /// Media import lands with the media library task; say so instead of failing silently.
+    /// Requests the native media picker; `poll` runs it on a worker thread.
     pub fn import_media(&mut self) {
-        self.dev_toast(
-            "Import media",
-            "The media library and file picker land in T3.5; the shell is ready for them.",
-        );
+        self.collapse.media = false;
+        self.media_library.request_import();
+    }
+
+    /// Queues OS-dropped files for background probe + import.
+    pub fn queue_import_paths(&mut self, paths: Vec<PathBuf>) {
+        self.collapse.media = false;
+        self.media_library.set_dragging(false);
+        self.pending_import_paths.extend(paths);
     }
 
     /// Shows an informational toast at the current clock. An empty body shows the title only.
@@ -261,10 +642,693 @@ impl App {
             .info(title, (!body.is_empty()).then_some(body), now);
     }
 
-    fn dev_toast(&mut self, title: impl Into<String>, body: impl Into<String>) {
-        let title = title.into();
-        tracing::info!(title = %title, "shell action not wired yet");
-        self.toast_info(title, body);
+    pub(crate) fn toast_error(&mut self, title: impl Into<String>, body: impl Into<String>) {
+        let now = self.last_clock;
+        self.toasts.error(title, Some(body.into()), now);
+    }
+
+    /// Places media-batch assets on the timeline as one undo entry.
+    ///
+    /// Upserts the project asset records, inserts clips at the playhead
+    /// (creating tracks when the playhead lane is busy) and selects the
+    /// first placed clip. Returns how many clips landed.
+    fn place_media(
+        &mut self,
+        items: Vec<(ProjectAsset, ezdit_editor::placement::PlacementAsset)>,
+        label: &'static str,
+    ) -> usize {
+        if items.is_empty() {
+            return 0;
+        }
+        let mut next = (*self.store.project_arc()).clone();
+        let assets = next.assets.get_or_insert_with(Vec::new);
+        for (project_asset, _) in &items {
+            if let Some(existing) = assets.iter_mut().find(|entry| entry.id == project_asset.id) {
+                *existing = project_asset.clone();
+            } else {
+                assets.push(project_asset.clone());
+            }
+        }
+        let placements: Vec<ezdit_editor::placement::PlacementAsset> =
+            items.into_iter().map(|(_, placement)| placement).collect();
+        let at = self.transport.time();
+        let placed = ezdit_editor::placement::insert_media_assets(
+            &next,
+            &placements,
+            &ezdit_editor::placement::PlacementOptions {
+                at,
+                canvas: next.canvas,
+                track_id: None,
+            },
+        );
+        let count = placed.clips.len();
+        if placed.project != *self.store.project() {
+            let project = placed.project;
+            self.store.execute(
+                label,
+                Box::new(move |current| {
+                    if *current == project {
+                        return false;
+                    }
+                    *current = project;
+                    true
+                }),
+            );
+        }
+        if let Some(first) = placed.clips.first() {
+            self.store.select_clip(Some(first.clip_id.clone()));
+        }
+        count
+    }
+
+    /// Inserts the media bin's selected asset at the playhead (one undo entry).
+    pub fn insert_selected_media_asset(&mut self) {
+        let Some(selected) = self.media_library.selected_asset().cloned() else {
+            self.toast_info("Nothing selected", "Pick a media file first.");
+            return;
+        };
+        let project = self.store.project();
+        if let Some(clip_id) =
+            ezdit_editor::placement::find_clip_id_for_media(project, &selected.id)
+        {
+            self.store.select_clip(Some(clip_id));
+            self.toast_info("Already on the timeline", "That media is already placed.");
+            return;
+        }
+        let Some(project_asset) = project
+            .assets
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|asset| asset.id == selected.id)
+            .cloned()
+        else {
+            self.toast_error(
+                "Could not insert",
+                "That media is not part of this project anymore.",
+            );
+            return;
+        };
+        let placement = placement_for_asset(&selected, &project_asset);
+        let name = selected.name.clone();
+        let placed = self.place_media(vec![(project_asset, placement)], "Insert media");
+        if placed > 0 {
+            self.toast_info("Inserted", format!("{name} is on the timeline."));
+        } else {
+            self.toast_error("Could not insert", "There was no room for that clip.");
+        }
+    }
+
+    /// Loads a project document from the library worker.
+    fn apply_loaded_project(&mut self, project: Project, summary: Option<ProjectSummary>) {
+        let bundle_root = summary
+            .as_ref()
+            .map(|entry| entry.path.clone())
+            .unwrap_or_else(|| self.bundle_path());
+        if let Some(entry) = &summary {
+            self.set_bundle_path(entry.path.clone());
+        }
+        let name = project.name.clone();
+        self.media_library = build_media_library(&project, Some(&bundle_root));
+        self.telemetry_by_clip.clear();
+        self.store.load_project(project);
+        self.transport.set_duration(self.store.project().duration());
+        self.transport.seek(0.0);
+        self.last_transport_time = 0.0;
+        self.preview
+            .set_media_engine(Arc::clone(&self.media_engine));
+        self.refresh_captions_summary();
+        self.register_project_assets();
+        self.toast_info("Opened project", name);
+    }
+
+    /// Registers the opened project's media files with the engine (worker).
+    fn register_project_assets(&mut self) {
+        let bundle = self.bundle_path();
+        let mut to_register = Vec::new();
+        for asset in self
+            .store
+            .project()
+            .assets
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+        {
+            let path = asset
+                .abs_path
+                .as_deref()
+                .map(PathBuf::from)
+                .or_else(|| asset.rel_path.as_deref().map(|rel| bundle.join(rel)));
+            if let Some(path) = path
+                && path.is_file()
+            {
+                to_register.push((asset.id.clone(), path, asset.metadata.clone()));
+            }
+        }
+        if !to_register.is_empty() {
+            work::spawn_register_assets(
+                self.events_tx.clone(),
+                Arc::clone(&self.media_engine),
+                to_register,
+            );
+        }
+    }
+
+    /// Starts the export worker from the dialog's current settings.
+    fn start_export(&mut self) {
+        self.export_generation = self.export_generation.wrapping_add(1);
+        let generation = self.export_generation;
+        let (width, height) = self.export_state.size();
+        let filename = self.export_state.filename.text.trim().to_owned();
+        let filename = if filename.is_empty() {
+            dialogs::export::default_filename(&self.store.project().name)
+        } else {
+            filename
+        };
+        let settings = ezdit_export::ExportSettings {
+            width: Some(width),
+            height: Some(height),
+            fps: Some(f64::from(self.export_state.preset.fps())),
+            format: Some(ezdit_export::ExportFormat::Mp4),
+            quality: Some(export_quality(self.export_state.quality)),
+            hardware_acceleration: Some(ezdit_export::ExportHardwarePreference::Auto),
+            filename: Some(filename.clone()),
+            target: Some(ezdit_export::ExportTarget::File {
+                path: PathBuf::from(self.export_state.output_path()),
+            }),
+            ..Default::default()
+        };
+        work::spawn_export(
+            self.events_tx.clone(),
+            generation,
+            Arc::clone(&self.media_engine),
+            self.store.project().clone(),
+            settings,
+            self.export_cancel.clone(),
+        );
+    }
+
+    /// Inserts the reviewed voiceover take as one undo entry.
+    fn confirm_voiceover(&mut self) {
+        let Some(take) = self.pending_voiceover_take.take() else {
+            self.toast_error(
+                "No take yet",
+                "Record a take first, then choose Use voiceover.",
+            );
+            return;
+        };
+        let name = self.voiceover_state.take_name();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0);
+        let asset_id = AssetId::from(format!("voiceover-{stamp}"));
+        let metadata = AssetMetadata {
+            kind: MediaKind::Audio,
+            duration: take.duration,
+            width: 0,
+            height: 0,
+            fps: None,
+            video_codec: None,
+            audio_codec: Some("pcm_f32le".to_owned()),
+            has_video: false,
+            has_audio: true,
+            rotation: 0,
+            sample_rate: Some(take.sample_rate),
+            channels: Some(u32::from(take.channels)),
+            bitrate: None,
+            file_size: take.bytes,
+            mime_type: "audio/wav".to_owned(),
+        };
+        let project_asset = ProjectAsset {
+            id: asset_id.clone(),
+            name: format!("{name}.wav"),
+            rel_path: None,
+            abs_path: Some(take.path.to_string_lossy().into_owned()),
+            fingerprint: ezdit_storage::fingerprint_file(&take.path).unwrap_or_default(),
+            metadata: metadata.clone(),
+            extra: Default::default(),
+        };
+        let bin = media::BinAsset {
+            id: asset_id.clone(),
+            name: name.clone(),
+            kind: MediaKind::Audio,
+            duration: take.duration,
+            width: 0,
+            height: 0,
+            has_audio: true,
+            file_size: take.bytes,
+            path: Some(take.path.clone()),
+            missing: false,
+            source: media::AssetSource::Voiceover,
+        };
+        let placement = ezdit_editor::placement::PlacementAsset {
+            id: asset_id.clone(),
+            name: name.clone(),
+            kind: MediaKind::Audio,
+            clip_kind: Some(ClipKind::Audio),
+            duration: (take.duration > 0.0).then_some(take.duration),
+            width: None,
+            height: None,
+        };
+        self.media_library.assets.retain(|asset| asset.id != bin.id);
+        self.media_library.assets.push(bin);
+        self.media_library.status = media::LibraryStatus::Ready;
+        work::spawn_register_assets(
+            self.events_tx.clone(),
+            Arc::clone(&self.media_engine),
+            vec![(asset_id, take.path.clone(), metadata)],
+        );
+        let placed = self.place_media(vec![(project_asset, placement)], "Add voiceover");
+        self.voiceover_state.open = false;
+        if placed > 0 {
+            self.toasts
+                .success("Voiceover added", Some(name), self.last_clock);
+        } else {
+            self.toast_error(
+                "Could not add voiceover",
+                "There was no room for that clip.",
+            );
+        }
+    }
+
+    /// Applies one worker event. Called only from `poll`.
+    fn handle_worker_event(&mut self, event: WorkerEvent) {
+        use dialogs::captions::Failure as CaptionsFailure;
+        match event {
+            WorkerEvent::Imported {
+                imported,
+                skipped,
+                error,
+            } => {
+                self.import_in_flight = false;
+                let mut items = Vec::new();
+                for media in &imported {
+                    self.media_library
+                        .assets
+                        .retain(|asset| asset.id != media.bin.id);
+                    self.media_library.assets.push(media.bin.clone());
+                    items.push((
+                        media.project_asset.clone(),
+                        placement_for_asset(&media.bin, &media.project_asset),
+                    ));
+                }
+                self.media_library.status = if self.media_library.assets.is_empty() {
+                    media::LibraryStatus::Empty
+                } else {
+                    media::LibraryStatus::Ready
+                };
+                if let Some(first) = imported.first() {
+                    self.media_library.select(Some(first.bin.id.clone()));
+                }
+                let placed = self.place_media(items, "Import media");
+                if placed > 0 {
+                    self.toasts.success(
+                        "Media imported",
+                        Some(format!(
+                            "{placed} clip{} on the timeline.",
+                            if placed == 1 { "" } else { "s" }
+                        )),
+                        self.last_clock,
+                    );
+                }
+                if skipped > 0 {
+                    self.toasts.warning(
+                        "Some files skipped",
+                        Some(format!(
+                            "{skipped} unsupported file{} skipped.",
+                            if skipped == 1 { "" } else { "s" }
+                        )),
+                        self.last_clock,
+                    );
+                }
+                if let Some(error) = error {
+                    self.toasts
+                        .error("Import failed", Some(error), self.last_clock);
+                }
+            }
+            WorkerEvent::AssetsRegistered(count) => {
+                tracing::info!(count, "project media registered with the engine");
+            }
+            WorkerEvent::ProjectList(list) => {
+                if let Some(current) = list
+                    .iter()
+                    .find(|entry| entry.id == self.store.project().id)
+                {
+                    self.set_bundle_path(current.path.clone());
+                }
+                let current = self.project_menu_state.current.clone();
+                self.project_menu_state.set_recent(list, current);
+            }
+            WorkerEvent::ProjectLoaded { project, summary } => {
+                self.apply_loaded_project(*project, summary);
+                self.send_project_command(ProjectCommand::List);
+            }
+            WorkerEvent::ProjectRenamed(summary) => {
+                let is_current = summary.id == self.store.project().id;
+                let name = summary.name.clone();
+                self.project_menu_state.renamed(summary);
+                if is_current {
+                    self.store.execute(
+                        "Rename project",
+                        Box::new(move |project| {
+                            if project.name == name {
+                                return false;
+                            }
+                            project.name = name;
+                            true
+                        }),
+                    );
+                }
+            }
+            WorkerEvent::ProjectDeleted(id) => {
+                self.project_menu_state.deleted(&id);
+                if id == self.store.project().id {
+                    let next = self
+                        .project_menu_state
+                        .recent
+                        .first()
+                        .map(|entry| entry.id.clone());
+                    match next {
+                        Some(next_id) => self.send_project_command(ProjectCommand::Action(
+                            projects::ProjectAction::Open(next_id),
+                        )),
+                        None => self.send_project_command(ProjectCommand::Action(
+                            projects::ProjectAction::New,
+                        )),
+                    }
+                }
+            }
+            WorkerEvent::ProjectError(message) => {
+                self.project_menu_state.error = Some(message.clone());
+                self.project_menu_state.busy = false;
+                self.toasts.error("Project", Some(message), self.last_clock);
+            }
+            WorkerEvent::ExportCapabilitiesReady {
+                generation,
+                capabilities,
+            } => {
+                if generation == self.export_generation {
+                    self.export_state.capabilities = capabilities;
+                    if !capabilities.supports(self.export_state.codec) {
+                        self.export_state.codec = capabilities.preferred();
+                    }
+                }
+            }
+            WorkerEvent::ExportProgress {
+                generation,
+                ratio,
+                eta,
+                done,
+            } => {
+                if generation == self.export_generation {
+                    self.export_state
+                        .apply(dialogs::export::Msg::Tick { ratio, eta, done });
+                }
+            }
+            WorkerEvent::ExportDone {
+                generation,
+                summary,
+            } => {
+                if generation == self.export_generation {
+                    let filename = summary.filename.clone();
+                    self.export_state
+                        .apply(dialogs::export::Msg::Complete(summary));
+                    self.toasts
+                        .success("Export complete", Some(filename), self.last_clock);
+                }
+            }
+            WorkerEvent::ExportFailed {
+                generation,
+                message,
+            } => {
+                if generation == self.export_generation
+                    && self.export_state.phase == dialogs::export::Phase::Exporting
+                {
+                    self.export_state
+                        .apply(dialogs::export::Msg::Fail(message.clone()));
+                    self.toasts
+                        .error("Export failed", Some(message), self.last_clock);
+                }
+            }
+            WorkerEvent::ExportDirChosen(Some(dir)) => {
+                self.export_state.output_dir = dir.display().to_string();
+            }
+            WorkerEvent::ExportDirChosen(None) => {}
+            WorkerEvent::CaptionsModelStatus(status) => {
+                self.captions_state.status = Some(status);
+            }
+            WorkerEvent::CaptionsInstallProgress {
+                generation,
+                progress,
+            } => {
+                if generation == self.captions_generation {
+                    let ratio = progress.ratio;
+                    let message = progress.message.clone();
+                    self.captions_state.tick_install(progress);
+                    if self.captions_state.phase == dialogs::captions::Phase::Working {
+                        self.captions_state.tick(ratio, message);
+                    }
+                }
+            }
+            WorkerEvent::CaptionsInstalled { generation, bytes } => {
+                if generation == self.captions_generation {
+                    self.captions_state.installed(bytes);
+                    if self.captions_state.phase == dialogs::captions::Phase::Installing {
+                        self.captions_state.reset();
+                    }
+                    self.toasts.success(
+                        "Caption model ready",
+                        Some("Whisper works offline from now on.".to_owned()),
+                        self.last_clock,
+                    );
+                }
+            }
+            WorkerEvent::CaptionsProgress {
+                generation,
+                ratio,
+                message,
+            } => {
+                if generation == self.captions_generation {
+                    self.captions_state.tick(ratio, message);
+                }
+            }
+            WorkerEvent::CaptionsDone {
+                generation,
+                generated,
+            } => {
+                if generation == self.captions_generation {
+                    let count = generated.captions.len();
+                    let words = generated.words();
+                    let duration = generated.duration;
+                    let language = generated
+                        .transcript
+                        .language
+                        .clone()
+                        .unwrap_or_else(|| "auto".to_owned());
+                    crate::flows::captions::apply_to_store(
+                        &mut self.store,
+                        generated.captions.clone(),
+                    );
+                    self.captions_state.complete(dialogs::captions::Result {
+                        count,
+                        words,
+                        duration,
+                        language,
+                        warnings: Vec::new(),
+                    });
+                    self.refresh_captions_summary();
+                    self.toasts.success(
+                        "Captions ready",
+                        Some(format!(
+                            "{count} caption{} added.",
+                            if count == 1 { "" } else { "s" }
+                        )),
+                        self.last_clock,
+                    );
+                }
+            }
+            WorkerEvent::CaptionsFailed {
+                generation,
+                message,
+                at_install,
+            } => {
+                if generation == self.captions_generation {
+                    let failure = if at_install {
+                        CaptionsFailure::Install
+                    } else {
+                        CaptionsFailure::Generate
+                    };
+                    self.captions_state.fail(message.clone(), failure);
+                    self.captions_state.status =
+                        Some(dialogs::model_status::ModelStatus::missing(147_951_465));
+                    if !at_install {
+                        // Keep the ready cache state if the model was fine.
+                        work::spawn_captions_model_status(
+                            self.events_tx.clone(),
+                            self.models_root(),
+                        );
+                    }
+                    self.toasts
+                        .error("Captions failed", Some(message), self.last_clock);
+                }
+            }
+            WorkerEvent::VoiceoverStarted => {
+                self.voiceover_started_at = self.last_clock;
+                if self.voiceover_state.phase != dialogs::voiceover::Phase::Recording {
+                    self.voiceover_state.recording();
+                }
+            }
+            WorkerEvent::VoiceoverStopped(take) => {
+                self.voiceover_stop = None;
+                if self.voiceover_state.open {
+                    self.voiceover_state.stop();
+                    self.voiceover_state.take = Some(dialogs::voiceover::Take {
+                        duration: take.duration,
+                        bytes: take.bytes,
+                    });
+                    self.pending_voiceover_take = Some(take);
+                }
+            }
+            WorkerEvent::VoiceoverFailed(message) => {
+                self.voiceover_stop = None;
+                self.voiceover_state.mic_error(message.clone());
+                self.toasts
+                    .error("Voiceover", Some(message), self.last_clock);
+            }
+            WorkerEvent::SaveFlushed(Ok(())) => {
+                self.toast_info("Saved locally", "");
+            }
+            WorkerEvent::SaveFlushed(Err(message)) => {
+                self.toasts
+                    .error("Save failed", Some(message), self.last_clock);
+            }
+            WorkerEvent::AudioEngineReady { engine, error } => {
+                self.audio_starting = false;
+                match engine {
+                    Some(engine) => {
+                        engine.attach_transport(self.transport.clone());
+                        engine.set_project(self.store.project_arc());
+                        if self.transport.is_playing() {
+                            engine.play();
+                        }
+                        self.audio_engine = Some(engine);
+                    }
+                    None => {
+                        if !self.audio_warned {
+                            self.audio_warned = true;
+                            self.toasts
+                                .warning("Audio unavailable", error, self.last_clock);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Applies one recorder-session event. Called only from `poll`.
+    fn handle_recorder_event(&mut self, event: recorder::session_worker::RecorderEvent) {
+        use recorder::session_worker::RecorderEvent;
+        match event {
+            RecorderEvent::Catalog { surfaces, devices } => {
+                self.recorder.apply(recorder::Msg::SetSurfaces(surfaces));
+                self.recorder.apply(recorder::Msg::SetDevices(devices));
+            }
+            RecorderEvent::Snapshot(snapshot) => {
+                if snapshot.warnings.len() > self.recorder_warnings_seen {
+                    if let Some(warning) = snapshot.warnings.last() {
+                        self.toasts
+                            .warning("Recording", Some(warning.clone()), self.last_clock);
+                    }
+                    self.recorder_warnings_seen = snapshot.warnings.len();
+                }
+                self.recorder.apply(recorder::Msg::SetPhase(snapshot.phase));
+                self.recorder.apply(recorder::Msg::Tick {
+                    elapsed: snapshot.elapsed,
+                    countdown: snapshot.countdown,
+                });
+                self.recording = self.recorder.is_active();
+            }
+            RecorderEvent::Finished(result) => {
+                self.recording = false;
+                self.recorder_warnings_seen = 0;
+                let saved = recorder::SavedTake::from_result(&result);
+                let media_dir = self.recorder_media_dir.clone();
+                let take = crate::media::recording_import::import_recording(&result, |asset| {
+                    let path = media_dir.join(&asset.file_name);
+                    if path.is_file() {
+                        crate::media::recording_import::TakeFile::Ready {
+                            fingerprint: ezdit_storage::fingerprint_file(&path).unwrap_or_default(),
+                            path,
+                        }
+                    } else {
+                        crate::media::recording_import::TakeFile::Missing
+                    }
+                });
+                let options = crate::flows::recording::RecordingFlowOptions {
+                    at: self.transport.time(),
+                    canvas: self.store.project().canvas,
+                    auto_edit: crate::flows::recording::AutoEditOptions {
+                        auto_zoom: self.recorder.preferences.auto_zoom,
+                        keystrokes: self.recorder.preferences.keys.overlay,
+                        sfx: self.recorder.preferences.keys.sfx,
+                        ..Default::default()
+                    },
+                };
+                let flow =
+                    crate::flows::recording::commit_recording(&mut self.store, &take, &options);
+                // Bin cards + engine registration for the landed sources.
+                let mut registrations = Vec::new();
+                for source in &take.ready {
+                    self.media_library
+                        .assets
+                        .retain(|asset| asset.id != source.asset_id());
+                    self.media_library.assets.push(source.to_bin_asset());
+                    registrations.push((
+                        source.asset_id(),
+                        source.path.clone(),
+                        source.to_project_asset().metadata,
+                    ));
+                }
+                if !registrations.is_empty() {
+                    self.media_library.status = media::LibraryStatus::Ready;
+                    work::spawn_register_assets(
+                        self.events_tx.clone(),
+                        Arc::clone(&self.media_engine),
+                        registrations,
+                    );
+                }
+                if let Some(screen_clip) = &flow.screen_clip_id {
+                    self.telemetry_by_clip
+                        .insert(screen_clip.as_str().to_owned(), take.telemetry.clone());
+                }
+                self.recorder.apply(recorder::Msg::Saved(saved));
+                if let Some(warning) = &flow.warning {
+                    self.toasts
+                        .warning("Recording saved", Some(warning.clone()), self.last_clock);
+                } else {
+                    self.toasts.success(
+                        "Recording added",
+                        Some(format!(
+                            "{} clips · {} zooms · {} keys",
+                            flow.clips.len(),
+                            flow.auto_zoom_added,
+                            flow.keystrokes_added
+                        )),
+                        self.last_clock,
+                    );
+                    if let Some(notice) = &flow.notice {
+                        self.toast_info("Auto-edit", notice.clone());
+                    }
+                }
+            }
+            RecorderEvent::Failed(message) => {
+                self.recording = false;
+                self.recorder.apply(recorder::Msg::Error(message.clone()));
+                self.toasts
+                    .error("Recording failed", Some(message), self.last_clock);
+            }
+        }
     }
 
     /// Starts or continues a panel resize gesture.
@@ -333,6 +1397,136 @@ impl Default for App {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Host adapters: the shell's panels bind to this one App state.
+
+impl inspector::Host for App {
+    fn project(&self) -> &Project {
+        self.store.project()
+    }
+
+    fn project_arc(&self) -> Arc<Project> {
+        self.store.project_arc()
+    }
+
+    fn playhead(&self) -> f64 {
+        self.transport.time()
+    }
+
+    fn selected_clip(&self) -> Option<ClipId> {
+        self.store.selected_clip().cloned()
+    }
+
+    fn ui(&self) -> &inspector::InspectorUi {
+        &self.inspector_ui
+    }
+
+    fn ui_mut(&mut self) -> &mut inspector::InspectorUi {
+        &mut self.inspector_ui
+    }
+
+    fn commit(&mut self, label: &'static str, next: Arc<Project>) {
+        if Arc::ptr_eq(&self.store.project_arc(), &next) {
+            return;
+        }
+        let next_project = (*next).clone();
+        self.store.execute(
+            label,
+            Box::new(move |project| {
+                if *project == next_project {
+                    return false;
+                }
+                *project = next_project;
+                true
+            }),
+        );
+    }
+
+    fn begin_gesture(&mut self, label: &'static str) {
+        self.store.begin_transaction(label);
+    }
+
+    fn end_gesture(&mut self) {
+        self.store.commit_transaction();
+    }
+
+    fn can_regenerate_auto_edit(&self, clip: &ClipId) -> bool {
+        self.telemetry_by_clip.contains_key(clip.as_str())
+    }
+
+    fn regenerate_auto_edit(&mut self, clip: &ClipId) {
+        let Some(telemetry) = self.telemetry_by_clip.get(clip.as_str()).cloned() else {
+            self.toast_info(
+                "No recording telemetry",
+                "Record this clip with ezdit to regenerate from its input.",
+            );
+            return;
+        };
+        let result = crate::flows::recording::commit_regenerated_auto_edit(
+            &mut self.store,
+            clip,
+            &telemetry,
+            &crate::flows::recording::AutoEditOptions::default(),
+        );
+        if let Some(warning) = &result.warning {
+            self.toasts
+                .warning("Auto-edit", Some(warning.clone()), self.last_clock);
+        } else if let Some(notice) = &result.notice {
+            self.toast_info("Auto-edit", notice.clone());
+        } else {
+            self.toasts.success(
+                "Auto-edit regenerated",
+                Some(format!(
+                    "{} zooms · {} keys · {} click SFX",
+                    result.auto_zoom_added, result.keystrokes_added, result.sfx_clicks
+                )),
+                self.last_clock,
+            );
+        }
+    }
+
+    fn open_captions(&mut self) {
+        self.open_captions_dialog();
+    }
+}
+
+impl media::MediaHost for App {
+    fn media(&self) -> &MediaLibrary {
+        &self.media_library
+    }
+
+    fn media_mut(&mut self) -> &mut MediaLibrary {
+        &mut self.media_library
+    }
+
+    fn close_relink(&mut self) {
+        self.media_library.close_relink();
+    }
+
+    fn insert_selected_media(&mut self) {
+        self.insert_selected_media_asset();
+    }
+}
+
+impl projects::ProjectHost for App {
+    fn menu(&self) -> &ProjectMenu {
+        &self.project_menu_state
+    }
+
+    fn menu_mut(&mut self) -> &mut ProjectMenu {
+        &mut self.project_menu_state
+    }
+
+    fn name_edit(&mut self) -> &mut TextEdit {
+        &mut self.project_menu_state.draft
+    }
+
+    fn close_menu(&mut self) {
+        self.project_menu_state.close();
+        self.project_menu_open = false;
+    }
+}
+
 fn commands() -> Vec<Command<App>> {
     vec![
         Command {
@@ -341,7 +1535,7 @@ fn commands() -> Vec<Command<App>> {
             hint: "Transport",
             keys: "Space".to_string(),
             glyph: &icons::Play,
-            run: |s| s.transport.toggle(),
+            run: |s| s.toggle_play(),
         },
         Command {
             id: "export",
@@ -415,6 +1609,46 @@ fn commands() -> Vec<Command<App>> {
             glyph: &icons::Redo,
             run: |s| s.redo(),
         },
+        Command {
+            id: "captions",
+            title: "Generate captions",
+            hint: "ML",
+            keys: shortcuts::label(&["Mod", "Shift", "C"]),
+            glyph: &icons::Captions,
+            run: |s| s.open_captions_dialog(),
+        },
+        Command {
+            id: "voiceover",
+            title: "Record voiceover",
+            hint: "Audio",
+            keys: shortcuts::label(&["Mod", "Shift", "V"]),
+            glyph: &icons::Mic,
+            run: |s| s.open_voiceover(),
+        },
+        Command {
+            id: "record",
+            title: "Record screen",
+            hint: "Capture",
+            keys: "REC".to_string(),
+            glyph: &icons::Video,
+            run: |s| s.open_recorder_setup(),
+        },
+        Command {
+            id: "settings",
+            title: "Settings",
+            hint: "App",
+            keys: shortcuts::label(&["Mod", ","]),
+            glyph: &icons::Settings,
+            run: |s| s.open_settings_dialog(),
+        },
+        Command {
+            id: "save",
+            title: "Save project now",
+            hint: "File",
+            keys: shortcuts::label(&["Mod", "S"]),
+            glyph: &icons::Check,
+            run: |s| s.save_now(),
+        },
     ]
 }
 
@@ -424,18 +1658,362 @@ fn dismiss_toast(app: &mut App, id: u64) {
 
 fn close_export(app: &mut App) {
     app.export_open = false;
+    app.export_state.open = false;
 }
 
 fn close_cheatsheet(app: &mut App) {
     app.cheatsheet_open = false;
 }
 
-fn close_select(app: &mut App) {
-    app.open_select = None;
-}
-
 fn close_palette(app: &mut App) {
     app.palette.close();
+}
+
+fn close_captions(app: &mut App) {
+    app.captions_state.open = false;
+}
+
+fn close_captions_language(app: &mut App) {
+    app.captions_state
+        .apply(dialogs::captions::Msg::CloseLanguage);
+}
+
+fn close_voiceover(app: &mut App) {
+    if app.voiceover_state.phase == dialogs::voiceover::Phase::Recording
+        && let Some(stop) = app.voiceover_stop.take()
+    {
+        let _ = stop.send(());
+    }
+    app.voiceover_state.open = false;
+}
+
+fn close_settings(app: &mut App) {
+    app.settings_state.open = false;
+}
+
+fn close_recorder_setup(app: &mut App) {
+    app.recorder_setup_open = false;
+}
+
+fn open_recorder_settings(app: &mut App) {
+    app.recorder.open = true;
+}
+
+fn close_recorder_settings(app: &mut App) {
+    app.recorder.open = false;
+}
+
+fn export_filename_edit(app: &mut App) -> &mut TextEdit {
+    &mut app.export_state.filename
+}
+
+fn voiceover_name_edit(app: &mut App) -> &mut TextEdit {
+    &mut app.voiceover_state.name
+}
+
+fn on_export_msg(app: &mut App, msg: dialogs::export::Msg) {
+    use dialogs::export::Msg;
+    match msg {
+        Msg::Start | Msg::Retry => {
+            app.export_state.apply(msg);
+            app.start_export();
+        }
+        Msg::Cancel => {
+            app.export_cancel.cancel();
+            app.export_generation = app.export_generation.wrapping_add(1);
+            app.export_state.apply(msg);
+            app.export_cancel = CancelToken::new();
+        }
+        Msg::ChooseOutput => {
+            app.export_state.apply(msg);
+            work::spawn_export_dir_picker(app.events_tx.clone());
+        }
+        Msg::Reveal => {
+            let path = PathBuf::from(app.export_state.output_path());
+            let done = app.export_state.phase == dialogs::export::Phase::Done;
+            let target = if done {
+                path
+            } else {
+                path.parent().map_or_else(
+                    || PathBuf::from(app.export_state.output_dir.clone()),
+                    Path::to_path_buf,
+                )
+            };
+            work::spawn_reveal(target);
+        }
+        other => app.export_state.apply(other),
+    }
+}
+
+fn on_captions_msg(app: &mut App, msg: dialogs::captions::Msg) {
+    use dialogs::captions::Msg;
+    match msg {
+        Msg::Install => {
+            app.captions_state.apply(msg);
+            app.captions_generation = app.captions_generation.wrapping_add(1);
+            let generation = app.captions_generation;
+            app.captions_cancel = Arc::new(AtomicBool::new(false));
+            work::spawn_captions_install(
+                app.events_tx.clone(),
+                generation,
+                app.models_root(),
+                Arc::clone(&app.captions_cancel),
+            );
+        }
+        Msg::Generate | Msg::Retry => {
+            app.captions_state.apply(msg);
+            app.captions_generation = app.captions_generation.wrapping_add(1);
+            let generation = app.captions_generation;
+            app.captions_cancel = Arc::new(AtomicBool::new(false));
+            let code = app.captions_state.language_code();
+            let language = (code != "auto").then(|| code.to_owned());
+            work::spawn_captions_generate(
+                app.events_tx.clone(),
+                generation,
+                app.models_root(),
+                Arc::clone(&app.media_engine),
+                app.store.project().clone(),
+                language,
+                Arc::clone(&app.captions_cancel),
+            );
+        }
+        Msg::Cancel => {
+            app.captions_cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            app.captions_generation = app.captions_generation.wrapping_add(1);
+            app.captions_state.apply(msg);
+        }
+        Msg::ClearModel => {
+            app.captions_state.apply(msg);
+            work::spawn_captions_clear(app.models_root());
+        }
+        other => app.captions_state.apply(other),
+    }
+}
+
+fn on_voiceover_msg(app: &mut App, msg: dialogs::voiceover::Msg) {
+    use dialogs::voiceover::Msg;
+    match msg {
+        Msg::Start => {
+            app.voiceover_state.apply(msg);
+            let (stop_tx, stop_rx) = channel::<()>();
+            app.voiceover_stop = Some(stop_tx);
+            let name = app.voiceover_state.take_name();
+            work::spawn_voiceover(app.events_tx.clone(), stop_rx, app.bundle_media_dir(), name);
+        }
+        Msg::Stop => {
+            app.voiceover_state.apply(msg);
+            if let Some(stop) = app.voiceover_stop.take() {
+                let _ = stop.send(());
+            }
+        }
+        Msg::Retake => {
+            if let Some(stop) = app.voiceover_stop.take() {
+                let _ = stop.send(());
+            }
+            app.pending_voiceover_take = None;
+            app.voiceover_state.apply(msg);
+        }
+        Msg::Confirm => app.confirm_voiceover(),
+    }
+}
+
+fn on_settings_msg(app: &mut App, msg: dialogs::settings::Msg) {
+    app.settings_state.apply(msg);
+    app.apply_settings_preferences();
+}
+
+fn on_recorder_msg(app: &mut App, msg: recorder::Msg) {
+    app.handle_recorder_msg(msg);
+}
+
+fn on_permission(app: &mut App, permission: recorder::Permission) {
+    let fix = permission.fix(app.recorder.platform);
+    app.toast_info(permission.title(), fix.to_owned());
+    spawn_permission_settings(permission, app.recorder.platform);
+    app.onboarding.granted(permission);
+}
+
+/// Opens the OS settings pane named by a permission card (background thread).
+fn spawn_permission_settings(permission: recorder::Permission, platform: recorder::Platform) {
+    let command = match platform {
+        recorder::Platform::MacOs => {
+            let pane = match permission {
+                recorder::Permission::Microphone => "Privacy_Microphone",
+                recorder::Permission::Camera => "Privacy_Camera",
+                recorder::Permission::Screen => "Privacy_ScreenCapture",
+                recorder::Permission::InputMonitoring => "Privacy_Accessibility",
+                recorder::Permission::SystemAudio => "Privacy_Microphone",
+            };
+            Some((
+                "open",
+                vec![format!(
+                    "x-apple.systempreferences:com.apple.preference.security?{pane}"
+                )],
+            ))
+        }
+        recorder::Platform::Windows => Some((
+            "explorer",
+            vec![
+                match permission {
+                    recorder::Permission::Microphone | recorder::Permission::SystemAudio => {
+                        "ms-settings:privacy-microphone"
+                    }
+                    recorder::Permission::Camera => "ms-settings:privacy-webcam",
+                    _ => "ms-settings:privacy",
+                }
+                .to_owned(),
+            ],
+        )),
+        recorder::Platform::LinuxX11 | recorder::Platform::LinuxWayland => {
+            Some(("gnome-control-center", vec!["sound".to_owned()]))
+        }
+    };
+    let Some((program, args)) = command else {
+        return;
+    };
+    if std::thread::Builder::new()
+        .name("ezdit-permission-settings".to_owned())
+        .spawn(move || {
+            let _ = std::process::Command::new(program).args(args).spawn();
+        })
+        .is_err()
+    {
+        tracing::warn!("could not open the platform settings pane");
+    }
+}
+
+fn export_quality(quality: dialogs::export::Quality) -> ezdit_export::ExportQuality {
+    use dialogs::export::Quality;
+    match quality {
+        Quality::Compact => ezdit_export::ExportQuality::Low,
+        Quality::Balanced => ezdit_export::ExportQuality::High,
+        Quality::Best => ezdit_export::ExportQuality::VeryHigh,
+    }
+}
+
+/// Builds the media bin from a document's asset records.
+///
+/// With a bundle root, paths resolve against it and missing files are
+/// flagged for relink. Without one (the seeded demo), relative paths are
+/// kept as display labels and nothing reads as missing.
+fn build_media_library(project: &Project, bundle: Option<&Path>) -> MediaLibrary {
+    let assets = project
+        .assets
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|asset| {
+            let path = asset.abs_path.as_deref().map(PathBuf::from).or_else(|| {
+                asset
+                    .rel_path
+                    .as_deref()
+                    .map(|rel| bundle.map_or_else(|| PathBuf::from(rel), |root| root.join(rel)))
+            });
+            let missing = bundle.is_some_and(|_| path.as_ref().is_none_or(|p| !p.is_file()));
+            media::BinAsset {
+                missing,
+                ..media::BinAsset::from_project_asset(asset, path)
+            }
+        })
+        .collect();
+    MediaLibrary::demo(assets)
+}
+
+fn placement_for_asset(
+    bin: &media::BinAsset,
+    project_asset: &ProjectAsset,
+) -> ezdit_editor::placement::PlacementAsset {
+    ezdit_editor::placement::PlacementAsset {
+        id: bin.id.clone(),
+        name: bin.name.clone(),
+        kind: project_asset.metadata.kind,
+        clip_kind: None,
+        duration: (project_asset.metadata.duration > 0.0)
+            .then_some(project_asset.metadata.duration),
+        width: (bin.width > 0).then_some(bin.width),
+        height: (bin.height > 0).then_some(bin.height),
+    }
+}
+
+/// Loads persisted shell settings (autosave + inspector/export toggles).
+///
+/// Returns `(autosave_enabled, settings)`. A tiny synchronous read of one
+/// small JSON file at startup; missing or unreadable files yield defaults.
+fn load_settings(app_data: &Path) -> (bool, Settings) {
+    let mut settings = Settings::default();
+    let mut autosave = true;
+    let path = app_data.join("settings.json");
+    if let Ok(text) = std::fs::read_to_string(&path)
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+    {
+        autosave = value["autosave"].as_bool().unwrap_or(true);
+        settings.safe_margins = value["safeMargins"].as_bool().unwrap_or(false);
+        settings.motion_blur = value["motionBlur"].as_bool().unwrap_or(false);
+        settings.burn_captions = value["burnCaptions"].as_bool().unwrap_or(true);
+        settings.quality = value["quality"].as_f64().map_or(80.0, |v| v as f32);
+    }
+    (autosave, settings)
+}
+
+fn persist_settings(app_data: &Path, preferences: &dialogs::settings::Preferences) {
+    let root = app_data.to_path_buf();
+    let (autosave, safe_margins, motion_blur, burn_captions, quality) = (
+        preferences.autosave,
+        preferences.safe_margins,
+        preferences.motion_blur,
+        preferences.burn_captions,
+        preferences.quality,
+    );
+    if std::thread::Builder::new()
+        .name("ezdit-save-settings".to_owned())
+        .spawn(move || {
+            let _ = std::fs::create_dir_all(&root);
+            let value = serde_json::json!({
+                "autosave": autosave,
+                "safeMargins": safe_margins,
+                "motionBlur": motion_blur,
+                "burnCaptions": burn_captions,
+                "quality": quality,
+            });
+            if let Ok(text) = serde_json::to_string_pretty(&value) {
+                let _ = std::fs::write(root.join("settings.json"), text);
+            }
+        })
+        .is_err()
+    {
+        tracing::warn!("could not start the settings writer thread");
+    }
+}
+
+/// Creates the debounced autosaver writing into the current bundle.
+fn make_autosave(bundle_path: Arc<Mutex<PathBuf>>) -> Option<Arc<Autosave>> {
+    let save = move |project: &Project| -> Result<(), StorageError> {
+        let path = bundle_path
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        if path.as_os_str().is_empty() {
+            return Err(StorageError::InvalidProject {
+                message: "No project folder is open to save into.".to_owned(),
+            });
+        }
+        match Bundle::open(&path) {
+            Ok(bundle) => bundle.save(project),
+            Err(StorageError::AlreadyExists { .. }) => Bundle::open(&path)?.save(project),
+            Err(_) => {
+                let bundle = Bundle::create(&path, project)?;
+                bundle.save(project)
+            }
+        }
+    };
+    match Autosave::with_default_delay(save) {
+        Ok(autosave) => Some(Arc::new(autosave)),
+        Err(error) => {
+            tracing::error!(%error, "autosave could not start");
+            None
+        }
+    }
 }
 
 /// A quiet build of the demo project: three tracks and three assets.
@@ -750,170 +2328,33 @@ fn ring(px: &mut [u8], width: usize, cx: i32, cy: i32, r: i32, color: [u8; 4]) {
     }
 }
 
-fn export_dialog(app: &App) -> Option<El> {
-    if !app.export_open {
+/// The recorder setup modal over a scrim, when open.
+fn recorder_setup_overlay(app: &App) -> Option<El> {
+    if !app.recorder_setup_open {
         return None;
     }
-    let p = palette();
-    let project = app.store.project();
-    let duration = project.duration();
-    let format_open = app.open_select == Some("export-format");
-
-    let body = col()
-        .gap(12.0)
-        .child(
-            row()
-                .gap(8.0)
-                .child(ui::value_row(
-                    "Resolution",
-                    format!("{}×{}", project.canvas.width, project.canvas.height),
-                ))
-                .child(ui::value_row(
-                    "Frame rate",
-                    format!("{:.0} fps", project.canvas.fps),
-                ))
-                .child(ui::value_row(
-                    "Duration",
-                    shell::timecode(duration, project.canvas.fps),
-                )),
-        )
-        .child(
-            col()
-                .gap(4.0)
-                .child(ui::section_label("CONTAINER"))
-                .child(ui::select(
-                    "export-format",
-                    EXPORT_FORMATS[app.settings.export_format],
-                    EXPORT_FORMATS,
-                    format_open,
-                    |s: &mut App| {
-                        s.open_select = if s.open_select.is_some() {
-                            None
-                        } else {
-                            Some("export-format")
-                        };
-                    },
-                    |s: &mut App, index| s.settings.export_format = index,
-                    close_select,
-                )),
-        )
-        .child(
-            col()
-                .gap(4.0)
-                .child(
-                    row()
-                        .justify_between()
-                        .child(ui::section_label("QUALITY"))
-                        .child(
-                            text(format!("{:.0}", app.settings.quality))
-                                .font(TextStyle::new(10.5, 480.0).mono())
-                                .color(p.muted),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(10.0)
-                        .items_center()
-                        .child(
-                            ui::slider(
-                                "export-quality",
-                                app.settings.quality,
-                                10.0,
-                                100.0,
-                                |s: &mut App, value| s.settings.quality = value,
-                            )
-                            .grow(1.0),
-                        )
-                        .child(ui::scrub_number(
-                            "export-quality-number",
-                            app.settings.quality as f64,
-                            10.0,
-                            100.0,
-                            1.0,
-                            "%",
-                            |s: &mut App, value| {
-                                s.settings.quality = value as f32;
-                            },
-                        )),
-                ),
-        )
-        .child(ui::toggle(
-            "Burn captions",
-            app.settings.burn_captions,
-            |s: &mut App, on| {
-                s.settings.burn_captions = on;
-            },
-        ))
-        .child(
-            text("Rendering runs on the GPU and writes a local MP4. Nothing leaves this machine.")
-                .font(TextStyle::new(10.5, 420.0))
-                .color(p.faint),
-        );
-
-    let footer = row()
-        .gap(8.0)
-        .child(ui::button("Cancel", Variant::Ghost, Size::Sm, close_export))
-        .child(ui::button_with_icon(
-            &icons::Download,
-            "Export",
-            Variant::Primary,
-            Size::Sm,
-            |s: &mut App| {
-                s.export_open = false;
-                let now = s.last_clock;
-                s.toasts.success(
-                    "Export queued",
-                    Some("The MP4 pipeline lands with T4; the shell is wired to it.".to_string()),
-                    now,
-                );
-            },
-        ));
-
-    ui::dialog(true, "Export MP4", 460.0, body, Some(footer), close_export)
-}
-
-fn cheatsheet_dialog(app: &App) -> Option<El> {
-    if !app.cheatsheet_open {
-        return None;
-    }
-    let p = palette();
-    let mut list = col().gap(2.0);
-    for shortcut in shortcuts::cheatsheet() {
-        list = list.child(
-            row()
-                .h(26.0)
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(
-                    text(shortcut.action)
-                        .font(TextStyle::new(11.5, 440.0))
-                        .color(p.muted),
-                )
-                .child(ui::kbd(shortcut.keys)),
-        );
-    }
-    let body = col()
-        .gap(6.0)
-        .child(
-            text("Everything the shell can do without the pointer.")
-                .font(TextStyle::new(11.5, 420.0))
-                .color(p.faint),
-        )
-        .child(list);
-    let footer = row().child(ui::button(
-        "Done",
-        Variant::Secondary,
-        Size::Sm,
-        close_cheatsheet,
-    ));
-    ui::dialog(
-        true,
-        "Keyboard shortcuts",
-        420.0,
-        body,
-        Some(footer),
-        close_cheatsheet,
+    let card = recorder::pickers::setup(
+        &app.recorder,
+        &app.onboarding,
+        on_recorder_msg,
+        open_recorder_settings,
+        on_permission,
+        |s: &mut App| s.onboarding.dismiss(),
+    );
+    Some(
+        el().key("recorder/setup-overlay")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .items_center()
+            .justify_center()
+            .fill(palette().scrim)
+            .modal(true, close_recorder_setup)
+            .child(
+                el().w_full()
+                    .h_full()
+                    .items_center()
+                    .justify_center()
+                    .child(card),
+            ),
     )
 }
 
@@ -926,6 +2367,8 @@ pub fn view(app: &App, _cx: &mut Cx<App>) -> El {
         .h_full()
         .fill(p.canvas)
         .clip_rounded(0.0)
+        .on_drop_files(|s: &mut App, files, _tx| s.queue_import_paths(files.to_vec()))
+        .on_drop_hover(|s: &mut App, over, _tx| s.media_library.set_dragging(over))
         .child(shell::header(app))
         .child(shell::body(app))
         .child(shell::timeline(app))
@@ -944,15 +2387,57 @@ pub fn view(app: &App, _cx: &mut Cx<App>) -> El {
             App::activate_palette,
             App::move_palette_selection,
         ))
-        .children(export_dialog(app))
-        .children(cheatsheet_dialog(app));
+        .children(dialogs::export::view(
+            &app.export_state,
+            close_export,
+            export_filename_edit,
+            on_export_msg,
+        ))
+        .children(dialogs::captions::view(
+            &app.captions_state,
+            close_captions,
+            close_captions_language,
+            on_captions_msg,
+        ))
+        .children(dialogs::voiceover::view(
+            &app.voiceover_state,
+            close_voiceover,
+            voiceover_name_edit,
+            on_voiceover_msg,
+        ))
+        .children(dialogs::settings::view(
+            &app.settings_state,
+            close_settings,
+            on_settings_msg,
+        ))
+        .children(dialogs::cheatsheet::view(
+            app.cheatsheet_open,
+            close_cheatsheet,
+        ))
+        .children(recorder_setup_overlay(app))
+        .children(recorder::countdown::view(&app.recorder, on_recorder_msg));
+    if app.recorder.open
+        && let Some(panel) = recorder::pickers::settings_panel(
+            &app.recorder,
+            on_recorder_msg,
+            close_recorder_settings,
+        )
+    {
+        root = root.child(panel);
+    }
     if app.perf.open {
         root = root.child(shell::perf_overlay(app));
     }
     root
 }
 
-/// Rune's per-frame poll: advance the transport, expire toasts and update frame timing.
+/// Rune's per-frame poll: advance the transport, drain worker events,
+/// expire toasts and update frame timing.
+///
+/// This is the only place worker results land: import batches, project
+/// loads, export/caption progress, recorder snapshots and the finished
+/// take are all applied here (on the UI thread, from plain data), never
+/// inside the worker threads themselves.
 pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
     let dt = (clock - app.last_clock).max(0.0);
     app.last_clock = clock;
@@ -966,15 +2451,111 @@ pub fn poll(app: &mut App, clock: f64, tx: &mut Tx) -> bool {
         };
     }
     let mut changed = false;
+
+    // Sync the legacy export_open flag with the dialog state (tests and
+    // older handlers still flip the bool).
+    if app.export_open && !app.export_state.open {
+        app.export_state.open = true;
+    }
+
+    // Media import requests: picker and drops probe on worker threads.
+    if app.media_library.take_import_request() && !app.import_in_flight {
+        app.import_in_flight = true;
+        app.media_library.status = media::LibraryStatus::Importing;
+        work::spawn_import_picker(app.events_tx.clone(), Arc::clone(&app.media_engine));
+        changed = true;
+    }
+    if !app.pending_import_paths.is_empty() && !app.import_in_flight {
+        app.import_in_flight = true;
+        app.media_library.status = media::LibraryStatus::Importing;
+        let paths = std::mem::take(&mut app.pending_import_paths);
+        work::spawn_import_paths(paths, app.events_tx.clone(), Arc::clone(&app.media_engine));
+        changed = true;
+    }
+    if app.media_library.tick(clock) {
+        changed = true;
+    }
+
+    // Project menu actions queued by the popover go to the library worker.
+    if let Some(action) = app.project_menu_state.take() {
+        app.send_project_command(ProjectCommand::Action(action));
+        app.project_menu_open = false;
+    }
+
+    // Drain worker events.
+    while let Ok(event) = app.events_rx.try_recv() {
+        app.handle_worker_event(event);
+        changed = true;
+    }
+    // Drain recorder events.
+    if let Some(receiver) = app.recorder_events_rx.take() {
+        while let Ok(event) = receiver.try_recv() {
+            app.handle_recorder_event(event);
+            changed = true;
+        }
+        app.recorder_events_rx = Some(receiver);
+    }
+
+    // Voiceover timer follows the UI clock while the mic is rolling.
+    if app.voiceover_state.phase == dialogs::voiceover::Phase::Recording {
+        app.voiceover_state
+            .tick((clock - app.voiceover_started_at).max(0.0));
+        changed = true;
+    }
+
+    // Autosave: schedule on document change, surface the worker's status.
+    let arc = app.store.project_arc();
+    if !Arc::ptr_eq(&arc, &app.last_project_arc) {
+        app.last_project_arc = Arc::clone(&arc);
+        if app.save_enabled
+            && let Some(autosave) = &app.autosave
+        {
+            autosave.schedule(&arc);
+        }
+        if let Some(engine) = &app.audio_engine {
+            engine.set_project(arc);
+        }
+    }
+    if let Some(autosave) = &app.autosave {
+        let label = match autosave.status() {
+            SaveStatus::Idle | SaveStatus::Saved => "Saved locally".to_string(),
+            SaveStatus::Saving => "Saving…".to_string(),
+            SaveStatus::Error(message) => {
+                let mut text = message;
+                if text.chars().count() > 48 {
+                    text = text.chars().take(47).collect::<String>() + "…";
+                }
+                text
+            }
+        };
+        if label != app.save_label {
+            app.save_label = label;
+            changed = true;
+        }
+    }
+
     let playing = app.transport.is_playing();
     if playing {
         let duration = app.project_duration();
         app.transport.set_duration(duration);
-        app.transport.advance(dt);
+        // The audio clock owns the transport while the engine runs; before
+        // it starts (or if no output device exists) the poll advances it.
+        if app.audio_engine.is_none() {
+            app.transport.advance(dt);
+        }
         app.timeline.follow_playhead(app.transport.time());
         // The playhead is a Live binding, so playback needs frame polls but no view rebuild.
         tx.request_poll();
     }
+    // Seek sync: timeline scrubs move the transport directly; mirror jumps.
+    if let Some(engine) = &app.audio_engine {
+        let now = app.transport.time();
+        if (now - app.last_transport_time).abs() > dt + 0.5 {
+            engine.seek(now);
+        }
+    }
+    app.last_transport_time = app.transport.time();
+
     let duration = app.project_duration();
     if app.timeline.poll(app.transport.time(), dt, duration) {
         changed = true;
@@ -1005,8 +2586,15 @@ pub fn on_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
     // Escape must still close the topmost one.
     let overlay = app.palette.open
         || app.export_open
+        || app.export_state.open
+        || app.captions_state.open
+        || app.voiceover_state.open
+        || app.settings_state.open
+        || app.recorder_setup_open
+        || app.recorder.open
         || app.cheatsheet_open
         || app.project_menu_open
+        || app.project_menu_state.open
         || app.open_select.is_some();
     if !overlay && app.preview.handle_key(event, &mut app.store) {
         tx.request_poll();
@@ -1030,7 +2618,7 @@ pub fn on_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
             tx.request_poll();
         }
-        Action::TogglePlay => app.transport.toggle(),
+        Action::TogglePlay => app.toggle_play(),
         Action::Export => app.open_export(),
         Action::Cheatsheet => app.open_cheatsheet(),
         Action::ToggleMedia => app.toggle_media(),
@@ -1040,11 +2628,20 @@ pub fn on_key(app: &mut App, event: &KeyEvent, tx: &mut Tx) -> bool {
         Action::Undo => app.undo(),
         Action::Redo => app.redo(),
         Action::Import => app.import_media(),
+        Action::Captions => app.open_captions_dialog(),
+        Action::Voiceover => app.open_voiceover(),
+        Action::Settings => app.open_settings_dialog(),
         Action::Dismiss => {
             app.palette.close();
             app.export_open = false;
+            app.export_state.open = false;
+            app.captions_state.open = false;
+            app.settings_state.open = false;
+            app.recorder_setup_open = false;
+            app.recorder.open = false;
             app.cheatsheet_open = false;
             app.project_menu_open = false;
+            app.project_menu_state.close();
             app.open_select = None;
         }
     }
@@ -1183,12 +2780,12 @@ mod tests {
 
         rt.update(|s, _| {
             s.palette.close();
-            s.export_open = true;
+            s.open_export();
         });
         rt.frame(0.15);
         assert!(rt.state.export_open, "the dialog is open");
         assert!(
-            rt.find("dialog/Export MP4").is_some(),
+            rt.find("dialog/Export video").is_some(),
             "export dialog mounts"
         );
     }
@@ -1219,7 +2816,7 @@ mod tests {
 
         rt.update(|s, _| {
             s.palette.close();
-            s.export_open = true;
+            s.open_export();
         });
         rt.frame(0.1);
         rt.key(KeyEvent {
@@ -1228,30 +2825,82 @@ mod tests {
         });
         rt.frame(0.12);
         assert!(!rt.state.export_open, "Escape closes the dialog");
+        assert!(!rt.state.export_state.open, "the dialog state closes too");
+    }
+
+    /// Taps the centre of a laid-out element.
+    fn tap(rt: &mut Runtime<App>, key: &str) {
+        let (rect, _) = rt
+            .presented(key)
+            .unwrap_or_else(|| panic!("{key} is laid out"));
+        let (x, y) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
     }
 
     #[test]
-    fn quality_slider_drag_anchors_to_the_press() {
+    fn export_start_enters_exporting_and_cancel_returns_to_setup() {
         let mut rt = runtime(1440.0, 900.0);
-        rt.update(|s, _| s.export_open = true);
+        rt.update(|s, _| s.open_export());
         rt.frame(0.05);
-        let (rect, _) = rt.presented("export-quality").expect("quality slider");
-        let (x, y, w, h) = (rect[0], rect[1], rect[2], rect[3]);
-        let (start_x, start_y) = (x + 2.0, y + h * 0.5);
-        rt.pointer_down(start_x, start_y);
+        assert!(rt.find("export/start").is_some(), "export start is mounted");
+        tap(&mut rt, "export/start");
         rt.frame(0.1);
-        // Three cumulative moves must apply the travel once, not once per frame.
-        for step in 1..=3 {
-            rt.pointer_move(start_x - w * 0.1 * step as f32, start_y);
-            rt.frame(0.1 + f64::from(step) * 0.016);
-        }
-        rt.pointer_up(start_x - w * 0.3, start_y);
-        rt.frame(0.2);
-        let quality = rt.state.settings.quality;
-        assert!(
-            (45.0..=60.0).contains(&quality),
-            "30% left travel lands near 53, got {quality}"
+        assert_eq!(
+            rt.state.export_state.phase,
+            dialogs::export::Phase::Exporting,
+            "start hands off to the export worker"
         );
+        assert!(rt.find("export/cancel").is_some(), "cancel is mounted");
+        tap(&mut rt, "export/cancel");
+        rt.frame(0.15);
+        assert_eq!(
+            rt.state.export_state.phase,
+            dialogs::export::Phase::Setup,
+            "cancel returns to setup"
+        );
+    }
+
+    #[test]
+    fn wired_panels_mount_media_inspector_captions_and_recorder() {
+        let mut rt = runtime(1440.0, 900.0);
+        // Real media bin from the demo project's assets.
+        assert!(rt.find("media/header").is_some(), "media header mounts");
+        assert!(
+            rt.find("media/asset/asset-screen").is_some(),
+            "demo assets are in the bin"
+        );
+        assert!(rt.find("media/filter/video").is_some(), "filters mount");
+
+        // Inspector bound to the store: selecting the screen clip shows
+        // its transform card.
+        rt.update(|s, _| {
+            s.store.select_clip(Some(ClipId::from("clip-screen")));
+            s.inspector_ui.tab = inspector::Tab::Clip;
+            s.inspector_ui.clip_group = inspector::ClipGroup::Transform;
+        });
+        rt.frame(0.1);
+        assert!(
+            rt.find("section/transform").is_some(),
+            "transform card mounts"
+        );
+        assert!(rt.find("transform/x").is_some(), "transform slider binds");
+
+        // Captions dialog mounts through the shell.
+        rt.update(|s, _| s.open_captions_dialog());
+        rt.frame(0.15);
+        assert!(
+            rt.find("dialog/Generate captions").is_some(),
+            "captions dialog mounts"
+        );
+        rt.update(|s, _| s.captions_state.open = false);
+        rt.frame(0.2);
+
+        // Recorder setup modal mounts (catalog refresh runs off-thread).
+        rt.update(|s, _| s.open_recorder_setup());
+        rt.frame(0.25);
+        assert!(rt.find("recorder/setup").is_some(), "recorder setup mounts");
+        assert!(rt.state.recorder_setup_open);
     }
 
     #[test]

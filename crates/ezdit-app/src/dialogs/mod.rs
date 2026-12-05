@@ -5,9 +5,9 @@
 //! transcription, microphone capture, native file pickers). Keeping the phase transitions in the
 //! state types lets the headless tree tests drive exactly the states the workers produce.
 //!
-//! Cards are intentionally not wired into [`crate::app`] yet; the shell integration lands with
-//! the flows cards (T4.2/T4.3). Until then the module is a design-system catalog and every public
-//! item is exercised by its own tests.
+//! The shell mounts every card from `crate::app::view` and answers the
+//! messages that need I/O (encoding, transcription, microphone capture,
+//! native pickers) on worker threads.
 
 #![allow(dead_code)]
 

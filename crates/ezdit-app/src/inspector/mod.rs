@@ -342,6 +342,22 @@ pub trait Host: 'static {
         let next = ezdit_model::update_keystroke_style(&project, patch);
         self.commit(label, next);
     }
+
+    /// Whether recording telemetry is available to regenerate auto-edit.
+    ///
+    /// The shell overrides this with the telemetry captured alongside the
+    /// take; scratch/test hosts default to `false` (button disabled).
+    fn can_regenerate_auto_edit(&self, _clip: &ClipId) -> bool {
+        false
+    }
+
+    /// Regenerates auto-zoom, keystroke chips and SFX for one clip from its
+    /// recorded telemetry, as one undo entry. No-op by default.
+    fn regenerate_auto_edit(&mut self, _clip: &ClipId) {}
+
+    /// Opens the captions dialog (the shell owns Whisper and the worker).
+    /// No-op by default.
+    fn open_captions(&mut self) {}
 }
 
 fn toggle_select<S: Host>(state: &mut S, id: &'static str) {
@@ -643,7 +659,7 @@ fn clip_body<S: Host>(state: &S, clip: &Clip, group: ClipGroup) -> El {
             column = column.child(sections::zoom::view(state, clip));
         }
         ClipGroup::Keys => {
-            column = column.child(sections::keys::view(state, None));
+            column = column.child(sections::keys::view(state, Some(clip)));
         }
         ClipGroup::Audio => {
             column = column.child(sections::audio::view(state, clip));

@@ -292,6 +292,77 @@ pub fn view<S: Host>(state: &S) -> El {
         },
     );
 
+    // Image/video fills pick from the project's media library: the chosen
+    // asset id is what the scene builder samples on every frame.
+    let mut media_choices = col().w_full().gap(4.0);
+    let media_assets: Vec<&ezdit_model::ProjectAsset> = state
+        .project()
+        .assets
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .filter(|asset| {
+            matches!(
+                asset.metadata.kind,
+                ezdit_model::MediaKind::Image | ezdit_model::MediaKind::Video
+            )
+        })
+        .collect();
+    if media_assets.is_empty() {
+        media_choices = media_choices.child(widgets::note(
+            "Import an image or video from the media library, then pick it here as the \
+             background fill.",
+        ));
+    }
+    for asset in media_assets {
+        let url = asset
+            .abs_path
+            .clone()
+            .or_else(|| asset.rel_path.clone())
+            .unwrap_or_default();
+        let name = asset.name.clone();
+        let active = background.asset_id.as_ref() == Some(&asset.id);
+        let pick_id = asset.id.clone();
+        let pick_url = url.clone();
+        media_choices = media_choices.child(
+            row()
+                .key(format!("background/media/{}", asset.id.as_str()))
+                .role("option")
+                .label(name.clone())
+                .checked(active)
+                .focusable(true)
+                .w_full()
+                .h(28.0)
+                .px(7.0)
+                .gap(6.0)
+                .items_center()
+                .radius(5.0)
+                .fill(if active { p.steel_soft } else { p.sunken })
+                .border(1.0, if active { p.line_control } else { p.line })
+                .hover_fill(p.hover)
+                .on_press(move |s: &mut S| {
+                    let pick_id = pick_id.clone();
+                    let pick_url = pick_url.clone();
+                    s.edit_project("Background media", move |project| {
+                        project.background.kind = kind;
+                        project.background.asset_id = Some(pick_id.clone());
+                        if !pick_url.is_empty() {
+                            project.background.url = Some(pick_url.clone());
+                        }
+                        true
+                    });
+                })
+                .child(
+                    rune::text(name)
+                        .font(rune::tok::TextStyle::new(10.5, 470.0))
+                        .color(if active { p.ink } else { p.muted })
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
+        );
+    }
+
     widgets::section(state, Section::Background, None, None, move || {
         let mut body = col().w_full().gap(8.0).child(preview).child(types);
         match kind {
@@ -308,10 +379,7 @@ pub fn view<S: Host>(state: &S) -> El {
                 body = body.child(from);
             }
             BackgroundType::Image | BackgroundType::Video => {
-                body = body.child(widgets::note(
-                    "Background media is imported from the media library (T3.5). Until then this \
-                     fill stays on the colour currently shown in the preview.",
-                ));
+                body = body.child(media_choices);
             }
         }
         body.child(crate::ui::hairline())

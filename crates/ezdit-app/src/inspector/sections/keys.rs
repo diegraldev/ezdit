@@ -34,8 +34,9 @@ fn position_at(index: usize) -> KeystrokePosition {
     }
 }
 
-/// Builds the keys card. `clip` enables telemetry generation in the PWA; it is unused until T4.
-pub fn view<S: Host>(state: &S, _clip: Option<&ezdit_model::Clip>) -> El {
+/// Builds the keys card. `clip` enables regenerating chips from recording
+/// telemetry through [`Host::regenerate_auto_edit`].
+pub fn view<S: Host>(state: &S, clip: Option<&ezdit_model::Clip>) -> El {
     let p = crate::theme::palette();
     let fps = state.project().canvas.fps;
     let playhead = state.playhead();
@@ -175,6 +176,16 @@ pub fn view<S: Host>(state: &S, _clip: Option<&ezdit_model::Clip>) -> El {
         s.ui_mut().selected_keystroke = Some(id);
     };
     let clear = |s: &mut S| s.set_keystrokes("Clear keystrokes", Vec::new());
+    let regenerate_clip = clip.map(|clip| clip.id.clone());
+    let can_regenerate = clip.is_some_and(|clip| state.can_regenerate_auto_edit(&clip.id));
+    let regenerate = {
+        let clip_id = regenerate_clip.clone();
+        move |s: &mut S| {
+            if let Some(clip_id) = &clip_id {
+                s.regenerate_auto_edit(clip_id);
+            }
+        }
+    };
 
     widgets::section(state, Section::Keys, badge, None, move || {
         let mut body = col()
@@ -191,6 +202,23 @@ pub fn view<S: Host>(state: &S, _clip: Option<&ezdit_model::Clip>) -> El {
             ))
             .child(crate::ui::hairline())
             .child(list);
+        if regenerate_clip.is_some() {
+            let button = crate::ui::button(
+                "Regenerate from recording",
+                crate::ui::Variant::Secondary,
+                crate::ui::Size::Sm,
+                regenerate,
+            );
+            let button = if can_regenerate {
+                button
+            } else {
+                button.disabled(true).opacity(0.4)
+            };
+            body = body.child(button.w_full()).child(widgets::note(
+                "Regenerating replaces the chips, zoom blocks and SFX generated from this \
+                     clip's recorded input telemetry. Manual edits stay.",
+            ));
+        }
         if !blocks.is_empty() {
             body = body.child(widgets::action(
                 state,
@@ -200,8 +228,7 @@ pub fn view<S: Host>(state: &S, _clip: Option<&ezdit_model::Clip>) -> El {
             ));
         }
         body.child(widgets::note(
-            "Chips render in preview and export as a subtle overlay. Recording telemetry generates \
-             blocks in T4.",
+            "Chips render in preview and export as a subtle overlay over the recording.",
         ))
     })
 }
