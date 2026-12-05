@@ -123,6 +123,11 @@ impl Toasts {
         self.items.len()
     }
 
+    /// Whether no toasts are visible.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
     /// Renders the stack. `None` when there is nothing to show.
     pub fn view<S: 'static>(&self, on_dismiss: fn(&mut S, u64)) -> Option<El> {
         if self.items.is_empty() {

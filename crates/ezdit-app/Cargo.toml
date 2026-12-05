@@ -40,6 +40,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+ezdit-export.workspace = true
 
 [features]
 # `cargo run -p ezdit --features puffin` records render scopes for `puffin_viewer`.
