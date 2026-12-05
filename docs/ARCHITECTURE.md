@@ -681,6 +681,21 @@ and nokhwa for the webcam. Surface ids are `display:<index>` and `window:<hex-ha
 out of the recording. Create the backend next to the session so both share the capture clock origin.
 The module is gated by `cfg(target_os = "windows")`, so Linux and macOS builds do not compile it.
 
+#### Linux backend (T2.5L)
+
+`LinuxCaptureBackend` (re-exported from `ezdit-capture`) implements `CaptureBackend` on Linux through
+`xdg-desktop-portal` ScreenCast: the system dialog is the monitor/window picker, and a dedicated
+thread owns the PipeWire main loop, converts CPU-mapped or linear DMA-BUF frames to RGBA, and
+forwards them. System audio uses the default sink's `.monitor` source through cpal, and the webcam
+uses nokhwa over V4L2. The backend stamps frames with the `Clock` it was built with; construct it
+with `LinuxCaptureBackend::with_clock` using the session clock.
+
+The portal is negotiated with `CursorMetadataMode::Metadata`, so the pointer is kept out of the
+pixels and described by `SPA_META_Cursor`. Keep the `CursorTelemetry` handle returned by
+`cursor_telemetry()`: it yields normalized cursor samples for input telemetry, and
+`needs_vision_fallback()` is `true` when the compositor advertised metadata but never sent it (niri
+today), which tells the editor to recover the pointer with cursor vision instead.
+
 ### Project format
 
 `PROJECT_VERSION` is `2`. Version 2 adds `Project.assets: [ProjectAsset]` (id, name,
