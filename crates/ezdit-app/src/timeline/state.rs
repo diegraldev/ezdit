@@ -8,7 +8,7 @@ use ezdit_core::Transport;
 use ezdit_editor::timeline_math::{DEFAULT_PIXELS_PER_SECOND, LABEL_WIDTH as LANE_LABEL_WIDTH};
 use ezdit_editor::{
     TimeRange, TimelineLaneVisibility, TimelineSelection, anchored_scroll_left,
-    clamp_pixels_per_second, time_at_cursor, time_to_x, timeline_width, visible_time_range,
+    clamp_pixels_per_second, time_at_cursor, time_to_x, visible_time_range,
 };
 use ezdit_model::{BlurBlockId, CaptionId, ClipId, KeystrokeId, Project, TrackId, ZoomId};
 use rune::Live;
@@ -232,19 +232,35 @@ impl TimelineState {
         &self.playhead_ruler
     }
 
-    /// Records the laid-out lane viewport and clamps the vertical scroll to it.
-    pub fn set_viewport(&mut self, width: f32, height: f32, content_height: f64) {
+    /// Records the laid-out lane viewport and clamps both scroll axes to it.
+    pub fn set_viewport(&mut self, width: f32, height: f32, content_height: f64, duration: f64) {
         if (self.viewport_width - width).abs() > 0.5 || (self.viewport_height - height).abs() > 0.5
         {
             self.viewport_width = width;
             self.viewport_height = height;
-            self.scroll_top = clamp_scroll(self.scroll_top, content_height, f64::from(height));
         }
+        self.scroll_top = clamp_scroll(
+            self.scroll_top,
+            content_height,
+            f64::from(self.viewport_height),
+        );
+        let max_scroll = Self::max_scroll(
+            duration,
+            self.target_pixels_per_second,
+            f64::from(self.viewport_width),
+        );
+        self.target_scroll_left = self.target_scroll_left.clamp(0.0, max_scroll);
+        self.scroll_left = self.scroll_left.clamp(0.0, max_scroll);
     }
 
-    /// Horizontal scroll range for the current zoom and duration.
-    fn max_scroll(duration: f64, pixels_per_second: f64, viewport_width: f64) -> f64 {
-        (timeline_width(duration, pixels_per_second) - viewport_width).max(0.0)
+    /// Horizontal scroll range for the current zoom and duration (track area, excluding labels).
+    pub(crate) fn max_scroll(duration: f64, pixels_per_second: f64, viewport_width: f64) -> f64 {
+        let visible_width = (viewport_width - LABEL_WIDTH).max(1.0);
+        if !duration.is_finite() || duration <= 0.0 {
+            return 0.0;
+        }
+        let content_width = time_to_x(duration, pixels_per_second) + 120.0;
+        (content_width - visible_width).max(0.0)
     }
 
     /// Visible time window with a small overscan band.
@@ -336,7 +352,11 @@ impl TimelineState {
             changed = true;
         }
 
-        self.scroll_left = self.scroll_left.min(max_scroll);
+        let clamped = self.scroll_left.clamp(0.0, max_scroll);
+        if (clamped - self.scroll_left).abs() > f64::EPSILON {
+            self.scroll_left = clamped;
+            self.scroll_velocity = 0.0;
+        }
         self.sync_playhead(time);
         changed
     }
@@ -375,8 +395,10 @@ impl TimelineState {
         self.scroll_top = 0.0;
     }
 
-    /// Scrolls by a wheel delta, clamping both axes.
+    /// Scrolls by a wheel delta, clamping both axes without momentum overshoot.
     pub fn scroll_by(&mut self, dx: f64, dy: f64, content_height: f64, duration: f64) {
+        let dx = if dx.is_finite() { dx } else { 0.0 };
+        let dy = if dy.is_finite() { dy } else { 0.0 };
         let viewport = f64::from(self.viewport_height);
         let max_scroll = Self::max_scroll(
             duration,
@@ -385,6 +407,7 @@ impl TimelineState {
         );
         self.target_scroll_left = (self.target_scroll_left - dx).clamp(0.0, max_scroll);
         self.scroll_left = (self.scroll_left - dx).clamp(0.0, max_scroll);
+        self.scroll_velocity = 0.0;
         self.scroll_top = clamp_scroll(self.scroll_top + dy, content_height, viewport);
         self.resync_playhead();
     }

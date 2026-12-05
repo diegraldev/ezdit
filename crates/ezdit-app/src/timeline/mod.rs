@@ -54,21 +54,20 @@ pub fn panel(app: &App) -> El {
         .h(app.timeline_h)
         .min_h(0.0)
         .fill(p.panel)
-        .border_sides([1.0, 0.0, 0.0, 0.0], p.line)
         .clip_rounded(0.0)
         .motion(rune::Spring::NONE)
         .focusable(true)
         .role("region")
         .label("Timeline")
         .on_key(on_key)
-        .child(lanes::toolbar(app))
-        .child(lanes::ruler(app))
-        .child(body(app))
         .child(ui::splitter(
             "timeline-splitter",
             false,
             |s: &mut App, phase, dy| s.resize_panel(shell::Panel::Timeline, phase, dy),
         ))
+        .child(lanes::toolbar(app))
+        .child(lanes::ruler(app))
+        .child(body(app))
 }
 
 fn rail(app: &App) -> El {
@@ -99,8 +98,9 @@ fn body(app: &App) -> El {
         timeline_density(f64::from(app.timeline_h) - TIMELINE_TOOLBAR_HEIGHT - RULER_HEIGHT);
     let metrics = ezdit_editor::density_metrics(density);
     let layout = layout_tracks(&project.tracks, density, app.timeline.lanes);
-    let scroll_top = app.timeline.scroll_top;
     let viewport = f64::from(app.timeline.viewport_height).max(1.0);
+    let total_content = geometry::content_height(&layout, KEYS_LANE_HEIGHT, blur_height(app));
+    let scroll_top = geometry::clamp_scroll(app.timeline.scroll_top, total_content, viewport);
     let overscan = 160.0;
     let visible = |top: f64, height: f64| {
         ezdit_editor::is_row_visible(top - scroll_top, height, 0.0, viewport, overscan)
@@ -187,10 +187,12 @@ fn body(app: &App) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        .fill(palette().surface)
         .clip_rounded(0.0)
         .on_layout(|s: &mut App, rect: [f32; 4]| {
             let content = content_height(s);
-            s.timeline.set_viewport(rect[2], rect[3], content);
+            let duration = s.store.project().duration();
+            s.timeline.set_viewport(rect[2], rect[3], content, duration);
         })
         .on_wheel(|s: &mut App, event, _| {
             wheel(s, event);
@@ -1088,5 +1090,81 @@ mod tests {
         let size = std::fs::metadata(&path).expect("png exists").len();
         assert!(size > 8192, "snapshot is a real image ({size} bytes)");
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn timeline_splitter_sits_at_top_and_resizes_panel() {
+        let mut rt = runtime(1440.0, 900.0);
+        let (splitter, _) = rt
+            .presented("timeline-splitter")
+            .expect("timeline-splitter is laid out");
+        let (toolbar, _) = rt
+            .presented("timeline/toolbar")
+            .expect("timeline/toolbar is laid out");
+        assert!(
+            splitter[1] <= toolbar[1],
+            "splitter ({}) must sit above toolbar ({})",
+            splitter[1],
+            toolbar[1]
+        );
+
+        let before = rt.state.timeline_h;
+        drag(&mut rt, "timeline-splitter", 0.0, -80.0);
+        let expanded = rt.state.timeline_h;
+        assert!(
+            expanded > before + 40.0,
+            "dragging splitter up expands timeline: {before} -> {expanded}"
+        );
+
+        drag(&mut rt, "timeline-splitter", 0.0, 200.0);
+        let shrunk = rt.state.timeline_h;
+        assert!(
+            shrunk < expanded - 80.0,
+            "dragging splitter down shrinks timeline: {expanded} -> {shrunk}"
+        );
+        assert!(
+            (crate::theme::metrics::TIMELINE_MIN..=crate::theme::metrics::TIMELINE_MAX)
+                .contains(&shrunk),
+            "timeline height stays within configured bounds: {shrunk}"
+        );
+    }
+
+    #[test]
+    fn timeline_scroll_is_strictly_clamped_both_axes() {
+        let mut rt = runtime(1440.0, 900.0);
+        let duration = rt.state.store.project().duration();
+        let content = content_height(&rt.state);
+        let max_x = TimelineState::max_scroll(
+            duration,
+            rt.state.timeline.target_pixels_per_second,
+            f64::from(rt.state.timeline.viewport_width),
+        );
+        let max_y = (content - f64::from(rt.state.timeline.viewport_height)).max(0.0);
+
+        // Overshoot left and up -> clamped to 0.
+        rt.state
+            .timeline
+            .scroll_by(50_000.0, -50_000.0, content, duration);
+        assert_eq!(rt.state.timeline.scroll_left, 0.0);
+        assert_eq!(rt.state.timeline.target_scroll_left, 0.0);
+        assert_eq!(rt.state.timeline.scroll_top, 0.0);
+
+        // Overshoot right and down -> clamped to max_x and max_y.
+        rt.state
+            .timeline
+            .scroll_by(-50_000.0, 50_000.0, content, duration);
+        assert!(
+            (rt.state.timeline.scroll_left - max_x).abs() < 1e-6,
+            "horizontal scroll clamped: {} vs {max_x}",
+            rt.state.timeline.scroll_left
+        );
+        assert!(
+            (rt.state.timeline.scroll_top - max_y).abs() < 1e-6,
+            "vertical scroll clamped: {} vs {max_y}",
+            rt.state.timeline.scroll_top
+        );
+
+        // Empty project has zero horizontal scroll range.
+        assert_eq!(TimelineState::max_scroll(0.0, 70.0, 1200.0), 0.0);
     }
 }
