@@ -1,4 +1,9 @@
-# Rust.md — ezdit desktop migration plan
+# ezdit desktop migration plan (archive)
+
+> **Status: completed.** This is the historical plan that drove the TypeScript PWA → Rust + Rune
+> rewrite. It is kept as a decision record; the current documentation is
+> [ARCHITECTURE.md](../ARCHITECTURE.md), [STACK.md](../STACK.md) and [AGENTS.md](../../AGENTS.md).
+> Paths and task states below describe the migration as it happened, not today's tree.
 
 > Migrate ezdit from a browser PWA (React + WebGL2 + WebCodecs) to **one native desktop app for
 > Windows, macOS and Linux**, written in Rust with **Rune (`anomalyco/rune`)** for the UI. This
