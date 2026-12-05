@@ -7,6 +7,7 @@
 mod app;
 mod command_palette;
 mod dialogs;
+mod flows;
 mod fonts;
 mod icons;
 mod inspector;

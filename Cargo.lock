@@ -1296,10 +1296,12 @@ dependencies = [
 name = "ezdit-app"
 version = "0.1.0"
 dependencies = [
+ "ezdit-audio",
  "ezdit-capture",
  "ezdit-core",
  "ezdit-editor",
  "ezdit-media",
+ "ezdit-ml",
  "ezdit-model",
  "ezdit-render",
  "ezdit-scene",
