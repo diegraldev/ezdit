@@ -1,17 +1,57 @@
-//! Offscreen render → NV12 → hardware encoder → MP4 mux.
+//! Offscreen render → NV12 → FFmpeg encoder → MP4/WebM mux.
 //!
 //! Export reads the same [`ezdit_scene::Scene`] as preview, iterates frames at exactly
 //! `index / fps`, pipelines render/convert/readback/encode and muxes the offline audio mixdown.
 //! Nothing here reads live playback state.
+//!
+//! The architecture is the validated spike S3 design: the compositor renders RGBA into an
+//! offscreen target, two compute passes write packed BT.709 NV12, three staging buffers keep the
+//! readback overlapped with rendering, and FFmpeg muxes a normal container.
 
 #![forbid(unsafe_code)]
 
+pub mod capabilities;
+pub mod encoder;
+pub mod frames;
+pub mod gpu;
+pub mod plan;
+pub mod sink;
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use ezdit_audio::plan::{
+    AudioRange, DecodedAudio, MixdownSettings, audio_frame_count, render_mixdown_chunks,
+};
 use ezdit_autoedit::ReframeKeyframe;
+use ezdit_autoedit::types::{CameraState, CursorPath, ZoomPlan};
 use ezdit_media::{AudioBuffer, AudioDecodeOptions, FrameLease};
-use ezdit_scene::RenderCursor;
+use ezdit_render::{
+    CaptionTheme, Compositor, GpuContext, OffscreenTarget, Overlays, RenderOptions,
+};
+use ezdit_scene::{BuildSceneOptions, Camera, RenderCursor, SceneBuilder};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use thiserror::Error;
+
+pub use capabilities::{
+    CodecCandidateSpec, parse_encoder_list, plan_codec_candidates, probe_capabilities,
+    reset_capability_cache, select_supported_plan,
+};
+pub use frames::{ExportFrameSource, FrameRequest, collect_scene_requests, frame_request_key};
+pub use gpu::Nv12Pipeline;
+pub use plan::{
+    CropBox, CropSampler, ExportPlan, ExportRangePlan, ExportSize, ResolvedAudioSettings,
+    apply_codec_selection, aspect_ratio, build_auto_reframe, capability_options,
+    container_from_filename, create_crop_sampler, create_crop_sampler_for_aspect,
+    create_export_reframe, ensure_export_extension, estimate_export_bytes, estimate_video_bitrate,
+    export_filename, frame_count, has_audible_audio, normalize_fps, plan_export,
+    resolve_audio_settings, resolve_export_range, resolve_export_size, resolve_video_bitrate,
+    round_dimension,
+};
+pub use sink::{OutputPlan, resolve_output, sanitize_filename};
 
 /// Container the shell asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,9 +114,9 @@ impl ExportResolution {
     #[must_use]
     pub fn dimensions(self) -> (u32, u32) {
         match self {
-            Self::P720 => (1280, 720),
-            Self::P1080 => (1920, 1080),
-            Self::P4k => (3840, 2160),
+            Self::P720 => (720, 1280),
+            Self::P1080 => (1080, 1920),
+            Self::P4k => (2160, 3840),
         }
     }
 }
@@ -167,6 +207,7 @@ pub struct ExportSettings {
     pub aspect: Option<ExportAspect>,
     pub range: Option<ExportRange>,
     pub audio: Option<bool>,
+    pub audio_settings: Option<ExportAudioSettings>,
     pub quality: Option<ExportQuality>,
     pub key_frame_interval: Option<f64>,
     pub prefetch_frames: Option<usize>,
@@ -190,9 +231,9 @@ pub enum ReframeChoice {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ExportTarget {
-    /// Prefer the bundle scratch folder, fall back to memory.
+    /// Prefer the bundle scratch folder, fall back to the system temp directory.
     Auto,
-    /// In-memory buffer.
+    /// A scratch file in the system temp directory (native export always names a file).
     Memory,
     /// Bundle cache folder.
     Bundle {
@@ -233,6 +274,34 @@ pub trait ExportMedia: Send + Sync {
     ) -> Result<(), ezdit_media::MediaError>;
 }
 
+/// A cooperative cancellation flag shared with the UI.
+#[derive(Clone, Debug, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    /// Creates an uncancelled token.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Requests cancellation.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Returns true once cancellation was requested.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Clears the flag so the token can be reused.
+    pub fn reset(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Everything one export call needs.
 pub struct ExportOptions<'a> {
     /// Settings from the dialog.
@@ -243,6 +312,10 @@ pub struct ExportOptions<'a> {
     pub matte_source: Option<&'a dyn ezdit_scene::MatteSource>,
     /// Optional synthetic cursor, either fixed or sampled per output frame.
     pub cursor: Option<CursorProvider<'a>>,
+    /// Optional cancellation flag.
+    pub cancel: Option<&'a CancelToken>,
+    /// Directory for temporary files; defaults to the system temp directory.
+    pub scratch_dir: Option<&'a Path>,
 }
 
 /// Cursor source for export.
@@ -332,18 +405,18 @@ pub struct ExportResult {
     pub milliseconds: u64,
     pub timings: ExportTimings,
     pub warnings: Vec<String>,
+    /// True when the file lives in a scratch directory and may be deleted by [`Self::cleanup`].
+    pub temporary: bool,
 }
 
 impl ExportResult {
-    /// Deletes any scratch file left behind. Safe to call more than once.
+    /// Deletes the file when it is a scratch file. Safe to call more than once.
     pub fn cleanup(&self) -> Result<(), ExportError> {
-        match std::fs::remove_file(&self.path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err(ExportError::Cleanup {
-                path: self.path.display().to_string(),
-            }),
+        if !self.temporary {
+            return Ok(());
         }
+        sink::remove_quiet(&self.path);
+        Ok(())
     }
 }
 
@@ -354,6 +427,8 @@ impl ExportResult {
 pub struct ProbedCodecPlan {
     pub container: ExportContainer,
     pub video_codec: String,
+    /// FFmpeg encoder name that accepted the configuration.
+    pub encoder: String,
     pub audio_codec: Option<String>,
     pub label: String,
     pub video_supported: bool,
@@ -380,18 +455,15 @@ pub struct CapabilityOptions {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub fps: Option<f64>,
+    pub bitrate: Option<u64>,
     pub format: Option<ExportFormat>,
     pub quality: Option<ExportQuality>,
     pub hardware_acceleration: Option<ExportHardwarePreference>,
-}
-
-/// Frame encoder implementations write to a muxer.
-pub trait Encoder: Send {
-    /// Encodes one decoded frame at a presentation timestamp.
-    fn encode(&mut self, lease: &FrameLease, pts: f64) -> Result<(), ExportError>;
-
-    /// Flushes the encoder and finalises the container.
-    fn finish(self: Box<Self>) -> Result<(), ExportError>;
+    pub audio: Option<bool>,
+    pub audio_bitrate: Option<u64>,
+    pub audio_sample_rate: Option<u32>,
+    pub audio_channels: Option<u16>,
+    pub key_frame_interval: Option<f64>,
 }
 
 /// Export errors.
@@ -400,6 +472,34 @@ pub enum ExportError {
     /// No encoder can satisfy the requested settings.
     #[error("No video encoder can produce this export; choose 1080p H.264 and try again.")]
     NoEncoder,
+
+    /// The requested format is not supported by this build.
+    #[error("This export cannot be encoded: {message}")]
+    Unsupported {
+        /// Actionable reason.
+        message: String,
+    },
+
+    /// The export range is empty.
+    #[error("The export range is empty.")]
+    InvalidRange,
+
+    /// The export frame rate is invalid.
+    #[error("The export frame rate must be positive.")]
+    InvalidFps,
+
+    /// The GPU pipeline could not be prepared.
+    #[error("The export renderer could not start: {message}")]
+    Setup {
+        /// Underlying reason.
+        message: String,
+    },
+
+    /// A source frame could not be decoded.
+    #[error(
+        "Could not decode the first export frame. This build may not support the source video codec."
+    )]
+    Decode,
 
     /// Encoding failed.
     #[error("Encoding failed at frame {frame}: {message}")]
@@ -431,10 +531,36 @@ pub enum ExportError {
     },
 }
 
-/// Probes available encoders for the requested settings.
-pub fn probe_capabilities(options: &CapabilityOptions) -> ExportCapabilities {
-    let _ = options;
-    unimplemented!("T4.1 implements capability probing")
+impl ExportError {
+    fn render(error: ezdit_render::RenderError) -> Self {
+        Self::Setup {
+            message: error.to_string(),
+        }
+    }
+}
+
+fn is_cancelled(options: &ExportOptions<'_>) -> bool {
+    options.cancel.is_some_and(CancelToken::is_cancelled)
+}
+
+fn check_cancel(options: &ExportOptions<'_>) -> Result<(), ExportError> {
+    if is_cancelled(options) {
+        Err(ExportError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+fn unique_warnings<'a>(callbacks: &'a ExportCallbacks<'_>) -> impl FnMut(&str) + 'a {
+    let mut seen = std::collections::HashSet::new();
+    move |message: &str| {
+        if seen.insert(message.to_owned()) {
+            tracing::warn!(%message, "export warning");
+            if let Some(on_warning) = callbacks.on_warning {
+                on_warning(message);
+            }
+        }
+    }
 }
 
 /// Runs a complete export.
@@ -443,6 +569,672 @@ pub fn export_project(
     options: &ExportOptions<'_>,
     callbacks: &ExportCallbacks<'_>,
 ) -> Result<ExportResult, ExportError> {
-    let _ = (project, options, callbacks);
-    unimplemented!("T4.1 implements the export pipeline")
+    let started = Instant::now();
+    let mut warn = unique_warnings(callbacks);
+    check_cancel(options)?;
+
+    let base_plan = plan_export(project, &options.settings)?;
+    let capabilities = probe_capabilities(&capability_options(&base_plan, &options.settings));
+    let Some(selection) = capabilities.chosen.clone() else {
+        return Err(capabilities::unsupported_error(&capabilities));
+    };
+    let plan = apply_codec_selection(&base_plan, &selection);
+    if plan.video_codec.is_none() {
+        return Err(ExportError::NoEncoder);
+    }
+    let audio_settings = resolve_audio_settings(&options.settings);
+
+    let filename = options.settings.filename.as_deref().map_or_else(
+        || export_filename(&project.name, plan.container),
+        |name| ensure_export_extension(name, plan.container),
+    );
+    let output = resolve_output(
+        options.settings.target.as_ref(),
+        &filename,
+        options.scratch_dir,
+    )?;
+    let final_path = output.path.clone();
+    let part = sink::part_path(&final_path);
+
+    if let Some(on_phase) = callbacks.on_phase {
+        on_phase(ExportPhase::Preparing);
+    }
+    emit_progress(
+        &plan,
+        ExportPhase::Preparing,
+        0,
+        started,
+        0,
+        0,
+        0,
+        callbacks,
+    );
+
+    let mut timings = ExportTimings::default();
+    let mut warnings = Vec::new();
+    let mut audio_frames = 0_u64;
+    let audio_total_frames = if plan.audio {
+        audio_frame_count(plan.duration, f64::from(plan.audio_sample_rate))
+    } else {
+        0
+    };
+
+    // 1. Audio mixdown to a raw f32 scratch file. Streaming keeps memory bounded.
+    let audio_path = if plan.audio {
+        if let Some(on_phase) = callbacks.on_phase {
+            on_phase(ExportPhase::Audio);
+        }
+        let directory = final_path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map_or_else(std::env::temp_dir, Path::to_path_buf);
+        let path = sink::temporary_path(&directory, "ezdit-audio", "pcm");
+        let audio_started = Instant::now();
+        match render_audio_file(
+            project,
+            options,
+            &plan,
+            &audio_settings,
+            &path,
+            &mut warn,
+            callbacks,
+            started,
+        ) {
+            Ok(frames) => {
+                audio_frames = frames;
+                timings.audio_ms = millis(audio_started);
+                Some(path)
+            }
+            Err(error) => {
+                sink::remove_quiet(&path);
+                return Err(error);
+            }
+        }
+    } else {
+        None
+    };
+
+    // 2. GPU pipeline and encoder.
+    if let Some(on_phase) = callbacks.on_phase {
+        on_phase(ExportPhase::Video);
+    }
+    let gpu = GpuContext::new().map_err(ExportError::render)?;
+    let (device, queue) = gpu.parts();
+    let target = OffscreenTarget::new(
+        &device,
+        plan.width,
+        plan.height,
+        wgpu::TextureFormat::Rgba8Unorm,
+    )
+    .map_err(ExportError::render)?;
+    let mut pipeline = Nv12Pipeline::new(&device, &queue, &target.view, plan.width, plan.height)?;
+    let mut compositor = Compositor::new(device.clone(), queue.clone());
+    compositor
+        .resize(plan.width, plan.height)
+        .map_err(ExportError::render)?;
+    let mut builder = SceneBuilder::new(project.canvas.width.max(1), project.canvas.height.max(1));
+    let mut source = ExportFrameSource::new(options.media);
+
+    let audio_track = audio_path.as_ref().map(|path| encoder::AudioTrack {
+        path,
+        sample_rate: plan.audio_sample_rate,
+        channels: plan.audio_channels,
+        bitrate: plan.audio_bitrate,
+    });
+    let encoder = encoder::VideoEncoder::spawn(
+        &selection,
+        &plan,
+        audio_track.as_ref(),
+        &part,
+        plan::resolve_key_frame_interval(&options.settings, &plan),
+    )?;
+
+    let render_result = render_video(
+        project,
+        options,
+        &plan,
+        &mut compositor,
+        &mut builder,
+        &mut source,
+        &mut pipeline,
+        &target,
+        &encoder,
+        &part,
+        started,
+        &mut warn,
+        callbacks,
+        &mut timings,
+        &mut warnings,
+    );
+
+    if let Err(error) = render_result {
+        encoder.abort();
+        source.clear();
+        sink::remove_quiet(&part);
+        if let Some(path) = audio_path.as_ref() {
+            sink::remove_quiet(path);
+        }
+        return Err(error);
+    }
+
+    if let Some(on_phase) = callbacks.on_phase {
+        on_phase(ExportPhase::Finalizing);
+    }
+    let finalize_started = Instant::now();
+    if check_cancel(options).is_err() {
+        encoder.abort();
+        sink::remove_quiet(&part);
+        if let Some(path) = audio_path.as_ref() {
+            sink::remove_quiet(path);
+        }
+        return Err(ExportError::Cancelled);
+    }
+    if let Err(error) = encoder.finish() {
+        sink::remove_quiet(&part);
+        if let Some(path) = audio_path.as_ref() {
+            sink::remove_quiet(path);
+        }
+        return Err(error);
+    }
+    if let Err(error) = sink::atomic_replace(&part, &final_path) {
+        sink::remove_quiet(&part);
+        if let Some(path) = audio_path.as_ref() {
+            sink::remove_quiet(path);
+        }
+        return Err(error);
+    }
+    if let Some(path) = audio_path.as_ref() {
+        sink::remove_quiet(path);
+    }
+    timings.finalize_ms = millis(finalize_started);
+    timings.total_ms = millis(started);
+
+    let bytes = std::fs::metadata(&final_path).map_or(0, |metadata| metadata.len());
+    let finished_frames = plan.frames;
+    let result = ExportResult {
+        path: final_path.clone(),
+        filename: final_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&filename)
+            .to_owned(),
+        mime_type: mime_type(plan.container).to_owned(),
+        container: plan.container,
+        codec: plan.video_codec.clone().unwrap_or_default(),
+        audio_codec: plan.audio_codec.clone(),
+        width: plan.width,
+        height: plan.height,
+        fps: plan.fps,
+        frames: finished_frames,
+        duration_seconds: finished_frames as f64 * plan.frame_duration,
+        bytes,
+        milliseconds: timings.total_ms,
+        timings,
+        warnings,
+        temporary: output.temporary,
+    };
+    emit_progress(
+        &plan,
+        ExportPhase::Done,
+        plan.frames,
+        started,
+        audio_frames,
+        audio_total_frames,
+        bytes,
+        callbacks,
+    );
+    if let Some(on_phase) = callbacks.on_phase {
+        on_phase(ExportPhase::Done);
+    }
+    Ok(result)
 }
+
+#[allow(clippy::too_many_arguments)]
+fn render_video(
+    project: &ezdit_model::Project,
+    options: &ExportOptions<'_>,
+    plan: &ExportPlan,
+    compositor: &mut Compositor,
+    builder: &mut SceneBuilder,
+    source: &mut ExportFrameSource<'_>,
+    pipeline: &mut Nv12Pipeline,
+    target: &OffscreenTarget,
+    encoder: &encoder::VideoEncoder,
+    part_path: &Path,
+    started: Instant,
+    warn: &mut impl FnMut(&str),
+    callbacks: &ExportCallbacks<'_>,
+    timings: &mut ExportTimings,
+    warnings: &mut Vec<String>,
+) -> Result<(), ExportError> {
+    let canvas_width = f64::from(project.canvas.width.max(1));
+    let canvas_height = f64::from(project.canvas.height.max(1));
+    let zoom_plan = ZoomPlan {
+        segments: project.zooms.clone().unwrap_or_default(),
+        keyframes: Vec::new(),
+        duration: project.duration(),
+        cursor: CursorPath::default(),
+    };
+    let mut camera_state = CameraState::default();
+    let mut crop = create_crop_sampler_for_aspect(project, plan.aspect, plan.reframe.as_deref());
+    let frame_bytes = pipeline.frame_bytes();
+    let mut pool: Vec<Vec<u8>> = Vec::new();
+    let mut pending: VecDeque<(usize, u64)> = VecDeque::new();
+    let mut frames_written = 0_u64;
+    let mut last_progress = 0_u64;
+    let prefetch = options.settings.prefetch_frames.unwrap_or(2).min(4);
+
+    for index in 0..plan.frames {
+        check_cancel(options)?;
+        #[allow(clippy::cast_precision_loss)]
+        let frame_time = plan.start + index as f64 * plan.frame_duration;
+        let crop_box = crop.sample(frame_time);
+        let scale = f64::from(plan.width) / crop_box.width.max(1.0);
+        let viewport = ezdit_core::Viewport {
+            offset_x: -crop_box.x * scale,
+            offset_y: -crop_box.y * scale,
+            scale,
+        };
+
+        ezdit_autoedit::camera_at(&zoom_plan, frame_time, &mut camera_state);
+        let zoomed = camera_state.scale > 1.0001;
+        let camera = zoomed.then_some(Camera {
+            scale: camera_state.scale,
+            center_x: camera_state.cx * canvas_width,
+            center_y: camera_state.cy * canvas_height,
+            velocity_x: 0.0,
+            velocity_y: 0.0,
+            velocity_scale: 0.0,
+        });
+        let spotlight =
+            (camera_state.spotlight.intensity > 0.0).then_some(ezdit_scene::ZoomSpotlightSample {
+                intensity: camera_state.spotlight.intensity,
+                radius: camera_state.spotlight.radius,
+                feather: camera_state.spotlight.feather,
+            });
+        let build_options = BuildSceneOptions {
+            camera,
+            use_keyframe_camera: !zoomed,
+            spotlight,
+        };
+        let scene = builder.build(project, frame_time, &build_options);
+
+        let decode_started = Instant::now();
+        let prime = source.prime(scene);
+        timings.decode_wait_ms = timings
+            .decode_wait_ms
+            .saturating_add(millis(decode_started));
+        if index == 0 && prime.requests > 0 && prime.missing == prime.requests {
+            return Err(ExportError::Decode);
+        }
+        for warning in source.warnings() {
+            warn(warning);
+            if !warnings.contains(warning) {
+                warnings.push(warning.clone());
+            }
+        }
+
+        let overlays = Overlays {
+            captions: &project.captions,
+            caption_theme: CaptionTheme::default(),
+            keystrokes: project.keystrokes.as_deref().unwrap_or(&[]),
+            keystroke_style: project.keystroke_style.as_ref(),
+            blurs: project.blurs.as_deref().unwrap_or(&[]),
+            canvas_width,
+            canvas_height,
+        };
+        let cursor = match options.cursor.as_ref() {
+            Some(CursorProvider::Fixed(cursor)) => Some((*cursor).clone()),
+            Some(CursorProvider::Sampled(sample)) => sample(frame_time),
+            None => None,
+        };
+        let render_options = RenderOptions {
+            viewport: Some(viewport),
+            cursor: cursor.as_ref(),
+            captions: true,
+            caption_scale: 1.0,
+            keystrokes: true,
+            keystroke_scale: 1.0,
+            matte_source: options.matte_source,
+            overlays: Some(&overlays),
+            fps: plan.fps,
+        };
+
+        let render_started = Instant::now();
+        compositor
+            .render(scene, source, &render_options, &target.render_target())
+            .map_err(ExportError::render)?;
+        timings.render_ms = timings.render_ms.saturating_add(millis(render_started));
+
+        if pipeline.free_slot().is_none() {
+            let encode_started = Instant::now();
+            drain_pending(
+                pipeline,
+                &mut pending,
+                encoder,
+                &mut pool,
+                &mut frames_written,
+                frame_bytes,
+                true,
+            )?;
+            timings.encode_wait_ms = timings
+                .encode_wait_ms
+                .saturating_add(millis(encode_started));
+        }
+        let Some(slot) = pipeline.free_slot() else {
+            return Err(ExportError::Setup {
+                message: "The GPU readback pipeline is full.".to_owned(),
+            });
+        };
+        pipeline.submit(slot, &target.view)?;
+        pending.push_back((slot, index));
+
+        pipeline.poll()?;
+        let encode_started = Instant::now();
+        drain_pending(
+            pipeline,
+            &mut pending,
+            encoder,
+            &mut pool,
+            &mut frames_written,
+            frame_bytes,
+            false,
+        )?;
+        timings.encode_wait_ms = timings
+            .encode_wait_ms
+            .saturating_add(millis(encode_started));
+
+        if prefetch > 0 && index + 1 < plan.frames {
+            if let Some(asset_id) = scene.background.asset_id.as_ref() {
+                let _ = options.media.prefetch(
+                    asset_id,
+                    scene.background.source_time + plan.frame_duration,
+                    prefetch,
+                );
+            }
+            for layer in scene.active_layers() {
+                let _ = options.media.prefetch(
+                    &layer.asset_id,
+                    layer.source_time + plan.frame_duration,
+                    prefetch,
+                );
+            }
+        }
+
+        let elapsed = millis(started);
+        if index + 1 == plan.frames || elapsed.saturating_sub(last_progress) >= 100 {
+            last_progress = elapsed;
+            let bytes = std::fs::metadata(part_path).map_or(0, |metadata| metadata.len());
+            emit_progress(
+                plan,
+                ExportPhase::Video,
+                index + 1,
+                started,
+                0,
+                0,
+                bytes,
+                callbacks,
+            );
+        }
+    }
+
+    // 3. Drain every in-flight readback before closing the encoder.
+    loop {
+        pipeline.wait_idle()?;
+        if drain_pending(
+            pipeline,
+            &mut pending,
+            encoder,
+            &mut pool,
+            &mut frames_written,
+            frame_bytes,
+            true,
+        )? == 0
+            && pending.is_empty()
+        {
+            break;
+        }
+    }
+    if frames_written != plan.frames {
+        return Err(ExportError::Encode {
+            frame: frames_written,
+            message: "The encoder did not receive every frame.".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drain_pending(
+    pipeline: &mut Nv12Pipeline,
+    pending: &mut VecDeque<(usize, u64)>,
+    encoder: &encoder::VideoEncoder,
+    pool: &mut Vec<Vec<u8>>,
+    frames_written: &mut u64,
+    frame_bytes: usize,
+    force: bool,
+) -> Result<usize, ExportError> {
+    let mut written = 0;
+    while let Some(&(slot, _)) = pending.front() {
+        if !pipeline.is_ready(slot) {
+            if !force {
+                break;
+            }
+            pipeline.wait_idle()?;
+            if !pipeline.is_ready(slot) {
+                pipeline.poll()?;
+            }
+            if !pipeline.is_ready(slot) {
+                return Err(ExportError::Setup {
+                    message: "The GPU frame never finished mapping.".to_owned(),
+                });
+            }
+        }
+        if pipeline.failed(slot) {
+            return Err(ExportError::Setup {
+                message: "The GPU frame mapping failed.".to_owned(),
+            });
+        }
+        let mut buffer = pool
+            .pop()
+            .or_else(|| encoder.try_recv_recycle())
+            .unwrap_or_else(|| vec![0_u8; frame_bytes]);
+        pipeline.write_frame(slot, &mut buffer)?;
+        encoder.send(buffer)?;
+        pending.pop_front();
+        *frames_written = frames_written.saturating_add(1);
+        written += 1;
+    }
+    Ok(written)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_audio_file(
+    project: &ezdit_model::Project,
+    options: &ExportOptions<'_>,
+    plan: &ExportPlan,
+    settings: &ResolvedAudioSettings,
+    path: &Path,
+    warn: &mut impl FnMut(&str),
+    callbacks: &ExportCallbacks<'_>,
+    started: Instant,
+) -> Result<u64, ExportError> {
+    use std::io::Write;
+
+    let file = std::fs::File::create(path).map_err(|error| ExportError::Write {
+        path: path.display().to_string(),
+        message: error.to_string(),
+    })?;
+    let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
+    let mut write_error: Option<String> = None;
+    let mut frames_written = 0_u64;
+    let cancel = options.cancel.cloned();
+    let channels = usize::from(plan.audio_channels.max(1));
+
+    let mix_settings = MixdownSettings {
+        range: Some(AudioRange {
+            start: plan.start,
+            end: plan.end,
+        }),
+        sample_rate: Some(f64::from(plan.audio_sample_rate)),
+        channels: Some(u32::from(plan.audio_channels)),
+        chunk_seconds: Some(settings.chunk_seconds),
+        decode_seconds: Some(settings.decode_seconds),
+        master_volume: Some(settings.master_volume),
+        has_audio: None,
+        cancelled: Some(Box::new(move || {
+            cancel.as_ref().is_some_and(CancelToken::is_cancelled)
+        })),
+    };
+
+    let mut load = |asset: &ezdit_core::AssetId, from: f64, to: f64| {
+        let buffer = options
+            .media
+            .decode_audio(
+                asset,
+                &AudioDecodeOptions {
+                    start: Some(from),
+                    end: Some(to),
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        Ok(Some(to_planar(buffer)))
+    };
+    let mut emit = |chunk: ezdit_audio::plan::AudioChunk| {
+        if write_error.is_some() {
+            return;
+        }
+        let mut bytes = Vec::with_capacity(chunk.frames as usize * channels * 4);
+        for frame in 0..chunk.frames as usize {
+            for channel in 0..channels {
+                let sample = chunk
+                    .channels
+                    .get(channel)
+                    .and_then(|row| row.get(frame))
+                    .copied()
+                    .unwrap_or(0.0);
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+        }
+        if let Err(error) = writer.write_all(&bytes) {
+            write_error = Some(error.to_string());
+            return;
+        }
+        frames_written = frames_written.saturating_add(chunk.frames);
+        emit_progress(
+            plan,
+            ExportPhase::Audio,
+            0,
+            started,
+            frames_written,
+            audio_frame_count(plan.duration, f64::from(plan.audio_sample_rate)),
+            0,
+            callbacks,
+        );
+    };
+
+    let result = render_mixdown_chunks(project, &mix_settings, &mut load, &mut emit);
+    if let Some(error) = write_error.take() {
+        return Err(ExportError::Write {
+            path: path.display().to_string(),
+            message: error,
+        });
+    }
+    let report = match result {
+        Ok(report) => report,
+        Err(ezdit_audio::plan::MixdownError::Cancelled) => {
+            return Err(ExportError::Cancelled);
+        }
+    };
+    for warning in report.warnings {
+        warn(&warning);
+    }
+    if let Err(error) = writer.flush() {
+        return Err(ExportError::Write {
+            path: path.display().to_string(),
+            message: error.to_string(),
+        });
+    }
+    Ok(frames_written)
+}
+
+fn to_planar(buffer: AudioBuffer) -> DecodedAudio {
+    let channels = usize::from(buffer.channels.max(1));
+    let frames = buffer.samples.len() / channels;
+    let mut planar = vec![Vec::with_capacity(frames); channels];
+    for frame in 0..frames {
+        for channel in 0..channels {
+            let value = buffer
+                .samples
+                .get(frame * channels + channel)
+                .copied()
+                .unwrap_or(0.0);
+            if let Some(row) = planar.get_mut(channel) {
+                row.push(value);
+            }
+        }
+    }
+    DecodedAudio {
+        sample_rate: f64::from(buffer.sample_rate),
+        channels: planar,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_progress(
+    plan: &ExportPlan,
+    phase: ExportPhase,
+    frame: u64,
+    started: Instant,
+    audio_frames: u64,
+    audio_total_frames: u64,
+    encoded_bytes: u64,
+    callbacks: &ExportCallbacks<'_>,
+) {
+    let Some(on_progress) = callbacks.on_progress else {
+        return;
+    };
+    let elapsed_ms = millis(started);
+    let rate = if frame > 0 && elapsed_ms > 0 {
+        frame as f64 / (elapsed_ms as f64 / 1000.0)
+    } else {
+        0.0
+    };
+    let percent = if plan.frames > 0 {
+        (frame as f64 / plan.frames as f64).min(1.0)
+    } else {
+        0.0
+    };
+    let progress = ExportProgress {
+        phase: Some(phase),
+        frame,
+        frames: plan.frames,
+        percent,
+        elapsed_ms,
+        fps: rate,
+        eta_seconds: (rate > 0.0)
+            .then(|| (plan.frames.saturating_sub(frame) as f64 / rate).max(0.0)),
+        encoded_bytes,
+        audio_frames,
+        audio_total_frames,
+        width: plan.width,
+        height: plan.height,
+    };
+    on_progress(&progress);
+}
+
+fn millis(started: Instant) -> u64 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let millis = (started.elapsed().as_secs_f64() * 1000.0).round() as u64;
+    millis
+}
+
+fn mime_type(container: ExportContainer) -> &'static str {
+    match container {
+        ExportContainer::Mp4 => "video/mp4",
+        ExportContainer::Webm => "video/webm",
+    }
+}
+
+#[cfg(test)]
+mod tests;
