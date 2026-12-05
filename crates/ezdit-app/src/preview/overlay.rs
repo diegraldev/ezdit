@@ -26,12 +26,14 @@ const HANDLE_HIT: f64 = 9.0;
 
 /// Builds the preview element for the shell's centre column.
 pub fn stage(app: &App) -> El {
-    let project = app.store.project();
-    let canvas = project.canvas;
-    let aspect = (f64::from(canvas.width.max(1)) / f64::from(canvas.height.max(1))) as f32;
-
+    // The stage fills the available centre column; the renderer applies the Fit/Fill viewport
+    // inside it, so Fill really covers (and crops) rather than being forced back to the project
+    // aspect by the layout.
     el().key("stage/preview")
-        .aspect_fit(aspect)
+        .grow(1.0)
+        .w_full()
+        .min_w(0.0)
+        .min_h(0.0)
         .on_layout(|s: &mut App, rect: [f32; 4]| {
             s.preview.layout(rect[2], rect[3]);
             s.preview.sync_selection(&s.store);
@@ -860,6 +862,18 @@ mod tests {
             .transform
     }
 
+    /// The composition's drawn rect inside the stage, from the effective Fit/Fill viewport.
+    fn composition_rect(rt: &Runtime<App>, rect: [f32; 4]) -> (f32, f32, f32, f32) {
+        let view = rt.state.preview.view.effective();
+        let canvas = rt.state.preview.view.canvas;
+        (
+            rect[0] + view.offset_x as f32,
+            rect[1] + view.offset_y as f32,
+            (canvas.width * view.scale) as f32,
+            (canvas.height * view.scale) as f32,
+        )
+    }
+
     #[test]
     fn dragging_the_selection_moves_the_clip_once() {
         let mut rt = runtime(1440.0, 900.0);
@@ -867,7 +881,7 @@ mod tests {
         let (rect, _) = rt
             .presented("preview/overlay")
             .expect("overlay is laid out");
-        let (x, y, w, h) = (rect[0], rect[1], rect[2], rect[3]);
+        let (x, y, w, h) = composition_rect(&rt, rect);
         let start = (x + w * 0.5, y + h * 0.5);
         let before = clip_transform(&rt, "clip-screen");
 
@@ -879,7 +893,7 @@ mod tests {
         rt.frame(0.1);
 
         let after = clip_transform(&rt, "clip-screen");
-        let scale = f64::from(w) / 1920.0;
+        let scale = rt.state.preview.view.effective().scale;
         let expected = 36.0 / scale;
         assert!(
             (after.x - expected).abs() < 3.0,
@@ -901,7 +915,7 @@ mod tests {
         let (rect, _) = rt
             .presented("preview/overlay")
             .expect("overlay is laid out");
-        let (x, y, w, h) = (rect[0], rect[1], rect[2], rect[3]);
+        let (x, y, w, h) = composition_rect(&rt, rect);
         let before = clip_transform(&rt, "clip-screen");
 
         let corner = (x + w - 1.0, y + h - 1.0);
@@ -926,12 +940,14 @@ mod tests {
     #[test]
     fn marquee_selects_a_clip() {
         let mut rt = runtime(1440.0, 900.0);
+        // Give the stage one more frame to report its laid-out size before mapping pointers.
+        rt.frame(0.02);
         let (rect, _) = rt
             .presented("preview/overlay")
             .expect("overlay is laid out");
-        let (x, y, w, h) = (rect[0], rect[1], rect[2], rect[3]);
-        // Start outside every clip: above the canvas, then sweep across it.
-        rt.pointer_down(x + 2.0, y + 2.0);
+        let (x, y, w, h) = composition_rect(&rt, rect);
+        // Start in the letterbox margin, then sweep across the composition.
+        rt.pointer_down(rect[0] + 2.0, rect[1] + 2.0);
         rt.frame(0.04);
         rt.pointer_move(x + w * 0.9, y + h * 0.9);
         rt.frame(0.06);

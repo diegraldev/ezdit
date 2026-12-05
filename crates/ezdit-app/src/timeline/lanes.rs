@@ -4,8 +4,7 @@ use ezdit_editor::timeline_math::{
     LABEL_WIDTH as LANE_LABEL_WIDTH, RULER_HEIGHT, TIMELINE_TOOLBAR_HEIGHT,
 };
 use ezdit_editor::{
-    TrackLayout, TrackLayoutRow, build_ticks, clip_intersects_range, format_timecode,
-    timeline_density,
+    TrackLayout, TrackLayoutRow, build_ticks, clip_intersects_range, timeline_density,
 };
 use ezdit_model::TrackKind;
 use rune::tok::TextStyle;
@@ -23,14 +22,11 @@ use super::{
 };
 
 /// The timeline toolbar.
+///
+/// Transport (Play/Pause, timecode, Fit/Fill) lives in the preview's single transport bar;
+/// this row only carries editing and zoom tools so the two bars never repeat each other.
 pub(super) fn toolbar(app: &App) -> El {
     let p = palette();
-    let project = app.store.project();
-    let fps = project.canvas.fps;
-    let time = app.transport.time();
-    let duration = project.duration();
-    let playing = app.transport.is_playing();
-    let play_glyph = if playing { &icons::Pause } else { &icons::Play };
     row()
         .key("timeline/toolbar")
         .w_full()
@@ -39,27 +35,6 @@ pub(super) fn toolbar(app: &App) -> El {
         .gap(5.0)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
-        .child(
-            ui::icon_button(
-                play_glyph,
-                if playing { "Pause" } else { "Play" },
-                Size::Sm,
-                |s: &mut App| s.transport.toggle(),
-            )
-            .key("timeline/toolbar/play"),
-        )
-        .child(
-            text(format_timecode(time, Some(fps)))
-                .font(TextStyle::new(10.5, 520.0).mono())
-                .color(p.ink)
-                .key("timeline/timecode"),
-        )
-        .child(
-            text(format!("/ {}", format_timecode(duration, Some(fps))))
-                .font(TextStyle::new(9.5, 440.0).mono())
-                .color(p.faint),
-        )
-        .child(divider(p))
         .child(
             ui::icon_button(
                 &icons::Scissors,

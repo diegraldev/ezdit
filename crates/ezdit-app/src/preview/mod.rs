@@ -17,9 +17,11 @@ pub mod viewport;
 pub use overlay::stage;
 pub use viewport::{FitMode, ViewportState};
 
-use ezdit_core::{Point, Rect};
+use std::sync::Arc;
+
+use ezdit_core::{Point, Rect, Viewport};
 use ezdit_editor::preview_gestures::{self, SnapGuide};
-use ezdit_model::{BlurBlockId, ClipId, CropRect, Store, Transform};
+use ezdit_model::{BlurBlockId, ClipId, CropRect, Project, Store, Transform};
 use rune::{Key, KeyEvent, NativeSurface};
 
 use crate::preview::render::PreviewRenderer;
@@ -50,6 +52,9 @@ pub struct Preview {
     pub renderer: PreviewRenderer,
     dirty: bool,
     last_time: f64,
+    /// Project snapshot rendered last, compared by pointer so any store edit (inspector,
+    /// background, timeline, undo) marks the preview dirty on the very next poll.
+    last_project: Option<Arc<Project>>,
     frame_avg_ms: f64,
     quality_frames: u32,
 }
@@ -72,6 +77,7 @@ impl Preview {
             renderer: PreviewRenderer::new(),
             dirty: true,
             last_time: f64::NAN,
+            last_project: None,
             frame_avg_ms: 0.0,
             quality_frames: 0,
         }
@@ -93,6 +99,21 @@ impl Preview {
     /// Marks the preview for a new compositor frame.
     pub fn request_render(&mut self) {
         self.dirty = true;
+    }
+
+    /// Converts the stage-space viewport into the compositor target's pixels.
+    fn pixel_viewport(&self, pixels: [u32; 2]) -> Option<Viewport> {
+        let stage_width = self.view.stage.width.max(1.0);
+        let ratio = f64::from(pixels[0]) / stage_width;
+        if !ratio.is_finite() || ratio <= 0.0 {
+            return None;
+        }
+        let view = self.view.effective();
+        Some(Viewport {
+            offset_x: view.offset_x * ratio,
+            offset_y: view.offset_y * ratio,
+            scale: view.scale * ratio,
+        })
     }
 
     /// Wires the shared media engine into the compositor feed.
@@ -126,6 +147,17 @@ impl Preview {
     /// Returns `true` when the preview is animating, so the shell keeps polling.
     pub fn tick(&mut self, time: f64, store: &Store, surface: &NativeSurface, dpr: f64) -> bool {
         self.sync_selection(store);
+        // Every store edit swaps the project `Arc`; identity is a cheap, exact revision check,
+        // so background/inspector/timeline changes redraw in this same poll cycle.
+        let project = store.project_arc();
+        let project_changed = self
+            .last_project
+            .as_ref()
+            .is_none_or(|last| !Arc::ptr_eq(last, &project));
+        if project_changed {
+            self.last_project = Some(project);
+            self.dirty = true;
+        }
         let time_changed = (time - self.last_time).abs() >= 1e-9;
         if !self.dirty && !time_changed {
             return false;
@@ -133,7 +165,11 @@ impl Preview {
         self.last_time = time;
         self.dirty = false;
         let pixels = self.view.render_size(dpr);
-        match self.renderer.render(store.project(), time, pixels, surface) {
+        let viewport = self.pixel_viewport(pixels);
+        match self
+            .renderer
+            .render(store.project(), time, pixels, viewport, surface)
+        {
             Ok(millis) => {
                 self.status = None;
                 self.frame_avg_ms = if self.frame_avg_ms > 0.0 {
@@ -434,6 +470,54 @@ mod tests {
             "idle preview stays idle frame after frame"
         );
         assert_eq!(preview.renderer.frames, 1, "idle frames cost no GPU work");
+    }
+
+    #[test]
+    fn fit_and_fill_change_the_rendered_viewport_and_request_a_frame() {
+        let mut preview = Preview::new(1920.0, 1080.0);
+        preview.layout(800.0, 800.0);
+        let fit = preview
+            .pixel_viewport([800, 800])
+            .expect("the stage has a viewport");
+        assert!((fit.scale - 800.0 / 1920.0).abs() < 1e-9);
+        assert!(fit.offset_y > 0.0, "Fit letterboxes a square stage");
+
+        preview.dirty = false;
+        preview.set_fit(1);
+        assert!(preview.dirty, "switching Fit/Fill redraws immediately");
+        let fill = preview
+            .pixel_viewport([800, 800])
+            .expect("the stage has a viewport");
+        assert!(fill.scale > fit.scale, "Fill covers the stage");
+        assert!(fill.offset_x < 0.0, "Fill crops the horizontal overflow");
+    }
+
+    #[test]
+    fn store_edits_re_render_the_preview_immediately() {
+        let mut store = store();
+        let surface = rune::NativeSurface::new();
+        let mut preview = Preview::new(1920.0, 1080.0);
+        preview.layout(960.0, 540.0);
+        assert!(preview.tick(0.0, &store, &surface, 1.0));
+        assert!(!preview.tick(0.0, &store, &surface, 1.0));
+        let frames = preview.renderer.frames;
+
+        assert!(store.execute(
+            "Rename project",
+            Box::new(|project| {
+                project.name = "Renamed".to_string();
+                true
+            }),
+        ));
+        assert!(
+            preview.tick(0.0, &store, &surface, 1.0),
+            "any store edit must request a new preview frame in the same poll"
+        );
+        assert_eq!(
+            preview.renderer.frames,
+            frames + 1,
+            "the new frame is rendered, not just scheduled"
+        );
     }
 
     #[test]

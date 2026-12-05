@@ -1,11 +1,11 @@
-//! The settings card: general, editing and export preferences.
+//! The settings card: just the handful of preferences a beginner needs.
 //!
-//! Values are plain data so the app can persist them and the headless tests can assert them
-//! without touching the real preference store. Theme switching is expressed as an intent; the
-//! shell applies it and re-renders.
+//! Everything that can be detected or defaulted well (encoder, hardware, export format,
+//! frame rate) is automatic and lives in the export dialog. This card stays small: theme-free,
+//! tab-free, and two toggles at most.
 
 use rune::tok::TextStyle;
-use rune::{El, col, el, row, text};
+use rune::{El, col, text};
 
 use crate::theme::palette;
 use crate::ui::{self, Size, Variant};
@@ -18,17 +18,14 @@ use super::common::keyed;
 pub enum Setting {
     /// Write the project to disk after every edit.
     Autosave,
-    /// Ask before deleting a project.
-    ConfirmDelete,
     /// Show title/action-safe guides over the preview.
     SafeMargins,
-    /// Apply motion blur on export.
-    MotionBlur,
-    /// Burn caption text into the export.
-    BurnCaptions,
 }
 
-/// The saved preferences shown by the card.
+/// The saved preferences.
+///
+/// The card only exposes the beginner-facing toggles. The remaining fields keep their
+/// persisted values and drive automatic behaviour (export, captions, theme) without asking.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preferences {
     /// Autosave after each edit.
@@ -64,35 +61,10 @@ impl Default for Preferences {
     }
 }
 
-/// The three tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Tab {
-    /// Appearance and project behaviour.
-    #[default]
-    General,
-    /// Timeline and preview helpers.
-    Editing,
-    /// Export defaults.
-    Export,
-}
-
-impl Tab {
-    /// Tab label.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::General => "General",
-            Self::Editing => "Editing",
-            Self::Export => "Export",
-        }
-    }
-}
-
 /// Everything the settings card reads.
 pub struct SettingsState {
     /// Whether the card is mounted.
     pub open: bool,
-    /// Selected tab.
-    pub tab: Tab,
     /// Current preferences.
     pub preferences: Preferences,
 }
@@ -102,12 +74,11 @@ impl SettingsState {
     pub fn new(preferences: Preferences) -> Self {
         Self {
             open: false,
-            tab: Tab::General,
             preferences,
         }
     }
 
-    /// Opens the card, remembering the section it was left on.
+    /// Opens the card.
     pub fn open(&mut self) {
         self.open = true;
     }
@@ -115,28 +86,13 @@ impl SettingsState {
     /// Applies a settings message.
     pub fn apply(&mut self, msg: Msg) {
         match msg {
-            Msg::SelectTab(index) => {
-                self.tab = match index {
-                    1 => Tab::Editing,
-                    2 => Tab::Export,
-                    _ => Tab::General,
-                };
-            }
             Msg::Toggle(setting) => {
                 let preferences = &mut self.preferences;
                 match setting {
                     Setting::Autosave => preferences.autosave = !preferences.autosave,
-                    Setting::ConfirmDelete => {
-                        preferences.confirm_delete = !preferences.confirm_delete
-                    }
                     Setting::SafeMargins => preferences.safe_margins = !preferences.safe_margins,
-                    Setting::MotionBlur => preferences.motion_blur = !preferences.motion_blur,
-                    Setting::BurnCaptions => preferences.burn_captions = !preferences.burn_captions,
                 }
             }
-            Msg::SelectTheme(index) => self.preferences.theme = index.min(2),
-            Msg::SelectFps(index) => self.preferences.default_fps = index.min(1),
-            Msg::Quality(value) => self.preferences.quality = value.clamp(0.0, 100.0),
         }
     }
 }
@@ -150,16 +106,8 @@ impl Default for SettingsState {
 /// User intent from the settings card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Msg {
-    /// Pick a tab.
-    SelectTab(usize),
     /// Flip a boolean preference.
     Toggle(Setting),
-    /// Pick a theme.
-    SelectTheme(usize),
-    /// Pick the default export frame rate.
-    SelectFps(usize),
-    /// Set the default export quality.
-    Quality(f32),
 }
 
 /// Renders the card. `None` while closed.
@@ -171,25 +119,27 @@ pub fn view<S: 'static>(
     if !state.open {
         return None;
     }
-    let tab_handler = on.clone();
-    let tabs = ui::segmented(
-        &["General", "Editing", "Export"],
-        match state.tab {
-            Tab::General => 0,
-            Tab::Editing => 1,
-            Tab::Export => 2,
-        },
-        move |s, index| tab_handler(s, Msg::SelectTab(index)),
-    );
-
-    let content = match state.tab {
-        Tab::General => general_body(state, &on),
-        Tab::Editing => editing_body(state, &on),
-        Tab::Export => export_body(state, &on),
-    };
-
-    let body = col().w_full().gap(14.0).child(tabs).child(content);
-    ui::dialog(true, "Settings", 560.0, body, Some(footer(close)), close)
+    let body = col()
+        .w_full()
+        .gap(12.0)
+        .child(common::section("Saving"))
+        .child(toggle(
+            "Autosave",
+            state.preferences.autosave,
+            &on,
+            Setting::Autosave,
+        ))
+        .child(hint("Save changes automatically while you edit."))
+        .child(ui::hairline())
+        .child(common::section("Preview"))
+        .child(toggle(
+            "Safe margins",
+            state.preferences.safe_margins,
+            &on,
+            Setting::SafeMargins,
+        ))
+        .child(hint("Show title-safe guides while framing."));
+    ui::dialog(true, "Settings", 420.0, body, Some(footer(close)), close)
 }
 
 fn toggle<S: 'static>(
@@ -199,169 +149,20 @@ fn toggle<S: 'static>(
     setting: Setting,
 ) -> El {
     let handler = on.clone();
-    col()
-        .w_full()
-        .gap(3.0)
-        .child(ui::toggle(label, checked, move |s, _| {
-            handler(s, Msg::Toggle(setting))
-        }))
+    ui::toggle(label, checked, move |s, _| handler(s, Msg::Toggle(setting)))
 }
 
-fn choice_row<S: 'static>(
-    id: &'static str,
-    labels: &[(&'static str, &'static str)],
-    selected: usize,
-    on: &(impl Fn(&mut S, Msg) + Clone + 'static),
-    message: fn(usize) -> Msg,
-) -> El {
-    let mut row_el = row().w_full().gap(6.0);
-    for (index, (title, hint)) in labels.iter().enumerate() {
-        let handler = on.clone();
-        row_el = row_el.child(common::option_tile(
-            format!("{id}/{index}"),
-            *title,
-            *hint,
-            index == selected,
-            true,
-            move |s| handler(s, message(index)),
-        ));
-    }
-    row_el
-}
-
-fn general_body<S: 'static>(
-    state: &SettingsState,
-    on: &(impl Fn(&mut S, Msg) + Clone + 'static),
-) -> El {
-    let p = palette();
-    col()
-        .w_full()
-        .gap(14.0)
-        .child(common::section("Appearance"))
-        .child(choice_row(
-            "settings/theme",
-            &[
-                ("Dark", "The default bone-on-black theme"),
-                ("Dim", "Lower contrast for dark rooms"),
-                ("System", "Follow the OS appearance"),
-            ],
-            state.preferences.theme,
-            on,
-            Msg::SelectTheme,
-        ))
-        .child(ui::hairline())
-        .child(common::section("Project"))
-        .child(toggle(
-            "Autosave",
-            state.preferences.autosave,
-            on,
-            Setting::Autosave,
-        ))
-        .child(
-            text("Save the project after every edit. Undo history is kept per session.")
-                .font(TextStyle::new(10.0, 430.0))
-                .color(p.faint),
-        )
-        .child(toggle(
-            "Confirm before deleting",
-            state.preferences.confirm_delete,
-            on,
-            Setting::ConfirmDelete,
-        ))
-}
-
-fn editing_body<S: 'static>(
-    state: &SettingsState,
-    on: &(impl Fn(&mut S, Msg) + Clone + 'static),
-) -> El {
-    let p = palette();
-    col()
-        .w_full()
-        .gap(14.0)
-        .child(common::section("Preview"))
-        .child(toggle(
-            "Safe margins",
-            state.preferences.safe_margins,
-            on,
-            Setting::SafeMargins,
-        ))
-        .child(
-            text("Show title and action-safe guides over the preview, as broadcast tools do.")
-                .font(TextStyle::new(10.0, 430.0))
-                .color(p.faint),
-        )
-        .child(common::note(
-            "Timeline edits use one undo entry per action. Drag gestures coalesce into a single \
-             entry until you release.",
-        ))
-}
-
-fn export_body<S: 'static>(
-    state: &SettingsState,
-    on: &(impl Fn(&mut S, Msg) + Clone + 'static),
-) -> El {
-    let p = palette();
-    let quality_handler = on.clone();
-    col()
-        .w_full()
-        .gap(14.0)
-        .child(common::section("Encoding"))
-        .child(toggle(
-            "Burn captions into the export",
-            state.preferences.burn_captions,
-            on,
-            Setting::BurnCaptions,
-        ))
-        .child(toggle(
-            "Motion blur",
-            state.preferences.motion_blur,
-            on,
-            Setting::MotionBlur,
-        ))
-        .child(common::section("Frame rate"))
-        .child(choice_row(
-            "settings/fps",
-            &[("30 fps", "Smaller files"), ("60 fps", "Smoother motion")],
-            state.preferences.default_fps,
-            on,
-            Msg::SelectFps,
-        ))
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .child(common::section("Default quality"))
-                .child(
-                    text(format!("{:.0}", state.preferences.quality))
-                        .font(TextStyle::new(11.0, 480.0).mono())
-                        .color(p.ink),
-                ),
-        )
-        .child(ui::slider(
-            "settings/quality",
-            state.preferences.quality,
-            40.0,
-            100.0,
-            move |s, value| quality_handler(s, Msg::Quality(value)),
-        ))
+fn hint(message: &'static str) -> El {
+    text(message)
+        .font(TextStyle::new(10.0, 430.0))
+        .color(palette().faint)
 }
 
 fn footer<S: 'static>(close: fn(&mut S)) -> El {
-    let p = palette();
-    row()
-        .w_full()
-        .items_center()
-        .gap(8.0)
-        .child(
-            text("Preferences are stored on this device.")
-                .font(TextStyle::new(10.0, 430.0))
-                .color(p.faint),
-        )
-        .child(el().grow(1.0))
-        .child(keyed(
-            "settings/done",
-            ui::button("Done", Variant::Primary, Size::Sm, close),
-        ))
+    keyed(
+        "settings/done",
+        ui::button("Done", Variant::Primary, Size::Sm, close),
+    )
 }
 
 #[cfg(test)]
@@ -394,7 +195,7 @@ mod tests {
         let mut rt = Runtime::new(
             Harness { settings },
             view,
-            (900.0, 700.0),
+            (720.0, 560.0),
             Env::new(true, 1.0),
         );
         rt.frame(0.0);
@@ -409,38 +210,24 @@ mod tests {
     }
 
     #[test]
-    fn general_tab_opens_with_theme_and_toggles() {
-        let mut rt = runtime();
+    fn opens_minimal_with_saving_and_preview_toggles() {
+        let rt = runtime();
         assert!(rt.find("dialog/Settings").is_some());
-        assert!(rt.find("settings/theme/0").is_some());
         assert!(rt.find("toggle/Autosave").is_some());
+        assert!(rt.find("toggle/Safe margins").is_some());
+        assert!(
+            rt.find("segment/1").is_none(),
+            "settings no longer asks users to pick tabs or hardware knobs"
+        );
+    }
 
+    #[test]
+    fn toggles_saving_and_safe_margins() {
+        let mut rt = runtime();
         tap(&mut rt, "toggle/Autosave");
         assert!(!rt.state.settings.preferences.autosave);
-
-        tap(&mut rt, "settings/theme/1");
-        assert_eq!(rt.state.settings.preferences.theme, 1);
-    }
-
-    #[test]
-    fn editing_tab_toggles_safe_margins() {
-        let mut rt = runtime();
-        tap(&mut rt, "segment/1");
-        assert_eq!(rt.state.settings.tab, Tab::Editing);
-        assert!(rt.find("toggle/Safe margins").is_some());
         tap(&mut rt, "toggle/Safe margins");
         assert!(rt.state.settings.preferences.safe_margins);
-    }
-
-    #[test]
-    fn export_tab_sets_fps_and_quality() {
-        let mut rt = runtime();
-        tap(&mut rt, "segment/2");
-        assert_eq!(rt.state.settings.tab, Tab::Export);
-        assert!(rt.find("settings/fps/0").is_some());
-        tap(&mut rt, "settings/fps/0");
-        assert_eq!(rt.state.settings.preferences.default_fps, 0);
-        assert!(rt.find("settings/quality").is_some());
     }
 
     #[test]

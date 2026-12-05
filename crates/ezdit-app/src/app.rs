@@ -567,6 +567,12 @@ impl App {
         }
     }
 
+    /// Switches the preview between Fit (letterbox) and Fill (cover) and redraws it.
+    pub fn set_fit(&mut self, index: usize) {
+        self.settings.fit = index.min(1);
+        self.preview.set_fit(self.settings.fit);
+    }
+
     /// Plays or pauses, starting the audio engine on first play.
     pub fn toggle_play(&mut self) {
         self.transport.toggle();
@@ -2723,12 +2729,21 @@ mod tests {
             "stage",
             "stage/preview",
             "inspector",
+            "transport",
             "timeline",
             "timeline/ruler",
             "statusbar",
         ] {
             assert!(rt.find(key).is_some(), "{key} is laid out");
         }
+        assert!(
+            rt.find("transport/play").is_some(),
+            "the preview transport owns the only Play button"
+        );
+        assert!(
+            rt.find("timeline/toolbar/play").is_none(),
+            "the timeline toolbar must not repeat the transport"
+        );
         let (media, _) = rt.presented("media-panel").expect("media panel");
         let media_w = media[2];
         assert!(
