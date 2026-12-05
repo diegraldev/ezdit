@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Builds a universal (arm64 + x86_64) LGPL shared FFmpeg on macOS and installs it into
-# `target/ffmpeg-prefix/`. No GPL or non-free component is enabled, so the resulting
-# dylibs can be bundled with ScreenFast. Used by the release workflow; run it manually with:
+# Builds an arm64-only LGPL shared FFmpeg on macOS and installs it into
+# `target/ffmpeg-prefix/`. ScreenFast's macOS releases are Apple Silicon only,
+# so there is no x86_64 slice to lipo: one build halves both build time and the
+# .dmg size. No GPL or non-free component is enabled, so the resulting dylibs
+# can be bundled with ScreenFast. Used by the release workflow; run it manually with:
 #
 #   bash packaging/ffmpeg/build-lgpl-macos.sh
 #   cargo xtask bundle-ffmpeg --from target/ffmpeg-prefix/lib
@@ -26,66 +28,41 @@ if [ ! -x "$source_dir/configure" ]; then
   source_dir="$(find target/ffmpeg-src -maxdepth 1 -type d -name 'FFmpeg-*' | head -n1)"
 fi
 
-build_one() {
-  local arch="$1"
-  local build="target/ffmpeg-build-${arch}"
-  # FFmpeg's configure does not pass -arch to clang, so without this every
-  # slice compiles for the host arch: x86_64 asm fails on an ARM host
-  # ("invalid input constraint 'c'") and aarch64 asm fails on an Intel host
-  # ("brackets expression not supported on this target"). The 13.0 floor
-  # matches minimumSystemVersion in packaging/macos.toml.
-  local arch_flags="-arch $arch -mmacosx-version-min=13.0"
-  # The slice that is not the host arch cannot run configure's test binaries;
-  # without this configure dies with "clang is unable to create an executable".
-  local cross_compile=""
-  if [ "$arch" != "$(uname -m)" ]; then
-    cross_compile="--enable-cross-compile"
-  fi
-  mkdir -p "$build"
-  (
-    cd "$build"
-    "$root/$source_dir/configure" \
-      --prefix="$root/$build/out" \
-      --target-os=darwin \
-      --arch="$arch" \
-      --cc=clang \
-      --extra-cflags="$arch_flags" \
-      --extra-cxxflags="$arch_flags" \
-      --extra-ldflags="$arch_flags" \
-      $cross_compile \
-      --enable-shared \
-      --disable-static \
-      --disable-programs \
-      --disable-doc \
-      --disable-debug \
-      --disable-gpl \
-      --disable-nonfree \
-      --enable-videotoolbox \
-      --enable-audiotoolbox \
-      --install-name-dir=@rpath
-    make -j"$(sysctl -n hw.ncpu)"
-    make install
-  )
-}
-
-build_one arm64
-build_one x86_64
+arch="arm64"
+build="target/ffmpeg-build-${arch}"
+# FFmpeg's configure does not pass -arch to clang, so without this the build
+# would compile for the host arch instead of the one we ship. The 13.0 floor
+# matches minimumSystemVersion in packaging/macos.toml.
+arch_flags="-arch $arch -mmacosx-version-min=13.0"
+mkdir -p "$build"
+(
+  cd "$build"
+  "$root/$source_dir/configure" \
+    --prefix="$root/$build/out" \
+    --target-os=darwin \
+    --arch="$arch" \
+    --cc=clang \
+    --extra-cflags="$arch_flags" \
+    --extra-cxxflags="$arch_flags" \
+    --extra-ldflags="$arch_flags" \
+    --enable-shared \
+    --disable-static \
+    --disable-programs \
+    --disable-doc \
+    --disable-debug \
+    --disable-gpl \
+    --disable-nonfree \
+    --enable-videotoolbox \
+    --enable-audiotoolbox \
+    --install-name-dir=@rpath
+  make -j"$(sysctl -n hw.ncpu)"
+  make install
+)
 
 rm -rf "$prefix"
 mkdir -p "$prefix/lib" "$prefix/include"
-cp -R "target/ffmpeg-build-arm64/out/include/." "$prefix/include/"
-
-# lipo every versioned dylib (and its soname symlink) into one universal file.
-while IFS= read -r lib; do
-  name="$(basename "$lib")"
-  if [ -L "target/ffmpeg-build-arm64/out/lib/$name" ]; then
-    continue
-  fi
-  lipo -create \
-    "target/ffmpeg-build-arm64/out/lib/$name" \
-    "target/ffmpeg-build-x86_64/out/lib/$name" \
-    -output "$prefix/lib/$name"
-done < <(find target/ffmpeg-build-arm64/out/lib -maxdepth 1 -name '*.dylib' -type f)
+cp -R "$build/out/include/." "$prefix/include/"
+cp -a "$build/out/lib/." "$prefix/lib/"
 
 # Recreate the unversioned `libavcodec.dylib` style symlinks used by -lavcodec.
 for lib in "$prefix"/lib/*.dylib; do
@@ -96,5 +73,5 @@ for lib in "$prefix"/lib/*.dylib; do
   fi
 done
 
-echo "Universal LGPL FFmpeg installed in $prefix"
+echo "arm64 LGPL FFmpeg installed in $prefix"
 echo "Next: cargo xtask bundle-ffmpeg --from $prefix/lib"

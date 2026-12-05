@@ -441,6 +441,12 @@ impl Platform {
         }
     }
 
+    /// Linux under a Wayland compositor, where xdg-desktop-portal owns capture consent.
+    #[must_use]
+    pub fn is_wayland(self) -> bool {
+        matches!(self, Self::LinuxWayland)
+    }
+
     /// Whether the OS can exclude a window from screen capture.
     #[must_use]
     pub fn excludes_hud_from_capture(self) -> bool {
@@ -450,7 +456,7 @@ impl Platform {
     /// Whether the OS lets an app place a borderless window freely.
     #[must_use]
     pub fn positions_windows(self) -> bool {
-        !matches!(self, Self::LinuxWayland)
+        !self.is_wayland()
     }
 
     /// The compact shortcut label prefix (`⌘⇧` or `Ctrl+Shift`).

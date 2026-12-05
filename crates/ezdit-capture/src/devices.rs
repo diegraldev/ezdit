@@ -50,44 +50,122 @@ pub struct DeviceInfo {
     pub label: String,
 }
 
+/// Exact names `cpal` reports on Linux for raw ALSA plumbing, not real hardware.
+const ALSA_PLUMBING_NAMES: [&str; 9] = [
+    "null",
+    "default",
+    "lavrate",
+    "samplerate",
+    "speexrate",
+    "upmix",
+    "vdownmix",
+    "oss",
+    "jack",
+];
+
+/// Prefixes of ALSA's `name:CARD=...` / `name:0,0` pseudo-devices.
+const ALSA_PLUMBING_PREFIXES: [&str; 8] = [
+    "sysdefault",
+    "front",
+    "surround",
+    "dmix",
+    "dsnoop",
+    "iec958",
+    "hdmi",
+    "usbstream",
+];
+
+/// Whether an input label names raw ALSA plumbing rather than a pickable device.
+///
+/// The ALSA host exposes `null`, `default`, `sysdefault:*`, `dmix:*`, `dsnoop:*` and a dozen more
+/// virtual PCM nodes. None of them can be recorded from correctly; showing them just buries the
+/// real microphone under a wall of identical plumbing rows. PipeWire/Pulse hosts already hand us
+/// friendly names, so these patterns only hide genuinely unusable inputs.
+#[must_use]
+pub(crate) fn is_alsa_plumbing(label: &str) -> bool {
+    let value = label.trim().to_ascii_lowercase();
+    if value.is_empty() {
+        return false;
+    }
+    let head = value.split(':').next().unwrap_or(&value);
+    ALSA_PLUMBING_NAMES.contains(&value.as_str())
+        || ALSA_PLUMBING_NAMES.contains(&head)
+        || ALSA_PLUMBING_PREFIXES
+            .iter()
+            .any(|prefix| head.starts_with(prefix))
+}
+
+/// Normalises a platform label for de-duplication without changing what the user sees.
+///
+/// ALSA often reports the same microphone twice, once as `USB Mic` and once as
+/// `USB Mic (hw:1,0)`. Folding the hardware suffix and case away keeps one friendly row.
+#[must_use]
+pub(crate) fn device_label_key(label: &str) -> String {
+    let mut value = label.trim().to_ascii_lowercase();
+    for marker in [" (hw:", " [hw:", " (device", " (card"] {
+        if let Some(index) = value.find(marker) {
+            value.truncate(index);
+        }
+    }
+    value.trim_end().to_owned()
+}
+
 /// Stable, de-duplicated picker entries with readable fallbacks when labels are hidden.
+///
+/// Raw ALSA plumbing inputs are dropped, and entries that share a normalised label collapse into
+/// one row so the device dropdowns stay short and predictable.
 #[must_use]
 pub fn to_device_catalog(devices: &[DeviceInfo]) -> DeviceCatalog {
     let mut catalog = DeviceCatalog::default();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_cameras = std::collections::HashSet::new();
+    let mut seen_mics = std::collections::HashSet::new();
+    let mut seen_loopbacks = std::collections::HashSet::new();
 
     for device in devices {
-        if device.id.is_empty() || !seen.insert(device.id.clone()) {
+        if device.id.is_empty() || !seen_ids.insert(device.id.clone()) {
             continue;
         }
         let label = device.label.trim();
         match device.kind {
             DeviceKind::VideoInput => {
-                let fallback = format!("Camera {}", catalog.cameras.len() + 1);
+                let label = if label.is_empty() {
+                    format!("Camera {}", catalog.cameras.len() + 1)
+                } else {
+                    label.to_owned()
+                };
+                if !seen_cameras.insert(device_label_key(&label)) {
+                    continue;
+                }
                 catalog.cameras.push(DeviceOption {
                     id: device.id.clone(),
-                    label: if label.is_empty() {
-                        fallback
-                    } else {
-                        label.to_owned()
-                    },
+                    label,
                 });
             }
             DeviceKind::AudioInput if is_loopback_label(label) => {
+                if label.is_empty() || !seen_loopbacks.insert(device_label_key(label)) {
+                    continue;
+                }
                 catalog.system_audio.push(DeviceOption {
                     id: device.id.clone(),
                     label: label.to_owned(),
                 });
             }
             DeviceKind::AudioInput => {
-                let fallback = format!("Microphone {}", catalog.microphones.len() + 1);
+                if is_alsa_plumbing(label) {
+                    continue;
+                }
+                let label = if label.is_empty() {
+                    format!("Microphone {}", catalog.microphones.len() + 1)
+                } else {
+                    label.to_owned()
+                };
+                if !seen_mics.insert(device_label_key(&label)) {
+                    continue;
+                }
                 catalog.microphones.push(DeviceOption {
                     id: device.id.clone(),
-                    label: if label.is_empty() {
-                        fallback
-                    } else {
-                        label.to_owned()
-                    },
+                    label,
                 });
             }
         }
@@ -473,5 +551,82 @@ mod tests {
         assert_eq!(mic.device_id.as_deref(), Some("input-2"));
         assert_eq!(mic.channels, 1);
         assert!(mic.echo_cancellation && mic.noise_suppression && mic.auto_gain);
+    }
+
+    #[test]
+    fn alsa_plumbing_is_hidden_but_real_inputs_survive() {
+        for label in [
+            "null",
+            "default",
+            "sysdefault:CARD=PCH",
+            "front:CARD=PCH,DEV=0",
+            "surround21:CARD=PCH",
+            "dmix:CARD=PCH,DEV=0",
+            "dsnoop:CARD=PCH,DEV=0",
+            "iec958:CARD=PCH,DEV=0",
+            "hdmi:CARD=NVidia,DEV=0",
+            "lavrate",
+            "samplerate",
+            "speexrate:CARD=PCH",
+            "upmix",
+            "vdownmix",
+            "usbstream:CARD=Webcam",
+            "oss",
+            "jack",
+            "  DEFAULT  ",
+        ] {
+            assert!(is_alsa_plumbing(label), "{label} should be hidden");
+        }
+        for label in [
+            "Built-in Microphone",
+            "USB Audio",
+            "AirPods Pro",
+            "Default Microphone",
+            "USB Mic (hw:1,0)",
+            "",
+        ] {
+            assert!(!is_alsa_plumbing(label), "{label} should stay pickable");
+        }
+    }
+
+    #[test]
+    fn labels_are_normalised_for_deduplication() {
+        assert_eq!(device_label_key("  USB Mic  "), "usb mic");
+        assert_eq!(device_label_key("USB Mic (hw:1,0)"), "usb mic");
+        assert_eq!(device_label_key("USB MIC [hw:1,0]"), "usb mic");
+        assert_ne!(device_label_key("USB Mic"), device_label_key("Studio Mic"));
+    }
+
+    #[test]
+    fn catalog_hides_plumbing_and_deduplicates_identical_labels() {
+        let catalog = to_device_catalog(&[
+            info(DeviceKind::AudioInput, "pcm-0", "null"),
+            info(DeviceKind::AudioInput, "pcm-1", "default"),
+            info(DeviceKind::AudioInput, "pcm-2", "sysdefault:CARD=PCH"),
+            info(DeviceKind::AudioInput, "pcm-3", "dmix:CARD=PCH,DEV=0"),
+            info(DeviceKind::AudioInput, "mic-0", "Studio Mic"),
+            info(DeviceKind::AudioInput, "mic-1", "STUDIO MIC (hw:1,0)"),
+            info(DeviceKind::AudioInput, "mic-2", "Built-in Microphone"),
+            info(
+                DeviceKind::AudioInput,
+                "loop-0",
+                "Monitor of Built-in Audio",
+            ),
+            info(DeviceKind::VideoInput, "cam-0", "FaceTime HD Camera"),
+            info(
+                DeviceKind::VideoInput,
+                "cam-1",
+                "Facetime HD Camera (hw:0,0)",
+            ),
+            info(DeviceKind::VideoInput, "cam-2", "Logitech C920"),
+        ]);
+        assert_eq!(catalog.microphones.len(), 2);
+        assert_eq!(catalog.microphones[0].id, "mic-0");
+        assert_eq!(catalog.microphones[0].label, "Studio Mic");
+        assert_eq!(catalog.microphones[1].label, "Built-in Microphone");
+        assert_eq!(catalog.system_audio.len(), 1);
+        assert_eq!(catalog.cameras.len(), 2);
+        assert_eq!(catalog.cameras[0].label, "FaceTime HD Camera");
+        assert_eq!(catalog.cameras[1].label, "Logitech C920");
     }
 }
