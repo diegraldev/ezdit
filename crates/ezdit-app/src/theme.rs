@@ -179,7 +179,7 @@ pub mod metrics {
     /// Inspector maximum width.
     pub const INSPECTOR_MAX: f32 = 360.0;
     /// Timeline default height.
-    pub const TIMELINE_H: f32 = 224.0;
+    pub const TIMELINE_H: f32 = 304.0;
     /// Timeline minimum height.
     pub const TIMELINE_MIN: f32 = 168.0;
     /// Timeline maximum height.

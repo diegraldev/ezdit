@@ -1,0 +1,383 @@
+//! Pure timeline edits that have no home in `ezdit-editor`: clip trimming, lane block moves and
+//! deletions. Every function returns the input unchanged when nothing changes, so callers can
+//! wrap them in one store transaction per gesture.
+
+use ezdit_editor::keys_lane::{
+    add_keystroke_block, create_keystroke_block, move_keystroke_block, remove_keystroke_block,
+    trim_keystroke_block,
+};
+use ezdit_editor::{
+    TimelineSelection, add_caption, add_zoom, create_caption, create_zoom_segment, move_caption,
+    move_zoom, remove_caption, remove_clips, remove_zoom, split_clips_at_time, trim_caption,
+    trim_zoom,
+};
+use ezdit_model::{
+    BlurBlock, BlurBlockId, CaptionId, ClipId, Extra, KeystrokeId, KeystrokeKind, Project, TrackId,
+    ZoomId, now_iso8601,
+};
+
+use super::state::{Edge, SegmentRef};
+
+/// Shortest clip the timeline allows.
+const MIN_CLIP: f64 = 0.1;
+/// Shortest blur block.
+const MIN_BLUR: f64 = 0.1;
+
+fn touch(project: &Project, tracks: Vec<ezdit_model::Track>) -> Project {
+    Project {
+        tracks,
+        updated_at: now_iso8601(),
+        ..project.clone()
+    }
+}
+
+/// Trims one clip edge. The left edge also shifts `source_in` so the visible content stays
+/// pinned to the timeline.
+#[must_use]
+pub fn trim_clip(project: &Project, clip_id: &ClipId, edge: Edge, time: f64) -> Project {
+    let Some(track) = project.find_track_of_clip(clip_id) else {
+        return project.clone();
+    };
+    if track.locked {
+        return project.clone();
+    }
+    let Some(clip) = project.find_clip(clip_id) else {
+        return project.clone();
+    };
+    let end = clip.start + clip.duration;
+    let mut next = clip.clone();
+    match edge {
+        Edge::Start => {
+            let start = time.clamp(0.0, end - MIN_CLIP);
+            let delta = start - clip.start;
+            if delta.abs() < 1e-9 {
+                return project.clone();
+            }
+            next.start = start;
+            next.duration = end - start;
+            next.source_in = (clip.source_in + delta).max(0.0);
+        }
+        Edge::End => {
+            let duration = (time - clip.start).max(MIN_CLIP);
+            if (duration - clip.duration).abs() < 1e-9 {
+                return project.clone();
+            }
+            next.duration = duration;
+        }
+    }
+    next.crossfade = None;
+    let tracks = project
+        .tracks
+        .iter()
+        .map(|current| {
+            if current.id != track.id {
+                return current.clone();
+            }
+            let mut clips = current.clips.clone();
+            if let Some(slot) = clips.iter_mut().find(|candidate| &candidate.id == clip_id) {
+                *slot = next.clone();
+            }
+            ezdit_model::Track {
+                clips,
+                ..current.clone()
+            }
+        })
+        .collect();
+    touch(project, tracks)
+}
+
+/// Moves a lane block to a new start time, preserving its length.
+#[must_use]
+pub fn move_segment(project: &Project, target: &SegmentRef, start: f64) -> Project {
+    match target {
+        SegmentRef::Zoom(id) => move_zoom(project, id, start.max(0.0)),
+        SegmentRef::Caption(id) => move_caption(project, id, start.max(0.0)),
+        SegmentRef::Keystroke(id) => move_keystroke_block(project, id, start.max(0.0)),
+        SegmentRef::Blur(id) => update_blur(project, id, |blur| {
+            blur.start = start.max(0.0);
+        }),
+    }
+}
+
+/// Trims a lane block edge.
+#[must_use]
+pub fn trim_segment(project: &Project, target: &SegmentRef, edge: Edge, time: f64) -> Project {
+    let edge_name = match edge {
+        Edge::Start => "start",
+        Edge::End => "end",
+    };
+    match target {
+        SegmentRef::Zoom(id) => trim_zoom(project, id, edge_name, time),
+        SegmentRef::Caption(id) => trim_caption(project, id, edge_name, time),
+        SegmentRef::Keystroke(id) => trim_keystroke_block(project, id, edge_name, time),
+        SegmentRef::Blur(id) => update_blur(project, id, |blur| match edge {
+            Edge::Start => {
+                let end = blur.start + blur.duration;
+                let start = time.clamp(0.0, end - MIN_BLUR);
+                blur.start = start;
+                blur.duration = (end - start).max(MIN_BLUR);
+            }
+            Edge::End => {
+                blur.duration = (time - blur.start).max(MIN_BLUR);
+            }
+        }),
+    }
+}
+
+fn update_blur(
+    project: &Project,
+    id: &BlurBlockId,
+    mut edit: impl FnMut(&mut BlurBlock),
+) -> Project {
+    let Some(blocks) = project.blurs.as_ref() else {
+        return project.clone();
+    };
+    let mut changed = false;
+    let next: Vec<BlurBlock> = blocks
+        .iter()
+        .map(|block| {
+            if &block.id != id {
+                return block.clone();
+            }
+            let mut edited = block.clone();
+            edit(&mut edited);
+            if edited != *block {
+                changed = true;
+            }
+            edited
+        })
+        .collect();
+    if !changed {
+        return project.clone();
+    }
+    Project {
+        blurs: Some(next),
+        updated_at: now_iso8601(),
+        ..project.clone()
+    }
+}
+
+/// Returns the start and end of a lane block.
+#[must_use]
+pub fn segment_bounds(project: &Project, target: &SegmentRef) -> Option<(f64, f64)> {
+    match target {
+        SegmentRef::Zoom(id) => project
+            .zooms
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|zoom| &zoom.id == id)
+            .map(|zoom| (zoom.start, zoom.end)),
+        SegmentRef::Caption(id) => project
+            .captions
+            .iter()
+            .find(|caption| &caption.id == id)
+            .map(|caption| (caption.start, caption.end)),
+        SegmentRef::Keystroke(id) => project
+            .keystrokes
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|chip| &chip.id == id)
+            .map(|chip| (chip.start, chip.end)),
+        SegmentRef::Blur(id) => project
+            .blurs
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|blur| &blur.id == id)
+            .map(|blur| (blur.start, blur.start + blur.duration)),
+    }
+}
+
+/// Removes the selected block, or every selected clip.
+#[must_use]
+pub fn delete_selection(project: &Project, selection: &TimelineSelection) -> Project {
+    match selection {
+        TimelineSelection::Clip(id) => remove_clips(project, &[ClipId::from(id.clone())]),
+        TimelineSelection::Zoom(id) => remove_zoom(project, &ZoomId::from(id.clone())),
+        TimelineSelection::Caption(id) => remove_caption(project, &CaptionId::from(id.clone())),
+        TimelineSelection::Keystroke(id) => {
+            remove_keystroke_block(project, &KeystrokeId::from(id.clone()))
+        }
+    }
+}
+
+/// Removes every blur block (the lane has no per-block selection type in the shared enum).
+#[must_use]
+pub fn delete_blur(project: &Project, id: &BlurBlockId) -> Project {
+    let Some(blocks) = project.blurs.as_ref() else {
+        return project.clone();
+    };
+    let next: Vec<BlurBlock> = blocks
+        .iter()
+        .filter(|block| &block.id != id)
+        .cloned()
+        .collect();
+    if next.len() == blocks.len() {
+        return project.clone();
+    }
+    Project {
+        blurs: Some(next),
+        updated_at: now_iso8601(),
+        ..project.clone()
+    }
+}
+
+/// Splits every splittable clip in `clips` at `time`.
+#[must_use]
+pub fn split_at(project: &Project, clips: &[ClipId], time: f64) -> Project {
+    split_clips_at_time(project, clips, time)
+}
+
+/// Adds a 1.5× zoom block centred on `time`.
+#[must_use]
+pub fn add_zoom_at(project: &Project, time: f64) -> Project {
+    let zoom = create_zoom_segment(ZoomId::from(ezdit_model::fresh_id()), time.max(0.0), 2.5);
+    add_zoom(project, zoom)
+}
+
+/// Adds a two-second caption at `time`.
+#[must_use]
+pub fn add_caption_at(project: &Project, time: f64) -> Project {
+    let caption = create_caption(
+        CaptionId::from(ezdit_model::fresh_id()),
+        time.max(0.0),
+        2.0,
+        "New caption",
+    );
+    add_caption(project, caption)
+}
+
+/// Adds a one-second keystroke chip at `time`.
+#[must_use]
+pub fn add_keystroke_at(project: &Project, time: f64) -> Project {
+    let chip = create_keystroke_block(
+        KeystrokeId::from(ezdit_model::fresh_id()),
+        time.max(0.0),
+        "Enter",
+        KeystrokeKind::Key,
+    );
+    add_keystroke_block(project, chip)
+}
+
+/// Adds a blur block at `time`.
+#[must_use]
+pub fn add_blur_at(project: &Project, time: f64) -> Project {
+    let mut blocks = project.blurs.clone().unwrap_or_default();
+    blocks.push(BlurBlock {
+        id: BlurBlockId::from(ezdit_model::fresh_id()),
+        start: time.max(0.0),
+        duration: 2.0,
+        x: 0.25,
+        y: 0.25,
+        width: 0.3,
+        height: 0.2,
+        rotation: 0.0,
+        strength: 18.0,
+        feather: 8.0,
+        radius: None,
+        follow: ezdit_model::BlurFollowMode::default(),
+        fade: None,
+        extra: Extra::new(),
+    });
+    blocks.sort_by(|a, b| a.start.total_cmp(&b.start));
+    Project {
+        blurs: Some(blocks),
+        updated_at: now_iso8601(),
+        ..project.clone()
+    }
+}
+
+/// Toggles a track's mute flag.
+#[must_use]
+pub fn set_track_muted(project: &Project, track_id: &TrackId, muted: bool) -> Project {
+    set_track(project, track_id, |track| track.muted = muted)
+}
+
+/// Toggles a track's lock flag.
+#[must_use]
+pub fn set_track_locked(project: &Project, track_id: &TrackId, locked: bool) -> Project {
+    set_track(project, track_id, |track| track.locked = locked)
+}
+
+fn set_track(
+    project: &Project,
+    track_id: &TrackId,
+    mut edit: impl FnMut(&mut ezdit_model::Track),
+) -> Project {
+    let mut changed = false;
+    let tracks: Vec<ezdit_model::Track> = project
+        .tracks
+        .iter()
+        .map(|track| {
+            if &track.id != track_id {
+                return track.clone();
+            }
+            let mut next = track.clone();
+            edit(&mut next);
+            if next != *track {
+                changed = true;
+            }
+            next
+        })
+        .collect();
+    if !changed {
+        return project.clone();
+    }
+    touch(project, tracks)
+}
+
+#[cfg(test)]
+mod tests {
+    use ezdit_model::create_demo_project;
+
+    use super::*;
+
+    #[test]
+    fn trimming_the_start_keeps_the_timeline_end_and_shifts_source_in() {
+        let project = create_demo_project();
+        let id = ClipId::from("clip-screen");
+        let trimmed = trim_clip(&project, &id, Edge::Start, 4.0);
+        let clip = trimmed.find_clip(&id).expect("clip");
+        assert_eq!(clip.start, 4.0);
+        assert_eq!(clip.duration, 23.0);
+        assert_eq!(clip.source_in, 4.0);
+    }
+
+    #[test]
+    fn trimming_never_shortens_a_clip_below_the_minimum() {
+        let project = create_demo_project();
+        let id = ClipId::from("clip-screen");
+        let trimmed = trim_clip(&project, &id, Edge::End, 0.0);
+        let clip = trimmed.find_clip(&id).expect("clip");
+        assert!(clip.duration >= MIN_CLIP);
+    }
+
+    #[test]
+    fn no_op_trims_return_the_same_project() {
+        let project = create_demo_project();
+        let id = ClipId::from("clip-screen");
+        let trimmed = trim_clip(&project, &id, Edge::Start, 0.0);
+        assert_eq!(trimmed, project);
+    }
+
+    #[test]
+    fn lane_blocks_move_without_changing_duration() {
+        let project = add_zoom_at(&create_demo_project(), 2.0);
+        let zoom = project.zooms.as_deref().unwrap_or_default()[0].clone();
+        let target = SegmentRef::Zoom(zoom.id.clone());
+        let moved = move_segment(&project, &target, 8.0);
+        let after = moved.zooms.as_deref().unwrap_or_default()[0].clone();
+        assert_eq!(after.start, 8.0);
+        assert!((after.end - after.start - (zoom.end - zoom.start)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn deleting_a_selected_zoom_removes_it() {
+        let project = add_zoom_at(&create_demo_project(), 2.0);
+        let zoom_id = project.zooms.as_deref().unwrap_or_default()[0].id.clone();
+        let deleted = delete_selection(&project, &TimelineSelection::Zoom(zoom_id.to_string()));
+        assert!(deleted.zooms.as_deref().unwrap_or_default().is_empty());
+    }
+}
