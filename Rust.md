@@ -922,7 +922,7 @@ PR: <URL>
 | T3.5  | done  | #77 (`1c39525`) | Media bin, rfd/DnD import, hover previews, Disk/DemoLibrary, welcome, 346 tests     |
 | T3.6  | done  | #76 (`904c532`) | Export/Captions/ModelStatus/Voiceover/Settings/Cheatsheet dialogs, 269 tests        |
 | T3.7  | done  | #89 (`1ebec32`) | Recorder UI, NativeSurface pickers, spring countdown, HUD, hotkeys, 483 tests       |
-| T4.1  | todo  |                 |                                                                                     |
+| T4.1  | done  | #90 (`a4c0190`) | Export pipeline: probe, plan, packed NV12 + 3x readback, audio mix, ffprobe ok      |
 | T4.2  | todo  |                 |                                                                                     |
 | T4.3  | todo  |                 |                                                                                     |
 | T4.4  | todo  |                 |                                                                                     |
