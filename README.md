@@ -5,76 +5,109 @@
 <h1 align="center">ezdit</h1>
 
 <p align="center">
-  <strong><a href="https://ezdit.gotors.dev">ezdit.gotors.dev</a></strong> — a fast, local-first video editor for software demos.<br />
-  Record, auto-zoom, caption, matte and export a hardware-encoded MP4. Nothing is uploaded.
+  <strong>Fast, local-first video editing for software demos.</strong><br />
+  Record, auto-zoom, caption, matte and export a hardware-encoded MP4. Nothing leaves your machine.
 </p>
 
 ## What it does
 
-- **Record** screen, tab or window, webcam, microphone and system audio, with a floating control
-  panel and chunked writes to OPFS.
-- **Auto-zoom** from real clicks: the desktop companion streams global mouse telemetry, the editor
-  turns click clusters into editable zoom blocks on the Effects lane.
-- **Keys**: telemetry becomes editable keystroke chips on a Keys lane and click/typing SFX clips on
-  SFX audio tracks, with a subtle burned-in overlay you can move, trim or switch off.
+- **Record** the desktop, a window or a display, plus webcam, microphone and system audio. A
+  floating native HUD keeps the timer and controls above your other apps and stays out of the
+  recording where the OS allows it.
+- **Auto-zoom** from real pointer telemetry: clicks and cursor movement become editable zoom blocks
+  on the Effects lane, with spring camera motion and optional motion blur.
+- **Keys**: recorded keystrokes become editable chips on the Keys lane and click/typing SFX clips on
+  generated audio tracks.
 - **Look**: animated backgrounds, padding, shadows, device frames, webcam shapes and a virtual
-  green screen (on-device matte).
-- **Captions**: word-level transcripts, editable in the timeline and burned into preview/export.
+  green screen from an on-device matte.
+- **Captions**: word-level Whisper transcripts, editable in the timeline and burned into preview and
+  export. Models are downloaded once and verified locally.
 - **Edit**: multi-track timeline, split, trim, snapping, fades, crossfade, voiceover, blur and
-  redaction blocks.
-- **Export**: frame-accurate WebCodecs pipeline to H.264/AAC MP4 (VP9/Opus WebM fallback), 16:9,
-  9:16 or 1:1, with synced audio mixdown, progress, ETA and cancel.
+  redaction blocks — all with unlimited undo/redo.
+- **Export**: deterministic offline render to H.264/HEVC MP4 (VP9/AV1 WebM where available), 16:9,
+  9:16 or 1:1, with the platform hardware encoder and the same scene the preview shows.
 
-## Quick start
+Everything runs locally. There is no account, no server render and no upload.
+
+## Install
+
+Download the installer for your platform from
+[GitHub Releases](https://github.com/diegraldev/ezdit/releases/latest):
+
+| Platform | Package                          |
+| -------- | -------------------------------- |
+| macOS    | `.dmg`                           |
+| Windows  | `.msi` / NSIS `.exe`             |
+| Linux    | `.AppImage`, `.deb` and Flatpak  |
+
+The builds are unsigned by default: macOS needs **Open Anyway** in System Settings, and Windows
+SmartScreen needs **More info → Run anyway**. Code signing is optional and never blocks a release.
+
+## Build from source
+
+Requires Rust stable (the pinned toolchain in `rust-toolchain.toml` installs automatically), a Vulkan
+or Metal capable GPU, and FFmpeg 9 development libraries.
 
 ```bash
-pnpm install
-pnpm dev          # editor at http://localhost:5173/editor/
-pnpm dev:landing  # landing at http://localhost:5173/
-pnpm preview      # both at http://localhost:4173/
+cargo run -p ezdit       # build and launch the editor
+cargo xtask package      # build a platform installer
 ```
 
-Requires Node 22.12+ and pnpm 11. The marketing page lives at `/`; the editor lives at
-`/editor/`. See [docs/LANDING.md](docs/LANDING.md) for the routing contract and design notes.
+Platform prerequisites:
 
-| Command              | What it does                                  |
-| -------------------- | --------------------------------------------- |
-| `pnpm dev`           | Editor dev server with COOP/COEP headers      |
-| `pnpm dev:landing`   | Landing dev server (no editor)                |
-| `pnpm build`         | Typecheck, build the editor, then the landing |
-| `pnpm build:editor`  | Typecheck + editor build only                 |
-| `pnpm build:landing` | Landing build only                            |
-| `pnpm preview`       | Serve the combined production build           |
-| `pnpm typecheck`     | `tsc --noEmit`                                |
-| `pnpm lint`          | Biome lint + format check                     |
-| `pnpm format`        | Biome auto-format                             |
-| `pnpm test`          | Vitest unit tests                             |
-| `pnpm test:e2e`      | Playwright smoke tests                        |
+- **macOS 13+**: Xcode command line tools, `brew install ffmpeg pkg-config`. System audio needs
+  macOS 13; screen capture needs the Screen Recording permission.
+- **Windows 10/11**: the MSVC toolchain and FFmpeg via `vcpkg install ffmpeg:x64-windows` (set
+  `FFMPEG_DIR` to `…\vcpkg\installed\x64-windows`).
+- **Linux**: the development packages listed in
+  [`.github/workflows/rust.yml`](.github/workflows/rust.yml) (PipeWire, Wayland, ALSA, FFmpeg,
+  Vulkan). Wayland capture goes through the xdg-desktop-portal ScreenCast dialog.
 
-## Desktop mouse companion
+## Development
 
-Browsers cannot see the pointer outside their tab. For global auto-zoom, run the optional
-`ezdit-companion` tray app (Linux also shows a compact panel); ezdit detects and pairs with it
-automatically, so there is no token to copy.
-See [docs/COMPANION.md](docs/COMPANION.md) for Linux (X11/Wayland), macOS and Windows permissions.
+| Command                              | What it does                                          |
+| ------------------------------------ | ----------------------------------------------------- |
+| `cargo run -p ezdit`                 | Run the desktop app                                   |
+| `cargo check --workspace -q`         | Type check without linking                            |
+| `cargo fmt --all --check`            | Formatting check                                      |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Lints                            |
+| `cargo nextest run --workspace`      | Unit and integration tests                            |
+| `cargo deny check`                   | Licence and advisory checks                           |
+| `cargo xtask generate-sfx`           | Regenerate the bundled click/typing sounds            |
+| `cargo xtask package`                | Build the installer for the current platform          |
+| `cargo xtask bundle-ffmpeg`          | Stage the LGPL FFmpeg dynamic libraries               |
+| `cargo run -p ezdit -- --snap …`     | Headless screenshot/tree/script for UI checks         |
+
+See [AGENTS.md](AGENTS.md) for the full conventions and the definition of done.
 
 ## Documentation
 
 - [Product requirements](docs/PRODUCT.md)
 - [Stack and rationale](docs/STACK.md)
 - [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
+- [Recorder and permissions](docs/RECORDER.md)
 - [UI direction](docs/UI_PLAN.md)
-- [Agent conventions](AGENTS.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Contributing](docs/CONTRIBUTING.md)
+- [Migration history](docs/history/RUST_MIGRATION.md)
 
 ## Stack at a glance
 
-Vite 8 · React 19 · TypeScript 7 · custom WebGL2 compositor · WebCodecs + mediabunny ·
-Web Audio API · MediaPipe Tasks Vision · transformers.js (Whisper) · Zustand + Immer ·
-Tailwind CSS 4 · OPFS + IndexedDB · vite-plugin-pwa · Vitest + Playwright · Biome · pnpm.
+Rust 2024 · Rune UI · `wgpu` + WGSL · FFmpeg 9 (LGPL) · ScreenCaptureKit / Windows Graphics Capture
+/ PipeWire · WASAPI loopback · `cpal` + `rtrb` · `whisper-rs` · ONNX Runtime · `serde_json` project
+bundles · `cargo-packager` · nextest + insta + `cargo-deny`.
 
-## Browser support
+## Platform support
 
-Chromium-first (Chrome/Edge): screen capture, Document Picture-in-Picture and WebCodecs are all
-available and the app is designed for 60 fps. Safari and Firefox render the editor, but recording
-and MP4 encoding support varies. The app degrades with clear errors instead of broken files.
+| Platform           | Record                        | Edit | Export                       |
+| ------------------ | ----------------------------- | ---- | ---------------------------- |
+| macOS 13+          | Full (ScreenCaptureKit)       | Full | H.264/HEVC via VideoToolbox  |
+| Windows 10/11      | Full (WGC + WASAPI loopback)  | Full | H.264/HEVC via Media Found.  |
+| Linux (Wayland/X11)| Full (portal + PipeWire)      | Full | H.264/HEVC/VP9/AV1 via VAAPI |
+
+Missing permissions and unsupported codecs surface as one actionable message; the app never writes
+a corrupt file. Details per OS are in [docs/RECORDER.md](docs/RECORDER.md).
+
+## Licence
+
+MIT. FFmpeg is dynamically linked under LGPL; no GPL or AGPL code ships in the binary.

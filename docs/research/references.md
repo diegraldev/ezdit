@@ -1,8 +1,9 @@
 # Reference research: how "aesthetic" screen-recording editors work
 
-Goal: extract the algorithms, data model and libraries behind the polished demo-video look and
-decide what is realistically reproducible in a **pure browser PWA** (no Electron, no native helper).
-Everything below was read at source level on 2026-12-03/04.
+Goal: extract the algorithms, data model and libraries behind the polished demo-video look. The
+research was done while ezdit was a browser PWA; the algorithms it documents still drive the Rust
+engines, while the "pure browser" feasibility notes are a historical constraint. Everything below was
+read at source level on 2026-12-03/04.
 
 | Project                                                                                                                     | Stack                                 | License  | What to learn                                          |
 | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------- | ------------------------------------------------------ |
