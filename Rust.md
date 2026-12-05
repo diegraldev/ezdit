@@ -927,7 +927,7 @@ PR: <URL>
 | T4.3  | done  | #91 (`bc7a4d7`) | Matte reconciliation/export & 16kHz Whisper captions (1 undo), 662 tests            |
 | T4.4  | done  | #95 (`cf25c58`) | 1080p: 0.325ms CPU / 0.618ms GPU, 0 alloc/300f, idle~0, puffin, 721 tests           |
 | T4.5  | done  | #96 (`20cca24`) | 29 headless PRODUCT.md parity tests; follow-up issues #93 (shell glue) & #94 (hw)   |
-| T5.1  | todo  |                 |                                                                                     |
+| T5.1  | done  | #100 (`b4365da`) | cargo-packager (Win/mac/Linux+Flatpak), LGPL FFmpeg, release.yml, landing/ ($0)  |
 | T5.2  | done  | #97 (`85f12d5`) | Web app/TS/PWA/companion/spikes removed; Rust-only CI; xtask generate-sfx; 755 tests |
 | T5.3  | todo  |                 |                                                                                     |
 
