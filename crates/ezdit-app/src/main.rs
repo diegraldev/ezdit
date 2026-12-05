@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! `ezdit` desktop application entry point: a Rune shell over the ezdit engine.
+//! `ScreenFast` desktop application entry point: a Rune shell over the ezdit engine.
 
 fn main() {
     tracing_subscriber::fmt()
@@ -9,6 +9,6 @@ fn main() {
         )
         .init();
 
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "ezdit starting");
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "ScreenFast starting");
     ezdit_app::app::run();
 }

@@ -1,4 +1,4 @@
-## ezdit desktop
+## ScreenFast desktop
 
 Local-first desktop video editor for software demos. Fully **unsigned** open-source
 builds ($0) — see the two-line install tips below.
@@ -7,18 +7,18 @@ builds ($0) — see the two-line install tips below.
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| macOS 13+ | `ezdit_*_universal.dmg` | Universal (Apple silicon + Intel), `.app` inside |
-| Windows 10/11 | `ezdit_*_x64-setup.exe` | NSIS installer, per-user, no admin prompt |
-| Windows 10/11 | `ezdit_*_x64_en-US.msi` | MSI for managed machines |
-| Linux | `ezdit_*_amd64.AppImage` | Portable, `chmod +x` and run |
-| Linux | `ezdit_*_amd64.deb` | Debian/Ubuntu: `sudo apt install ./ezdit_*.deb` |
-| Linux | `ezdit-*.x86_64.rpm` | Fedora/RHEL: `sudo dnf install ./ezdit-*.rpm` |
+| macOS 13+ | `ScreenFast_*_universal.dmg` | Universal (Apple silicon + Intel), `.app` inside |
+| Windows 10/11 | `ScreenFast_*_x64-setup.exe` | NSIS installer, per-user, no admin prompt |
+| Windows 10/11 | `ScreenFast_*_x64_en-US.msi` | MSI for managed machines |
+| Linux | `ScreenFast_*_amd64.AppImage` | Portable, `chmod +x` and run |
+| Linux | `ScreenFast_*_amd64.deb` | Debian/Ubuntu: `sudo apt install ./ScreenFast_*.deb` |
+| Linux | `ScreenFast-*.x86_64.rpm` | Fedora/RHEL: `sudo dnf install ./ScreenFast-*.rpm` |
 | Linux | Flatpak manifest | Build from `packaging/flatpak/` (see its README) |
 
 ### Install tips (unsigned builds)
 
-**macOS:** ezdit is unsigned, so Gatekeeper may block the first launch. Right-click the
-app → **Open** → **Open** again, or run `xattr -cr /Applications/ezdit.app`.
+**macOS:** ScreenFast is unsigned, so Gatekeeper may block the first launch. Right-click the
+app → **Open** → **Open** again, or run `xattr -cr /Applications/ScreenFast.app`.
 
 **Windows:** SmartScreen may warn about the unsigned installer. Click **More info** →
 **Run anyway**. SHA-256 checksums for every asset are in `SHA256SUMS.txt`.

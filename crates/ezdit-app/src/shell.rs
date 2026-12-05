@@ -32,7 +32,7 @@ pub fn header(app: &App) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
         .child(icon(&icons::LOGO, 24.0).color(p.ink))
         .child(
-            text("ezdit")
+            text("ScreenFast")
                 .font(TextStyle::new(13.0, 580.0).tracking(-0.2))
                 .color(p.ink),
         )

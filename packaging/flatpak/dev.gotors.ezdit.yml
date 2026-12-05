@@ -68,7 +68,7 @@ modules:
       - install -Dm755 target/release/ezdit /app/bin/ezdit
       - install -Dm644 packaging/linux/dev.gotors.ezdit.desktop
         /app/share/applications/dev.gotors.ezdit.desktop
-      - install -Dm644 assets/icon.png
+      - install -Dm644 assets/screenfast.png
         /app/share/icons/hicolor/512x512/apps/dev.gotors.ezdit.png
       - install -Dm644 packaging/flatpak/dev.gotors.ezdit.metainfo.xml
         /app/share/metainfo/dev.gotors.ezdit.metainfo.xml

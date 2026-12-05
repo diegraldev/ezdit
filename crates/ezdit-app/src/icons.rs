@@ -23,8 +23,8 @@ macro_rules! icons {
     };
 }
 
-/// The ezdit app mark (white paths on transparent).
-pub const LOGO: Icon = Icon::svg("logo", include_str!("../../../assets/icon.svg"));
+/// The ScreenFast app mark (white paths on transparent).
+pub const LOGO: Icon = Icon::svg("logo", include_str!("../../../assets/screenfast.svg"));
 
 icons! {
     Download => "download",
