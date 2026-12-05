@@ -31,6 +31,7 @@ pub(super) fn toolbar(app: &App) -> El {
         .key("timeline/toolbar")
         .w_full()
         .h(TIMELINE_TOOLBAR_HEIGHT as f32)
+        .fill(p.panel)
         .px(8.0)
         .gap(5.0)
         .items_center()
@@ -167,6 +168,7 @@ pub(super) fn ruler(app: &App) -> El {
         .key("timeline/ruler")
         .w_full()
         .h(RULER_HEIGHT as f32)
+        .fill(p.surface)
         .border_sides([0.0, 0.0, 1.0, 0.0], p.line)
         .child(
             row()
